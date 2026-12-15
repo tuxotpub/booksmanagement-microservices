@@ -96,6 +96,8 @@ services:
     container_name: keycloak-db
     image: postgres:17-alpine
     restart: always
+    labels:
+      org.springframework.boot.ignore: "true"   # no Spring Boot service connection (see author-db)
     environment:
       POSTGRES_DB: keycloak
       POSTGRES_USER: keycloak
@@ -166,6 +168,10 @@ services:
     container_name: author-db
     image: postgres:17-alpine
     restart: always
+    # services started locally with spring-boot-docker-compose (postgres profile) use the configured URLs, not
+    # service connections derived from this container (see application-postgres.properties)
+    labels:
+      org.springframework.boot.ignore: "true"
     environment:
       POSTGRES_DB: author_db
       POSTGRES_USER: postgres
@@ -185,6 +191,8 @@ services:
     container_name: publication-db
     image: postgres:17-alpine
     restart: always
+    labels:
+      org.springframework.boot.ignore: "true"   # no Spring Boot service connection (see author-db)
     environment:
       POSTGRES_DB: publication_db
       POSTGRES_USER: postgres
@@ -206,6 +214,8 @@ services:
     container_name: kafka
     image: apache/kafka:4.1.1
     restart: always
+    labels:
+      org.springframework.boot.ignore: "true"   # no Spring Boot service connection (see author-db)
     environment:
       KAFKA_NODE_ID: 1
       # fixed cluster id: the KRaft storage in the kafka-data volume is formatted for it once and reused on restart

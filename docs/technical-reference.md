@@ -148,7 +148,28 @@ consumer is idempotent. Watch the DLT (e.g. alert when it is not empty).
 ```bash
 ./mvnw clean verify                       # build + tests (H2)
 ./mvnw -pl author-service spring-boot:run # in-memory H2, console at /h2_console
+./mvnw -pl author-service spring-boot:run -Dspring-boot.run.profiles=postgres   # PostgreSQL etc. from docker-compose.yaml, see below
 docker compose up -d --build              # both services (built from source) + one PostgreSQL per service + Kafka + Debezium + Keycloak + Mailpit + UI
+```
+
+**A service run locally against the real infrastructure** (IDE or `spring-boot:run`, profile `postgres`):
+`spring-boot-docker-compose` starts the containers that service needs from `docker-compose.yaml` before the context
+starts, and waits until they are healthy: author-service `author-db`, `kafka`, `keycloak`; publication-service
+`publication-db`, `connect` (+ Kafka), `keycloak`. It is the same compose project as `docker compose up`, so running
+containers are reused, and they keep running when the service stops (`lifecycle-management=start-only`). Stop the
+service's own container first (`docker compose stop author-service`), or both would consume the same Kafka group and
+relay the same outbox. The compose file is found relative to the working directory (`../docker-compose.yaml`, i.e.
+the module directory as with `spring-boot:run`); from another working directory set `BM_COMPOSE_FILE`. The containers
+are labelled `org.springframework.boot.ignore` (no service connections: both databases are in one file, the
+properties already point to their loopback ports). The default H2 profile, tests and the images don't use it (the
+dependency is optional and left out of the boot jar). Two things compose doesn't do for a local publication-service:
+the author → publication gRPC calls need publication-service on localhost:9090 (run both locally), and Debezium's
+connector is registered by `connect-init` only together with the publication-service container; once its Flyway
+migration has created `bm.outbox`, register it by hand:
+
+```bash
+curl -X PUT -H 'Content-Type: application/json' --data @debezium/publication-outbox-connector.json \
+  http://localhost:8083/connectors/publication-outbox-connector/config
 ```
 
 The web UI exists in two variants, kept side by side for comparison: `frontend-spa/` (one Angular 22 single-page app)

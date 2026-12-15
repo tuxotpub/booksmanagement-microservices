@@ -168,6 +168,13 @@ Then try: http://localhost:8081/api/authors
 
 You can look inside the in-memory database at http://localhost:8081/h2_console.
 
+To run it against the real PostgreSQL, Kafka and Keycloak instead, add the `postgres` profile: the service then
+starts the containers it needs from `docker-compose.yaml` itself (Docker needed) and uses them.
+
+```bash
+./mvnw -pl author-service spring-boot:run -Dspring-boot.run.profiles=postgres
+```
+
 ### Option C: work on the website
 
 ```bash
