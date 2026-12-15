@@ -1,0 +1,18 @@
+[[section-technical-risks]]
+= Risks and Technical Debts
+
+[cols="1,3,3",options="header"]
+|===
+| # | Risk / debt | Mitigation / measure
+| R-1 | References stay `PENDING` forever if an event lands in a DLT; nothing consumes DLTs and there is no saga timeout. | Monitor DLT sizes and alert; document replay; consider a timeout/reconciliation job.
+| R-2 | Saga correctness depends on per-key ordering (no correlation id); a change of topic keys or partitioning breaks it. | Keep key = the aggregate's public key (ISBN); covered by integration and E2E tests.
+| R-3 | Kafka wire messages are duplicated data classes in both services (no shared schema); the gRPC direction has a shared contract (`publication-grpc-api`). | Change both services together; consider a schema registry/contract tests.
+| R-6 | The gRPC port is not authenticated (network isolation only), and only one author-service instance may run the outbox relay. | Keep 9090 off the gateway and behind the NetworkPolicy; for production add service-to-service tokens (OAuth2 client credentials, Spring gRPC's bearer token interceptor) and a lock/leader for the relay.
+| R-4 | Single-node Kafka, single Connect worker, one Docker host: no high availability. | Acceptable for dev/staging; production needs replicated Kafka and Connect.
+| R-5 | Dev secrets (client secrets, demo users, HTTP Keycloak) in the realm file. | Replace secrets, remove `bm-e2e` and demo users, HTTPS for Keycloak before any real deployment.
+| D-1 | Every UI change has to be made twice (SPA and MFE). | Deliberate for comparison; drop one variant when the comparison is done.
+| D-2 | Every backend change is usually mirrored in the other service. | Keep the services structurally identical; review checklists.
+| D-3 | JaCoCo coverage check reports only (`haltOnFailure=false`). | Turn on failing builds once coverage is stable.
+| D-4 | The Jenkins deployment ships whole images over ssh on every run (no registry, no versioned tags: `1.0` is reused). | Push images to a registry with a tag per build and deploy by tag, as the GitHub/GitLab pipelines do (ADR-10).
+| D-5 | GitOps (Argo CD) takes the chart's dev secrets (DB passwords, Keycloak admin) from `values.yaml` in Git; the CI jobs need write access to the repository. | Fine for the local kind cluster; for a real environment use Sealed Secrets or External Secrets, and a protected environment/approval for the deploy job.
+|===

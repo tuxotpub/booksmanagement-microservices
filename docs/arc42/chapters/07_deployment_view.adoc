@@ -1,0 +1,88 @@
+[[section-deployment-view]]
+= Deployment View
+
+== Infrastructure Level 1 – Docker Compose host
+
+The reference environment (local and staging) is a single Docker host running `docker-compose.yaml` (the application,
+with the SPA) and, as a separate compose project, `docker-compose.mfe.yaml` (the micro-frontends with their own
+Traefik).
+
+[plantuml,c4-04-deployment,svg]
+----
+include::../diagrams/c4-04-deployment.puml[]
+----
+
+Motivation:: Networks are split by tier; a container joins only the networks it talks on. Traefik is the only
+bridge between the SPA and the services (the MFE project has its own network and gateway and no route to the
+backend; the browser calls the API cross-origin); no UI container reaches a database, Kafka or Connect. Traefik reads the
+Docker API through a read-only socket proxy.
+
+[cols="1,3",options="header"]
+|===
+| Network | Members
+| `bm-edge` | traefik, frontend-spa
+| `bm-mfe` (project `bm-mfe`) | mfe-traefik, MFE shell + remotes (no route to the application's containers)
+| `bm-backend` (internal) | traefik, author-service, publication-service (also author-service → publication-service:9090 gRPC)
+| `bm-author-data` / `bm-publication-data` | the service, its PostgreSQL; Debezium Connect on `bm-publication-data` only
+| `bm-messaging` | kafka, connect, connect-init, author-service
+| `bm-identity` | keycloak, mailpit, both services
+| `bm-keycloak-data` (internal) | keycloak, keycloak-db
+| `socket-proxy` | traefik, socket-proxy
+|===
+
+[cols="1,3",options="header"]
+|===
+| Published port (host) | Purpose
+| `4200` (`BM_HTTP_PORT`, bound to `BM_PUBLIC_IP`) | Traefik: SPA + `/api`; `author-service.localhost`, `publication-service.localhost` (Swagger, actuator)
+| `4300` (`BM_MFE_HTTP_PORT`, bound to `BM_PUBLIC_IP`) | MFE's own Traefik: shell + remotes under `/mfe/<name>/`
+| `127.0.0.1:8088` | MFE Traefik's dashboard
+| `8180` (bound to `BM_PUBLIC_IP`) | Keycloak (own origin, not behind Traefik)
+| `8025` | Mailpit web inbox
+| `127.0.0.1:8080` | Traefik dashboard
+| loopback ports | PostgreSQL, Kafka (29092), Connect (8083) for local tooling
+|===
+
+== Infrastructure Level 2 – Service image
+
+Multi-stage `Dockerfile` per service, build context = repository root:
+
+. `build` – JDK (glibc, not Alpine: protoc for `publication-grpc-api`), Maven wrapper, reactor build `-pl <service> -am` with a locked BuildKit cache for `~/.m2`.
+. `extract` – boot jar split into layers (`-Djarmode=tools extract --layers`).
+. runtime – JRE alpine, non-root user, actuator `HEALTHCHECK`, JDK 25 AOT cache created by a training run.
+
+Traefik only routes to containers whose health check is healthy. `connect-init` registers publication-service's
+Debezium connector once the service is healthy (Flyway has created `bm.outbox`), removes the obsolete author
+connector, and exits. The gRPC port 9090 of publication-service is neither published nor routed by Traefik.
+
+== Infrastructure Level 1 (alternative) – Kubernetes (kind + Helm)
+
+The same stack also runs on a local single-node kind cluster, next to compose (not instead of it). Details are in
+`k8s/README.md`.
+
+* Same images: `k8s/kind/up.py` builds them with `docker compose build`, copies them into the cluster with `kind load`
+  and installs the chart `k8s/helm/booksmanagement`. The image ids are added as a pod annotation, so a rebuilt image
+  rolls its pods.
+* Traefik (from its own chart) is the ingress controller for the SPA and `/api`. Its `Middleware`s (`api-cors`,
+  security headers, compression) match compose's labels. The micro-frontends have a second Traefik release (`traefik-mfe`, its own ingress class), as in compose.
+* `NetworkPolicy`s replace the tier networks. The gRPC port of publication-service is reachable from author-service
+  only.
+* Host ports are the compose ports + 10000 (SPA/API 14200, MFE 14300, Keycloak 18180, Mailpit 18025, Traefik dashboard
+  18080), so both stacks can run at the same time. Headlamp (18090) is the Kubernetes dashboard.
+* A change to the compose stack usually needs the matching change in the chart.
+
+== CI/CD
+
+The Jenkins pipeline builds, optionally runs `verify`, builds the images of both compose projects on the agent and,
+after an approval, deploys them to a staging server over ssh: compose files plus their configuration (`traefik/`,
+`keycloak/`, `debezium/`), the images via `docker save | docker load`, then `docker compose up --no-build` for the
+application and the micro-frontends. The server needs only Docker. `BM_PUBLIC_HOST` sets all browser-facing URLs
+(Keycloak hostname and issuer, the UIs' configuration, CORS, the realm's redirect URIs) and `BM_PUBLIC_IP` the
+bind address of the browser-facing ports; databases, Kafka and Connect stay on the loopback. The E2E suite (`./mvnw -Pe2e -pl e2e-tests verify`) runs against
+any running stack.
+
+GitHub Actions and GitLab CI/CD deliver to Kubernetes with GitOps (ADR-10): they test (Maven `verify`, the
+frontends' unit tests and builds, the Helm charts rendered with every environment), push the `bm/*` images to their
+registry (GHCR, GitLab's container registry) tagged with the commit, and commit that tag into their environment's
+values file (`k8s/argocd/envs/github.yaml`, `gitlab.yaml`). Argo CD in the cluster (`GITOPS=<env> k8s/kind/up.py`)
+follows the repository: an app of apps (`k8s/argocd/bootstrap`) deploys the two Traefik releases, then the chart, and
+keeps the cluster in the state of Git (automated sync, prune, self-heal). The pipelines never touch the cluster.

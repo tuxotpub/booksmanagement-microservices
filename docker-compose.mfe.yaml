@@ -1,0 +1,86 @@
+# The micro-frontends (frontend-mfe/), separate from the application stack (docker-compose.yaml): their own compose
+# project "bm-mfe" with their own Traefik, as if hosted elsewhere (another host, a CDN with path routing).
+#
+#   docker compose up -d --build                                  # the application (APIs, Keycloak, the SPA)
+#   docker compose -f docker-compose.mfe.yaml up -d --build       # then the micro-frontends: http://localhost:4300
+#
+# Their Traefik (traefik/mfe/) routes /mfe/authors/, /mfe/publications/ to the remotes (prefix stripped) and any
+# other path to the shell, so shell and remotes are same-origin; it adds the security headers and gzip. Its routes
+# are a file (file provider): it has no access to the Docker API, and the application's Traefik doesn't see these
+# containers. The browser calls the APIs cross-origin at BM_API_URL (the application's Traefik, which answers CORS
+# for this origin: BM_MFE_ORIGIN in docker-compose.yaml) and signs in at Keycloak (BM_AUTH_URL).
+# Network bm-mfe only: no route to the application's containers. Another host (staging): BM_PUBLIC_HOST and
+# BM_PUBLIC_IP as in docker-compose.yaml.
+name: bm-mfe
+
+services:
+  mfe-traefik:
+    container_name: mfe-traefik
+    image: traefik:v3.6
+    restart: always
+    volumes:
+      - ./traefik/mfe:/etc/traefik:ro
+    ports:
+      - ${BM_PUBLIC_IP:-${DOCKER_IP:-127.0.0.1}}:${BM_MFE_HTTP_PORT:-4300}:80
+      - 127.0.0.1:${MFE_TRAEFIK_DASHBOARD_PORT:-8088}:8080
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging: &logging
+      driver: "json-file"
+      options:
+        max-file: "5"
+        max-size: "10m"
+    networks:
+      - mfe
+
+  shell:
+    container_name: shell
+    build:
+      context: frontend-mfe
+      target: shell
+    image: bm/shell:1.0
+    restart: always
+    environment:
+      # where the browser reaches the APIs (another origin: the application's gateway) and Keycloak; written into
+      # config.js at start
+      BM_API_URL: ${BM_API_URL:-http://${BM_PUBLIC_HOST:-localhost}:${BM_HTTP_PORT:-4200}/api}
+      BM_AUTH_URL: ${BM_AUTH_URL:-http://${BM_PUBLIC_HOST:-localhost}:${KEYCLOAK_HTTP_PORT:-8180}}
+    # no host port: reached only through mfe-traefik (/)
+    logging: *logging
+    networks:
+      - mfe
+
+  authors-mfe:
+    container_name: authors-mfe
+    build:
+      context: frontend-mfe
+      target: authors
+    image: bm/authors-mfe:1.0
+    restart: always
+    # no host port: reached only through mfe-traefik (/mfe/authors/)
+    logging: *logging
+    networks:
+      - mfe
+
+  publications-mfe:
+    container_name: publications-mfe
+    build:
+      context: frontend-mfe
+      target: publications
+    image: bm/publications-mfe:1.0
+    restart: always
+    # no host port: reached only through mfe-traefik (/mfe/publications/)
+    logging: *logging
+    networks:
+      - mfe
+
+networks:
+  mfe:
+    name: bm-mfe
+    driver: bridge

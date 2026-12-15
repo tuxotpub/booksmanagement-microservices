@@ -1,0 +1,28 @@
+# Static configuration of the micro-frontends' own Traefik (docker-compose.mfe.yaml mounts this folder read-only at
+# /etc/traefik). Its routes are in routes.yml (file provider): no Docker API access, unlike the application's
+# Traefik (../traefik.yml), which routes by container labels.
+
+global:
+  checkNewVersion: false
+  sendAnonymousUsage: false
+
+entryPoints:
+  # The micro-frontends (published on the host as :4300 by default). The APIs are not here: the browser calls the
+  # application's Traefik (:4200) cross-origin.
+  web:
+    address: ":80"
+  # Dashboard, API and /ping (healthcheck): published on the host's loopback only (:8088 by default).
+  dashboard:
+    address: ":8080"
+
+providers:
+  file:
+    filename: /etc/traefik/routes.yml
+
+api:
+  dashboard: true
+
+ping:
+  entryPoint: dashboard
+
+accessLog: {}

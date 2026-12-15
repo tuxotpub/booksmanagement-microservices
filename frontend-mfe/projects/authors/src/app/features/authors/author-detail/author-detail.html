@@ -1,0 +1,68 @@
+<div class="page">
+
+  <div class="page-header">
+    <a mat-icon-button aria-label="Back to the authors" [routerLink]="listLink"><mat-icon>arrow_back</mat-icon></a>
+    <h1>{{ fullName() || 'Author ' + isni() }}</h1>
+    @if (value() && editable()) {
+      <div class="actions">
+        <a mat-flat-button [routerLink]="editLink()"><mat-icon>edit</mat-icon> Edit</a>
+        <button mat-stroked-button type="button" (click)="deleteAuthor()"><mat-icon>delete</mat-icon> Delete</button>
+      </div>
+    }
+  </div>
+
+  @if (loading()) {
+    <mat-progress-bar mode="indeterminate" />
+  }
+  @if (notFound()) {
+    <p class="not-found error" role="alert">Author {{ isni() }} does not exist.</p>
+  }
+  @if (loadFailed()) {
+    <p class="load-error error" role="alert">The author could not be loaded.</p>
+  }
+  @if (deleteFailed()) {
+    <p class="delete-error error" role="alert">The author could not be deleted.</p>
+  }
+
+  @if (value(); as author) {
+    <mat-card appearance="outlined">
+      <mat-card-content>
+        <dl class="fields">
+          <dt>ISNI</dt><dd>{{ author.isni }}</dd>
+          <dt>Name</dt><dd>{{ author.name }}</dd>
+          <dt>Surname</dt><dd>{{ author.surname }}</dd>
+          <dt>Email</dt><dd>{{ author.email }}</dd>
+        </dl>
+      </mat-card-content>
+    </mat-card>
+
+    <div class="section-header">
+      <h2>Publications</h2>
+      @if (hasPending()) {
+        <button mat-button type="button" (click)="refresh()"><mat-icon>refresh</mat-icon> Refresh</button>
+      }
+    </div>
+
+    @if (hasPending()) {
+      <p class="pending-note muted">
+        Pending links are confirmed asynchronously by the publication service (or removed if the publication does not exist).
+      </p>
+    }
+
+    <ul class="references">
+      @for (item of publicationItems(); track item.isbn) {
+        <li>
+          <a [routerLink]="item.link">{{ item.label }}</a>
+          @if (item.releaseDate) {
+            <span class="muted release-date">{{ item.releaseDate }}</span>
+          }
+          <span class="status" [class.status-pending]="item.status === 'PENDING'"
+                [class.status-confirmed]="item.status === 'CONFIRMED'" [title]="item.hint">{{ item.status | lowercase }}</span>
+        </li>
+      } @empty {
+        <li class="muted">No publications.</li>
+      }
+    </ul>
+  }
+
+</div>

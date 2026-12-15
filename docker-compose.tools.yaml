@@ -1,0 +1,28 @@
+# Local tooling, separate from the application stack (docker-compose.yaml): its own compose project "bm-tools", so
+# "docker compose down" of the application leaves it running and vice versa.
+#
+#   docker compose -f docker-compose.tools.yaml up -d
+#
+# Portainer CE: a web UI for the local Docker engine (containers, logs, console, images, volumes, networks,
+# compose stacks), a Docker Desktop alternative on Linux: https://localhost:9443 (self-signed certificate; create the
+# admin user within 5 minutes of the first start, or restart the container). It also shows the kind cluster's node
+# container; Kubernetes itself has Headlamp (k8s/README.md).
+#
+# It needs read-write access to the Docker socket, i.e. root on this host: published on the loopback only.
+name: bm-tools
+
+services:
+  portainer:
+    container_name: portainer
+    image: portainer/portainer-ce:2.45.4   # an LTS release
+    restart: unless-stopped
+    ports:
+      - 127.0.0.1:${PORTAINER_HTTPS_PORT:-9443}:9443
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - portainer-data:/data
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  portainer-data:

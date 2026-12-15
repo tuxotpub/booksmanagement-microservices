@@ -1,0 +1,41 @@
+# The micro-frontends' own Traefik (like mfe-traefik in docker-compose.mfe.yaml), a second release next to the
+# application's (traefik-values.yaml):
+#   helm upgrade --install traefik-mfe traefik/traefik -n traefik-mfe --create-namespace -f k8s/kind/traefik-mfe-values.yaml
+# It serves only Ingresses of the class traefik-mfe (the chart's shell and remotes); the application's Traefik only
+# those of the class traefik. Both read the chart's Middleware resources.
+
+global:
+  checkNewVersion: false
+  sendAnonymousUsage: false
+
+# NodePort, mapped to the host by k8s/kind/cluster.yaml (14300)
+service:
+  spec:
+    type: NodePort
+
+ports:
+  web:
+    nodePort: 30300
+  websecure:
+    expose:
+      default: false
+  # no dashboard on the host (kubectl -n traefik-mfe port-forward deploy/traefik-mfe 18088:8080)
+  traefik:
+    expose:
+      default: false
+
+ingressRoute:
+  dashboard:
+    enabled: false
+
+ingressClass:
+  enabled: true
+  isDefaultClass: false
+  name: traefik-mfe
+
+providers:
+  kubernetesIngress:
+    ingressClass: traefik-mfe
+
+accessLog:
+  enabled: true

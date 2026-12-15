@@ -1,0 +1,166 @@
+# Books management on Kubernetes (the counterpart of docker-compose.yaml and docker-compose.mfe.yaml; see
+# k8s/README.md).
+#
+# One release per namespace: the resources have fixed names (author-db, kafka, keycloak, mailpit, ...) like the
+# compose services, because the Debezium connector configs (debezium/*.json) and the realm (keycloak/, SMTP host
+# "mailpit") refer to those host names.
+#
+# The defaults fit the kind cluster of k8s/kind/ (host ports = compose ports + 10000, so both stacks can run side by
+# side). Keycloak gets publicUrls.app and publicUrls.mfe as BM_SPA_ORIGIN/BM_MFE_ORIGIN, which the realm file
+# (keycloak/realm-booksmanagement.json) uses as bm-ui's redirect URIs / web origins: other origins need no realm edit,
+# but Keycloak imports the realm on its first start only.
+
+# Where the browser reaches the stack (origins, no trailing slash).
+publicUrls:
+  # ingress controller (Traefik): the SPA and /api/authors, /api/books (+ /api/admin/...)
+  # (compose: http://localhost:4200)
+  app: http://localhost:14200
+  # the micro-frontends, behind their own ingress controller (compose: http://localhost:4300)
+  mfe: http://localhost:14300
+  # Keycloak, its own origin = the tokens' issuer (compose: http://localhost:8180)
+  keycloak: http://localhost:18180
+
+# NodePorts of what the browser reaches without the ingress (k8s/kind/cluster.yaml maps them to the host).
+nodePorts:
+  keycloak: 30180
+  mailpit: 30025
+
+imagePullPolicy: IfNotPresent
+
+# Where the images built from this repository (bm/*) come from. Empty registry = the local bm/<name>:1.0 images that
+# k8s/kind/up.py loads into kind. Set (GitOps, k8s/argocd/envs/*.yaml) = <registry>/<name>:<tag>, e.g.
+# ghcr.io/owner/repo/author-service:<commit>; the CI pipelines write both.
+images:
+  registry: ""
+  tag: ""
+
+# Pull secrets of every pod (a private registry), e.g. [{name: bm-registry}]
+imagePullSecrets: []
+
+# Pod annotation per image (image reference -> image id), set by k8s/kind/up.py: the bm/* images keep their tag
+# when rebuilt, so a changed id is what rolls the pods.
+imageIds: {}
+
+ingress:
+  className: traefik
+  # the micro-frontends' own ingress controller (k8s/kind/traefik-mfe-values.yaml): the shell and the remotes
+  mfeClassName: traefik-mfe
+  # Traefik Middleware resources (traefik.io/v1alpha1: CORS for the micro-frontends, security headers, gzip, the
+  # remotes' /mfe/<name> prefix), like the middlewares in compose. Needs Traefik's CRDs: without them the remotes get
+  # the prefixed paths and the micro-frontends don't load.
+  traefikMiddlewares: true
+  # whole service (Swagger UI, actuator) on its own host name, e.g. http://author-service.localhost:14200
+  serviceHosts: true
+
+# NetworkPolicies mirroring the compose networks (who may connect to whom). kind's default CNI enforces them.
+networkPolicies:
+  enabled: true
+  # namespace of the ingress controller (the only way in to the services and the SPA)
+  ingressControllerNamespace: traefik
+  # namespace of the micro-frontends' ingress controller (the only way in to the shell and the remotes)
+  mfeIngressControllerNamespace: traefik-mfe
+
+persistence:
+  # empty = the cluster's default StorageClass (kind: local-path "standard")
+  storageClass: ""
+
+postgres:
+  image: postgres:17-alpine
+  size: 1Gi
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 512Mi}
+  # one StatefulSet + Service per entry; the key is the host name
+  instances:
+    author-db:
+      database: author_db
+      username: postgres
+      password: postgres
+    publication-db:
+      database: publication_db
+      username: postgres
+      password: postgres
+      logicalDecoding: true   # wal_level=logical for Debezium (it publishes publication-service's outbox)
+    keycloak-db:
+      database: keycloak
+      username: keycloak
+      password: keycloak
+
+keycloak:
+  image: quay.io/keycloak/keycloak:26.4.7
+  # master realm admin (http://localhost:18180/admin), created on the first start only
+  adminUsername: admin
+  adminPassword: admin
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {memory: 1Gi}
+
+mailpit:
+  image: axllent/mailpit:v1.27
+  resources:
+    requests: {cpu: 10m, memory: 32Mi}
+    limits: {memory: 128Mi}
+
+kafka:
+  image: apache/kafka:4.1.1
+  # fixed: the KRaft storage on the volume is formatted for it once and reused
+  clusterId: 3kmMA2JXSw-RM6LVTQc7PQ
+  heapOpts: -Xms256m -Xmx512m
+  size: 2Gi
+  resources:
+    requests: {cpu: 100m, memory: 512Mi}
+    limits: {memory: 1Gi}
+
+connect:
+  image: quay.io/debezium/connect:3.4
+  heapOpts: -Xms256m -Xmx512m
+  resources:
+    requests: {cpu: 100m, memory: 512Mi}
+    limits: {memory: 1Gi}
+  # registers the connector (files/debezium = debezium/*.json, database password from postgres.instances)
+  init:
+    image: curlimages/curl:8.17.0
+
+# The Spring Boot services. The key is the Service name.
+services:
+  # G1 explicitly: the images' JDK AOT cache (Dockerfile training run) is recorded with G1, which the JVM picks on a
+  # big machine. Under a memory limit below ~1.8 GB it would pick SerialGC, can't map the cache's archived heap and
+  # exits ("Unable to use AOT cache").
+  javaOpts: -Xmx256m -XX:+UseG1GC
+  resources:
+    requests: {cpu: 100m, memory: 384Mi}
+    limits: {memory: 640Mi}
+  instances:
+    author-service:
+      image: bm/author-service:1.0
+      port: 8081
+      database: author-db
+      apiPaths: [/api/authors, /api/admin/authors]
+      kafka: true   # consumes publication.events
+      env:
+        # delivers its outbox to publication-service's gRPC server
+        PUBLICATION_GRPC_TARGET: static://publication-service:9090
+    publication-service:
+      image: bm/publication-service:1.0
+      port: 8082
+      database: publication-db
+      apiPaths: [/api/books, /api/admin/books]
+      # gRPC server (internal only: no ingress route); clients = who may connect (NetworkPolicy)
+      grpc:
+        port: 9090
+        clients: [author-service]
+  # extra environment for both (per service: instances.<name>.env), e.g. LOGGING_LEVEL_ORG_TUXOTPUB_BOOKSMANAGER: DEBUG
+  env: {}
+
+frontends:
+  resources:
+    requests: {cpu: 10m, memory: 16Mi}
+    limits: {memory: 64Mi}
+  spa:
+    image: bm/frontend-spa:1.0
+  shell:
+    image: bm/shell:1.0
+  authorsMfe:
+    image: bm/authors-mfe:1.0
+  publicationsMfe:
+    image: bm/publications-mfe:1.0

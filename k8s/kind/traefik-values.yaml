@@ -1,0 +1,42 @@
+# Traefik as the cluster's ingress controller (the API gateway of the stack, like the traefik container in compose).
+#   helm upgrade --install traefik traefik/traefik -n traefik --create-namespace -f k8s/kind/traefik-values.yaml
+# The chart's routes are standard Ingress resources (ingressClassName traefik) using Traefik Middleware resources.
+
+global:
+  checkNewVersion: false
+  sendAnonymousUsage: false
+
+# NodePorts, mapped to the host by k8s/kind/cluster.yaml
+service:
+  spec:
+    type: NodePort
+
+ports:
+  web:
+    nodePort: 30080
+  websecure:
+    expose:
+      default: false
+  # dashboard + API entry point (host 127.0.0.1:18080 only, see cluster.yaml)
+  traefik:
+    expose:
+      default: true
+    nodePort: 30088
+
+ingressRoute:
+  dashboard:
+    enabled: true
+
+ingressClass:
+  enabled: true
+  isDefaultClass: true
+  name: traefik
+
+# Only Ingresses of its own class: the micro-frontends have their own Traefik (traefik-mfe-values.yaml, class
+# traefik-mfe), and both IngressClasses name the same controller.
+providers:
+  kubernetesIngress:
+    ingressClass: traefik
+
+accessLog:
+  enabled: true

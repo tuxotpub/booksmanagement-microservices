@@ -1,0 +1,48 @@
+@startuml
+!include <C4/C4_Component>
+LAYOUT_WITH_LEGEND()
+title Components – author-service
+
+Container(gw, "API gateway", "Traefik")
+ContainerDb(adb, "author_db", "PostgreSQL")
+ContainerQueue(kafka, "Kafka", "publication.events")
+Container(ps, "publication-service", "gRPC server AuthorSync")
+
+Container_Boundary(as, "author-service") {
+  Boundary(inb, "adapter.inbound") {
+    Component(ctrl, "Author controllers", "Spring MVC, DTOs + MapStruct mapper", "REST: AuthorCatalogController /api/authors (public), AuthorAdminController /api/admin/authors (librarians); OpenAPI groups catalog (public) + admin (librarians); problems via AuthorWebExceptionHandler")
+    Component(lsn, "PublicationEventListener", "@KafkaListener", "Dispatches publication.events by eventType")
+  }
+  Boundary(app, "application") {
+    Component(uc, "AuthorService", "AuthorQueryUseCase, AuthorCommandUseCase", "Paged reads, save/update/delete, reference diff; @Transactional")
+    Component(sync, "PublicationSyncService", "PublicationSyncUseCase", "Applies the other side's changes; confirm / reject (compensation); replies")
+  }
+  Boundary(dom, "domain") {
+    Component(model, "Domain model", "Java records", "Author (+ Publication reference copies), events, saga replies, domain exceptions")
+  }
+  Boundary(outb, "adapter.outbound") {
+    Component(pers, "AuthorPersistenceAdapter", "JPA, Envers, MapStruct", "AuthorRepositoryPort; projections for reads, merges onto managed entity")
+    Component(pub, "AuthorOutboxEventPublisher", "JPA", "AuthorEventPublisherPort; inserts the bm.outbox row (MANDATORY tx)")
+    Component(relay, "OutboxRelay", "@Scheduled (OutboxRelayConfig)", "Delivers bm.outbox in seq order, applies the answers, deletes delivered rows; stops at the first failure")
+    Component(grpc, "PublicationGrpcClient", "gRPC stub, Spring Cloud CircuitBreaker (Resilience4j), RetryTemplate", "Retry -> circuit breaker -> deadline per attempt")
+  }
+  Component(cfg, "config", "Spring @Configuration", "SecurityConfig, KafkaErrorHandlingConfig (DLT), PublicationGrpcClientConfig, OutboxRelayConfig, OpenAPI")
+}
+
+Rel(gw, ctrl, "HTTP JSON")
+Rel(kafka, lsn, "Records")
+Rel(ctrl, uc, "uses")
+Rel(lsn, sync, "uses")
+Rel(uc, model, "uses")
+Rel(sync, model, "uses")
+Rel(uc, pers, "AuthorRepositoryPort")
+Rel(uc, pub, "AuthorEventPublisherPort")
+Rel(sync, pers, "AuthorRepositoryPort")
+Rel(sync, pub, "AuthorEventPublisherPort (replies)")
+Rel(pers, adb, "JDBC")
+Rel(pub, adb, "JDBC (bm.outbox)")
+Rel(relay, adb, "JDBC (bm.outbox)")
+Rel(relay, grpc, "uses")
+Rel(relay, sync, "PublicationSyncUseCase (answers)")
+Rel(grpc, ps, "AuthorSync", "gRPC :9090")
+@enduml

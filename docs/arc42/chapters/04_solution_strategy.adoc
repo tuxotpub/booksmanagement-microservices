@@ -1,0 +1,18 @@
+[[section-solution-strategy]]
+= Solution Strategy
+
+[cols="2,3,1",options="header"]
+|===
+| Approach | How | Quality goal
+| Two microservices along the two aggregates (*Author*, *Publication*), each owning its database | Services are deployable and restartable on their own; each keeps only the other side's *public keys* (ISNI, ISBN) plus a read-only copy of its details; database ids never leave a service. | Maintainability, reliability
+| Hexagonal architecture (ports & adapters) in each service | Framework-free domain, use-case ports, adapters for web, persistence, messaging. Services are structural mirrors. | Maintainability, testability
+| Eventual consistency of the n:m relation via *transactional outbox* + Debezium CDC + Kafka (publication → author) / outbox relay + gRPC with retry and circuit breaker (author → publication) | Event row written in the business transaction, streamed from the WAL or relayed by the service. No dual write, at-least-once delivery, idempotent consumers. | Reliability
+| *Choreographed saga* with pending state and compensation | New references are `PENDING` until the other side confirms; unknown keys are rejected and removed. | Reliability, data integrity
+| Retries + *dead-letter topics* | Poison messages are parked, never skipped silently. | Reliability, operability
+| *OIDC with Keycloak*, stateless JWT resource servers, one role | URL rules: reads public, changes for `librarian`. | Security
+| API gateway (*Traefik*) as the only bridge between UI tier and backend; networks split by tier | Least-privilege network topology. | Security
+| One error contract (RFC 9457) and correlation ids across HTTP, Kafka and gRPC | Shared `booksmanagement-common` module. | Security, operability
+| Schema as code (*Flyway*) + auditing (*Envers*) | Reproducible schemas; revision tables in `bm_aud`. | Maintainability, F-5
+| Test pyramid: domain → service → controller → integration (H2) → E2E (Playwright) | No Docker needed below E2E. | Testability
+| Container images with JDK 25 *AOT cache* | ~3 s instead of ~9 s container start. | Deployability
+|===

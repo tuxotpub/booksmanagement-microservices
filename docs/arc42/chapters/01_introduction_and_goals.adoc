@@ -1,0 +1,44 @@
+[[section-introduction-and-goals]]
+= Introduction and Goals
+
+Books Manager is a small library application. It manages *authors* (ISNI, name, surname, email) and *publications*
+(ISBN, title, description, release date, type) and the many-to-many relation between them. Everybody may browse;
+changes need a login. The system is also a reference implementation: it shows how a small domain is built as
+independently deployable microservices with hexagonal architecture, asynchronous consistency (outbox, saga) and
+OpenID Connect security, and it keeps two UI architectures (SPA and micro-frontends) side by side for comparison.
+
+== Requirements Overview
+
+[cols="1,4",options="header"]
+|===
+| ID | Requirement
+| F-1 | Browse authors and publications without signing in.
+| F-2 | Librarians create, change and delete authors and publications.
+| F-3 | Link authors and publications (n:m). The link is visible on both sides and its state (`PENDING`/`CONFIRMED`) is shown.
+| F-4 | Only one role: `librarian`. Signing in is only needed to change data; authors are data, not users.
+| F-5 | Every change is audited (who/when/what, via revision tables).
+|===
+
+== Quality Goals
+
+[cols="1,2,4",options="header"]
+|===
+| Prio | Quality goal (ISO 25010) | Motivation / scenario
+| 1 | *Maintainability* (modularity, modifiability) | Domain logic is framework-free and isolated behind ports; a change of persistence, messaging or IdP touches one adapter (QS-1, QS-2).
+| 2 | *Reliability* (fault tolerance, recoverability) | A service may be down without losing a change of the other one; no event is lost or silently skipped (QS-3, QS-4).
+| 3 | *Security* (confidentiality, integrity, authenticity) | Only librarians change data; errors never leak internals (QS-5, QS-6).
+| 4 | *Testability* | Every layer is testable without Docker; the whole stack is tested end to end in a real browser (QS-7).
+| 5 | *Deployability* | One command starts the application, one more the micro-frontends; services start fast (QS-8).
+|===
+
+== Stakeholders
+
+[cols="1,3",options="header"]
+|===
+| Role | Expectations
+| Visitor | Browse the catalogue quickly, no account needed.
+| Librarian | Full maintenance of the catalogue (authors and publications).
+| Keycloak administrator | Grants the `librarian` role; the only one who can.
+| Developer (incl. new joiners) | Understandable structure, symmetric services, fast local build without external infrastructure.
+| Operator | Reproducible container deployment, health checks, correlated logs, dead-letter topics to inspect.
+|===

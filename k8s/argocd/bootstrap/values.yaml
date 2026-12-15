@@ -1,0 +1,15 @@
+# Set by the root Application (k8s/kind/up.py, GITOPS=<env>).
+
+# the Git repository Argo CD follows, and its branch
+repoURL: https://github.com/tuxotpub/booksmanagement.git
+targetRevision: master
+# values file of the application chart: k8s/argocd/envs/<env>.yaml (github: written by .github/workflows/ci.yml,
+# gitlab: by .gitlab-ci.yml)
+env: github
+# namespace of the application (one release per namespace, see the chart)
+namespace: booksmanagement
+
+traefik:
+  repoURL: https://traefik.github.io/charts
+  # same version as k8s/kind/up.py
+  version: 43.1.0

@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+
+	<parent>
+		<groupId>org.tuxotpub</groupId>
+		<artifactId>booksmanagement</artifactId>
+		<version>0.0.1-SNAPSHOT</version>
+	</parent>
+
+	<artifactId>e2e-tests</artifactId>
+	<name>e2e-tests</name>
+	<description>
+		End-to-end tests (Java, Spring Boot test + Playwright) against a running stack (docker compose):
+		the browser drives the UI on http://localhost:4200, a RestClient prepares and cleans up test data.
+		Only part of the reactor with -Pe2e.
+	</description>
+	<packaging>jar</packaging>
+
+	<properties>
+		<!-- nothing to deploy or measure here -->
+		<maven.deploy.skip>true</maven.deploy.skip>
+		<jacoco.skip>true</jacoco.skip>
+	</properties>
+
+	<dependencies>
+		<dependency>
+			<groupId>com.microsoft.playwright</groupId>
+			<artifactId>playwright</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<!-- RestClient.Builder (with Jackson) for test data set-up and clean-up through the APIs -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-restclient</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<!-- spring-boot-starter-test (JUnit 5, AssertJ, Awaitility) comes from the parent -->
+	</dependencies>
+
+	<build>
+		<plugins>
+			<!-- the *IT classes run in integration-test, against the already running stack -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-failsafe-plugin</artifactId>
+				<executions>
+					<execution>
+						<goals>
+							<goal>integration-test</goal>
+							<goal>verify</goal>
+						</goals>
+					</execution>
+				</executions>
+			</plugin>
+		</plugins>
+	</build>
+</project>

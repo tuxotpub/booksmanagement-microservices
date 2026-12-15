@@ -1,0 +1,9 @@
+.fields { display: grid; grid-template-columns: max-content 1fr; gap: 8px 24px; margin: 0; }
+.fields dt { font-weight: 500; }
+.fields dd { margin: 0; }
+.section-header { display: flex; align-items: center; gap: 12px; margin-top: 24px; }
+.section-header h2 { margin: 0; font: var(--mat-sys-title-large); }
+.references { padding-left: 20px; }
+.references li { margin: 6px 0; }
+.status { margin-left: 8px; }
+.description { white-space: pre-line; }

@@ -1,0 +1,22 @@
+# Build context is the repository root (see */Dockerfile); send only what the builder needs.
+**/target
+.git
+.idea
+**/*.iml
+*.log
+**/Dockerfile
+docker-compose.yaml
+debezium
+keycloak/
+traefik
+Jenkinsfile
+readme.md
+CLAUDE.md
+frontend-spa
+frontend-mfe
+docker-compose.mfe.yaml
+docker-compose.tools.yaml
+../booksmanagement-microservices/.github
+../booksmanagement-microservices/.gitlab-ci.yml
+ci
+k8s

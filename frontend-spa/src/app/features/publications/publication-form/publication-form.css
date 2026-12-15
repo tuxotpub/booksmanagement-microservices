@@ -1,0 +1,4 @@
+mat-form-field { margin-bottom: 8px; }
+.form-actions { justify-content: flex-end; margin-top: 16px; }
+.form-error { margin: 16px 0 0; }
+.row { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 16px; }

@@ -1,0 +1,25 @@
+@startuml
+title Event processing fails: retries and dead-letter topic (author-service, the only Kafka consumer)
+autonumber
+queue "publication.events" as T
+participant "PublicationEventListener" as L
+participant "DefaultErrorHandler" as H
+participant "DeadLetterPublishingRecoverer" as R
+queue "publication.events.DLT" as DLT
+
+T -> L : record (key, payload, eventType)
+L -> L : process -> exception (rethrown, not logged)
+L --> H : exception
+alt JacksonException (unparsable)
+  H -> R : recover at once
+else other exception
+  loop max-retries (default 2), retry-interval (default 1 s)
+    H -> L : redeliver
+    L --> H : exception
+  end
+  H -> R : recover
+end
+R -> DLT : same key/value/headers + kafka_dlt-* headers\n(partition by key)
+H -> T : commit offset, continue with next record
+note over DLT : not consumed automatically:\ninspect, fix, replay to the original topic\n(consumers are idempotent)
+@enduml

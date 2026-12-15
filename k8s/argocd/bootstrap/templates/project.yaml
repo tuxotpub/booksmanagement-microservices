@@ -1,0 +1,18 @@
+{{- /* What the Applications may deploy: this repository and the Traefik chart, into their own namespaces. */}}
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: booksmanagement
+  namespace: {{ .Release.Namespace }}
+spec:
+  description: Books management (GitOps)
+  sourceRepos:
+    - {{ .Values.repoURL | quote }}
+    - {{ .Values.traefik.repoURL | quote }}
+  destinations:
+    - {server: https://kubernetes.default.svc, namespace: {{ .Values.namespace | quote }}}
+    - {server: https://kubernetes.default.svc, namespace: traefik}
+    - {server: https://kubernetes.default.svc, namespace: traefik-mfe}
+  # Traefik: CRDs, IngressClasses, ClusterRoles; the chart: namespaces (CreateNamespace)
+  clusterResourceWhitelist:
+    - {group: "*", kind: "*"}

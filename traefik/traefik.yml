@@ -1,0 +1,38 @@
+# Traefik static configuration (mounted read-only at /etc/traefik/traefik.yml by docker-compose.yaml).
+# Routing (routers, middlewares, services) is declared with labels on the containers themselves.
+
+global:
+  checkNewVersion: false
+  sendAnonymousUsage: false
+
+entryPoints:
+  # Public entry point: the APIs and the SPA (published on the host as :4200 by default). The micro-frontends are
+  # served outside this gateway (the shell's own nginx, :4300) and call the APIs cross-origin (api-cors middleware).
+  web:
+    address: ":80"
+  # Dashboard, API and /ping (healthcheck): published on the host's loopback only.
+  dashboard:
+    address: ":8080"
+
+providers:
+  docker:
+    # Docker API through the read-only socket proxy, never the socket itself.
+    endpoint: "tcp://socket-proxy:2375"
+    # Only containers with traefik.enable=true are routed (no accidental exposure of databases, Kafka, ...).
+    exposedByDefault: false
+    # Default network to reach containers over: the UI tier. The services override it with the label
+    # traefik.docker.network=bm-backend (Traefik is on bm-edge, bm-backend and the socket proxy's network).
+    network: bm-edge
+
+api:
+  dashboard: true
+  # Served by the router declared on the traefik container (dashboard entry point only), not on :8080 implicitly.
+  insecure: false
+
+ping:
+  entryPoint: dashboard
+
+log:
+  level: INFO
+
+accessLog: {}

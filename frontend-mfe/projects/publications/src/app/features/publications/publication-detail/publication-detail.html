@@ -1,0 +1,66 @@
+<div class="page">
+
+  <div class="page-header">
+    <a mat-icon-button aria-label="Back to the publications" [routerLink]="listLink"><mat-icon>arrow_back</mat-icon></a>
+    <h1>{{ value()?.title || 'Publication ' + isbn() }}</h1>
+    @if (value() && editable()) {
+      <div class="actions">
+        <a mat-flat-button [routerLink]="editLink()"><mat-icon>edit</mat-icon> Edit</a>
+        <button mat-stroked-button type="button" (click)="deletePublication()"><mat-icon>delete</mat-icon> Delete</button>
+      </div>
+    }
+  </div>
+
+  @if (loading()) {
+    <mat-progress-bar mode="indeterminate" />
+  }
+  @if (notFound()) {
+    <p class="not-found error" role="alert">Publication {{ isbn() }} does not exist.</p>
+  }
+  @if (loadFailed()) {
+    <p class="load-error error" role="alert">The publication could not be loaded.</p>
+  }
+  @if (deleteFailed()) {
+    <p class="delete-error error" role="alert">The publication could not be deleted.</p>
+  }
+
+  @if (value(); as publication) {
+    <mat-card appearance="outlined">
+      <mat-card-content>
+        <dl class="fields">
+          <dt>ISBN</dt><dd>{{ publication.isbn }}</dd>
+          <dt>Title</dt><dd>{{ publication.title }}</dd>
+          <dt>Release date</dt><dd>{{ publication.releaseDate }}</dd>
+          <dt>Type</dt><dd>{{ publication.type }}</dd>
+          <dt>Description</dt><dd class="description">{{ publication.description }}</dd>
+        </dl>
+      </mat-card-content>
+    </mat-card>
+
+    <div class="section-header">
+      <h2>Authors</h2>
+      @if (hasPending()) {
+        <button mat-button type="button" (click)="refresh()"><mat-icon>refresh</mat-icon> Refresh</button>
+      }
+    </div>
+
+    @if (hasPending()) {
+      <p class="pending-note muted">
+        Pending links are confirmed asynchronously by the author service (or removed if the author does not exist).
+      </p>
+    }
+
+    <ul class="references">
+      @for (item of authorItems(); track item.isni) {
+        <li>
+          <a [routerLink]="item.link">{{ item.label }}</a>
+          <span class="status" [class.status-pending]="item.status === 'PENDING'"
+                [class.status-confirmed]="item.status === 'CONFIRMED'" [title]="item.hint">{{ item.status | lowercase }}</span>
+        </li>
+      } @empty {
+        <li class="muted">No authors.</li>
+      }
+    </ul>
+  }
+
+</div>

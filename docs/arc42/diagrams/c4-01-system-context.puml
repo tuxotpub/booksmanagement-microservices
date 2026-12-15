@@ -1,0 +1,21 @@
+@startuml
+!include <C4/C4_Context>
+LAYOUT_WITH_LEGEND()
+title System Context – Books Manager
+
+Person(visitor, "Visitor", "Browses authors and publications, not signed in")
+Person(librarian, "Librarian", "Maintains the whole catalogue (the only role)")
+Person_Ext(kcAdmin, "Keycloak administrator", "Grants the librarian role")
+
+System(bm, "Books Manager", "Manages authors, publications and their n:m relation")
+
+System_Ext(keycloak, "Keycloak", "Identity provider: sign-in, tokens")
+System_Ext(mail, "Mail server", "Delivers password-reset emails (Mailpit in dev)")
+
+Rel(visitor, bm, "Reads catalogue", "HTTPS")
+Rel(librarian, bm, "Maintains authors and publications", "HTTPS")
+Rel(librarian, keycloak, "Signs in", "OIDC")
+Rel(kcAdmin, keycloak, "Grants librarian role", "Admin console")
+Rel(bm, keycloak, "Verifies tokens", "JWKS")
+Rel(keycloak, mail, "Sends password-reset emails", "SMTP")
+@enduml

@@ -1,0 +1,70 @@
+{{- /*
+The ingress controllers first (sync wave -1: the chart's Middleware resources need Traefik's CRDs), then the
+application. Argo CD waits for the health of a wave's Applications thanks to the Application health check in
+k8s/argocd/argocd-values.yaml. Everything syncs automatically, prunes and repairs drift (selfHeal).
+*/}}
+{{- $sync := dict "automated" (dict "prune" true "selfHeal" true) "retry" (dict "limit" 5 "backoff" (dict "duration" "15s" "factor" 2 "maxDuration" "5m")) }}
+{{- range $name := list "traefik" "traefik-mfe" }}
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: booksmanagement
+  sources:
+    - repoURL: {{ $.Values.traefik.repoURL | quote }}
+      chart: traefik
+      targetRevision: {{ $.Values.traefik.version | quote }}
+      helm:
+        releaseName: {{ $name }}
+        valueFiles:
+          - $values/k8s/kind/{{ $name }}-values.yaml
+        {{- if eq $name "traefik-mfe" }}
+        # the CRDs belong to the traefik Application (one owner per resource)
+        skipCrds: true
+        {{- end }}
+    - repoURL: {{ $.Values.repoURL | quote }}
+      targetRevision: {{ $.Values.targetRevision | quote }}
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ $name }}
+  syncPolicy:
+    {{- toYaml $sync | nindent 4 }}
+    syncOptions:
+      - CreateNamespace=true
+      # Traefik's CRDs are too big for client-side apply's last-applied annotation
+      - ServerSideApply=true
+---
+{{- end }}
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: booksmanagement
+  namespace: {{ .Release.Namespace }}
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: booksmanagement
+  source:
+    repoURL: {{ .Values.repoURL | quote }}
+    targetRevision: {{ .Values.targetRevision | quote }}
+    path: k8s/helm/booksmanagement
+    helm:
+      releaseName: booksmanagement
+      valueFiles:
+        - ../../argocd/envs/{{ .Values.env }}.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ .Values.namespace }}
+  syncPolicy:
+    {{- toYaml $sync | nindent 4 }}
+    syncOptions:
+      - CreateNamespace=true
+      # the Middleware resources' CRDs may not exist yet during the first dry run
+      - SkipDryRunOnMissingResource=true

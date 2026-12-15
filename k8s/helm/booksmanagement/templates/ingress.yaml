@@ -1,0 +1,174 @@
+{{- /*
+The API gateway and the SPA's entry point (Traefik, see k8s/kind/traefik-values.yaml), as the traefik.* labels in
+compose: /api/authors, /api/admin/authors -> author-service, /api/books, /api/admin/books -> publication-service, any
+other path -> frontend-spa (Traefik ranks routers by rule length, so the /api paths win). The micro-frontends have
+their own ingress controller (class ingress.mfeClassName, a second Traefik): /mfe/authors/, /mfe/publications/ -> the
+remotes (prefix stripped), any other path -> shell. The middlewares are this chart's Traefik Middleware
+resources, referenced as <namespace>-<name>@kubernetescrd.
+*/}}
+{{- $ns := .Release.Namespace }}
+{{- $mw := dict "api" "" "ui" "" "remote" "" }}
+{{- if .Values.ingress.traefikMiddlewares }}
+{{- $_ := set $mw "api" (printf "%s-api-cors@kubernetescrd,%s-security-headers@kubernetescrd,%s-compress@kubernetescrd" $ns $ns $ns) }}
+{{- $_ := set $mw "ui" (printf "%s-security-headers@kubernetescrd,%s-compress@kubernetescrd" $ns $ns) }}
+{{- $_ := set $mw "remote" (printf "%s-mfe-strip-prefix@kubernetescrd,%s" $ns $mw.ui) }}
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "security-headers") | nindent 2 }}
+spec:
+  headers:
+    contentTypeNosniff: true
+    # SAMEORIGIN, not DENY: Keycloak's silent SSO check loads the UI's silent-check-sso.html in an iframe of the
+    # UI itself (other sites still can't frame it)
+    customFrameOptionsValue: SAMEORIGIN
+    referrerPolicy: strict-origin-when-cross-origin
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "compress") | nindent 2 }}
+spec:
+  compress: {}
+---
+# /mfe/<name>/... -> /... on the remotes (used by the micro-frontends' Traefik)
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "mfe-strip-prefix") | nindent 2 }}
+spec:
+  stripPrefixRegex:
+    regex: ["^/mfe/[^/]+"]
+---
+# CORS for the APIs: the micro-frontends are served from their own origin (publicUrls.mfe) by their own ingress controller.
+# Traefik answers the preflight itself; other origins get no CORS headers. A new request header or exposed response
+# header the UIs use must be added here (and in docker-compose.yaml's api-cors).
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "api-cors") | nindent 2 }}
+spec:
+  headers:
+    accessControlAllowOriginList: [{{ .Values.publicUrls.mfe | quote }}]
+    accessControlAllowMethods: [GET, POST, PUT, DELETE, OPTIONS]
+    accessControlAllowHeaders: [Authorization, Content-Type, X-Request-Id]
+    accessControlExposeHeaders: [X-Request-Id, Location]
+    accessControlMaxAge: 3600
+    addVaryHeader: true
+---
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "api") | nindent 2 }}
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+    {{- with $mw.api }}
+    traefik.ingress.kubernetes.io/router.middlewares: {{ . }}
+    {{- end }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  rules:
+    - http:
+        paths:
+          {{- range $name, $svc := .Values.services.instances }}
+          {{- range $svc.apiPaths }}
+          - path: {{ . }}
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $name }}
+                port: {name: http}
+          {{- end }}
+          {{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "frontend-spa") | nindent 2 }}
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+    {{- with $mw.ui }}
+    traefik.ingress.kubernetes.io/router.middlewares: {{ . }}
+    {{- end }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend-spa
+                port: {name: http}
+---
+# the micro-frontends' own ingress controller: the shell ...
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "shell") | nindent 2 }}
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+    {{- with $mw.ui }}
+    traefik.ingress.kubernetes.io/router.middlewares: {{ . }}
+    {{- end }}
+spec:
+  ingressClassName: {{ .Values.ingress.mfeClassName }}
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: shell
+                port: {name: http}
+---
+# ... and the remotes, under the shell's origin (federation.manifest.json: /mfe/<name>/remoteEntry.json)
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "mfe-remotes") | nindent 2 }}
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+    {{- with $mw.remote }}
+    traefik.ingress.kubernetes.io/router.middlewares: {{ . }}
+    {{- end }}
+spec:
+  ingressClassName: {{ .Values.ingress.mfeClassName }}
+  rules:
+    - http:
+        paths:
+          {{- range $remote := list "authors" "publications" }}
+          - path: /mfe/{{ $remote }}/
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $remote }}-mfe
+                port: {name: http}
+          {{- end }}
+{{- if .Values.ingress.serviceHosts }}
+---
+# whole service (Swagger UI, actuator) on its own host name, e.g. http://author-service.localhost:14200
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "service-hosts") | nindent 2 }}
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  rules:
+    {{- range $name, $svc := .Values.services.instances }}
+    - host: {{ $name }}.localhost
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $name }}
+                port: {name: http}
+    {{- end }}
+{{- end }}

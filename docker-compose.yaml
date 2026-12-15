@@ -1,0 +1,447 @@
+# Images are built from source by multi-stage Dockerfiles (context = repository root); no local Maven build needed.
+# One database per service: author-service -> author-db, publication-service -> publication-db
+# Messaging (transactional outbox, reference saga): each service writes its events to its bm.outbox table.
+#   publication -> author: Debezium (Kafka Connect) reads publication-db's WAL and routes them to Kafka
+#                          (publication.events); author-service consumes.
+#   author -> publication: author-service delivers them itself over gRPC (publication-service:9090, internal network
+#                          only) behind a circuit breaker with retries; the saga replies come back as the answers.
+# Edge: Traefik is the API gateway and the SPA's entry point (http://localhost:4200, dashboard
+# http://localhost:8080/dashboard/). The micro-frontends are a separate compose project with their own Traefik
+# (docker-compose.mfe.yaml, http://localhost:4300), see the UI section.
+# It routes by the traefik.* labels below; containers without traefik.enable=true are not reachable through it.
+# Identity: Keycloak (http://localhost:8180, realm "booksmanagement", imported from keycloak/) issues the access tokens
+# both UIs send and both services check (OAuth2 resource servers). One role: librarian (adds and edits authors and
+# publications; reading is public). Keycloak's emails (password reset) go to Mailpit (http://localhost:8025).
+# Demo login: librarian@bm.local / librarian.
+# Another host (staging): BM_PUBLIC_HOST = the host name browsers use (all public URLs: Keycloak's hostname and the
+# tokens' issuer, the UIs' API/Keycloak URLs, the CORS origin, the realm's redirect URIs on Keycloak's first start),
+# BM_PUBLIC_IP = the address the browser-facing ports bind to (4200, 8180; e.g. 0.0.0.0). The tooling ports
+# (databases, Kafka, Connect, Mailpit) stay on DOCKER_IP (default loopback).
+# Networks are split by tier (see networks: at the end).
+services:
+  # Read-only, filtered access to the Docker API for Traefik (the Docker socket is never mounted into Traefik).
+  socket-proxy:
+    container_name: socket-proxy
+    image: tecnativa/docker-socket-proxy:v0.4.2
+    restart: always
+    environment:
+      CONTAINERS: 1   # GET /containers (discovery); everything else, including POST, stays denied
+      EVENTS: 1
+      PING: 1
+      VERSION: 1
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    read_only: true
+    tmpfs:
+      - /run
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - socket-proxy
+
+  traefik:
+    container_name: traefik
+    image: traefik:v3.6
+    restart: always
+    volumes:
+      - ./traefik/traefik.yml:/etc/traefik/traefik.yml:ro
+    ports:
+      - ${BM_PUBLIC_IP:-${DOCKER_IP:-127.0.0.1}}:${BM_HTTP_PORT:-4200}:80
+      - 127.0.0.1:${TRAEFIK_DASHBOARD_PORT:-8080}:8080
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      - socket-proxy
+    labels:
+      traefik.enable: "true"
+      # dashboard + API, only on the loopback-bound "dashboard" entry point
+      traefik.http.routers.dashboard.entrypoints: dashboard
+      traefik.http.routers.dashboard.rule: PathPrefix(`/api`) || PathPrefix(`/dashboard`)
+      traefik.http.routers.dashboard.service: api@internal
+      # shared middlewares (referenced as <name>@docker by the other containers)
+      traefik.http.middlewares.security-headers.headers.contentTypeNosniff: "true"
+      # SAMEORIGIN, not DENY: Keycloak's silent SSO check loads the SPA's silent-check-sso.html in an iframe of the
+      # SPA itself (other sites still can't frame it)
+      traefik.http.middlewares.security-headers.headers.customFrameOptionsValue: SAMEORIGIN
+      traefik.http.middlewares.security-headers.headers.referrerPolicy: strict-origin-when-cross-origin
+      traefik.http.middlewares.compress.compress: "true"
+      # CORS for the APIs: the micro-frontends are served from their own origin by their own gateway
+      # (docker-compose.mfe.yaml). Traefik answers the preflight itself; other origins get no CORS headers.
+      # The SPA is same-origin and needs none.
+      traefik.http.middlewares.api-cors.headers.accessControlAllowOriginList: ${BM_MFE_ORIGIN:-http://${BM_PUBLIC_HOST:-localhost}:${BM_MFE_HTTP_PORT:-4300}}
+      traefik.http.middlewares.api-cors.headers.accessControlAllowMethods: GET,POST,PUT,DELETE,OPTIONS
+      traefik.http.middlewares.api-cors.headers.accessControlAllowHeaders: Authorization,Content-Type,X-Request-Id
+      traefik.http.middlewares.api-cors.headers.accessControlExposeHeaders: X-Request-Id,Location
+      traefik.http.middlewares.api-cors.headers.accessControlMaxAge: "3600"
+      traefik.http.middlewares.api-cors.headers.addVaryHeader: "true"
+    logging: &logging
+      driver: "json-file"
+      options:
+        max-file: "5"
+        max-size: "10m"
+    networks:
+      - edge
+      - backend
+      - socket-proxy
+
+  # ---- Identity provider -------------------------------------------------------------------------------------------
+  keycloak-db:
+    container_name: keycloak-db
+    image: postgres:17-alpine
+    restart: always
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak}
+    volumes:
+      - keycloak-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
+      interval: 5s
+      retries: 10
+    networks:
+      - keycloak-data
+
+  # Keycloak in production mode (own PostgreSQL), HTTP only because it is published on the loopback interface.
+  # Its own origin, like a real IdP (not behind Traefik): the browser and the tokens' issuer use
+  # http://localhost:8180 (KC_HOSTNAME, BM_PUBLIC_HOST); the services reach it as http://keycloak:8080 (token keys).
+  # The realm is imported on the first start only (an existing realm is kept): after changing
+  # keycloak/realm-booksmanagement.json, delete the realm (or the keycloak-db-data volume).
+  keycloak:
+    container_name: keycloak
+    image: quay.io/keycloak/keycloak:26.4.7
+    restart: always
+    command: ["start", "--import-realm"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://keycloak-db:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak}
+      KC_HOSTNAME: http://${BM_PUBLIC_HOST:-localhost}:${KEYCLOAK_HTTP_PORT:-8180}
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+      # admin console (http://localhost:8180/admin) of the master realm, created on the first start only
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      # the UIs' origins: placeholders in the realm file (bm-ui's redirect URIs/web origins), resolved on import
+      BM_SPA_ORIGIN: http://${BM_PUBLIC_HOST:-localhost}:${BM_HTTP_PORT:-4200}
+      BM_MFE_ORIGIN: ${BM_MFE_ORIGIN:-http://${BM_PUBLIC_HOST:-localhost}:${BM_MFE_HTTP_PORT:-4300}}
+    volumes:
+      - ./keycloak/realm-booksmanagement.json:/opt/keycloak/data/import/realm-booksmanagement.json:ro
+    ports:
+      - ${BM_PUBLIC_IP:-${DOCKER_IP:-127.0.0.1}}:${KEYCLOAK_HTTP_PORT:-8180}:8080
+    # the image has no curl/wget: bash's /dev/tcp against the management port's readiness check
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 20
+    depends_on:
+      keycloak-db:
+        condition: service_healthy
+    logging: *logging
+    networks:
+      - identity
+      - keycloak-data
+
+  # Catches every email Keycloak sends (password reset): web UI on :8025.
+  mailpit:
+    container_name: mailpit
+    image: axllent/mailpit:v1.27
+    restart: always
+    ports:
+      - ${DOCKER_IP:-127.0.0.1}:${MAILPIT_HTTP_PORT:-8025}:8025
+    networks:
+      - identity
+
+  author-db:
+    container_name: author-db
+    image: postgres:17-alpine
+    restart: always
+    environment:
+      POSTGRES_DB: author_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - ${DOCKER_IP:-127.0.0.1}:5432:5432
+    volumes:
+      - author-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d author_db"]
+      interval: 5s
+      retries: 10
+    networks:
+      - author-data
+
+  publication-db:
+    container_name: publication-db
+    image: postgres:17-alpine
+    restart: always
+    environment:
+      POSTGRES_DB: publication_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    # logical decoding for Debezium
+    command: ["postgres", "-c", "wal_level=logical"]
+    ports:
+      - ${DOCKER_IP:-127.0.0.1}:5433:5432
+    volumes:
+      - publication-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d publication_db"]
+      interval: 5s
+      retries: 10
+    networks:
+      - publication-data
+
+  kafka:
+    container_name: kafka
+    image: apache/kafka:4.1.1
+    restart: always
+    environment:
+      KAFKA_NODE_ID: 1
+      # fixed cluster id: the KRaft storage in the kafka-data volume is formatted for it once and reused on restart
+      CLUSTER_ID: 3kmMA2JXSw-RM6LVTQc7PQ
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      # PLAINTEXT: containers (kafka:9092); EXTERNAL: the host (localhost:29092, e.g. a service run with spring-boot:run)
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 3
+    ports:
+      - ${DOCKER_IP:-127.0.0.1}:29092:29092
+    # topics (events not yet consumed, Debezium's connector offsets/configs, consumer offsets) survive restarts
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+    networks:
+      - messaging
+
+  # Kafka Connect with the Debezium PostgreSQL connector; REST API on :8083
+  connect:
+    container_name: connect
+    image: quay.io/debezium/connect:3.4
+    restart: always
+    environment:
+      BOOTSTRAP_SERVERS: kafka:9092
+      GROUP_ID: bm-connect
+      CONFIG_STORAGE_TOPIC: bm_connect_configs
+      OFFSET_STORAGE_TOPIC: bm_connect_offsets
+      STATUS_STORAGE_TOPIC: bm_connect_statuses
+    ports:
+      - ${DOCKER_IP:-127.0.0.1}:8083:8083
+    depends_on:
+      kafka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8083/connectors > /dev/null"]
+      interval: 10s
+      retries: 20
+    networks:
+      - messaging
+      - publication-data
+
+  # Registers (or updates: PUT is idempotent) the outbox connector of debezium/, then exits. Also removes the
+  # author-outbox-connector of stacks from before author-service delivered its outbox over gRPC (404 when absent).
+  # Waits for publication-service so its Flyway migration has created bm.outbox.
+  connect-init:
+    container_name: connect-init
+    image: curlimages/curl:8.17.0
+    restart: on-failure
+    volumes:
+      - ./debezium:/debezium:ro
+    entrypoint:
+      - sh
+      - -c
+      - |
+        curl -sS -o /dev/null -X DELETE http://connect:8083/connectors/author-outbox-connector
+        for c in publication; do
+          curl -sSf -X PUT -H 'Content-Type: application/json' \
+            --data @/debezium/$$c-outbox-connector.json http://connect:8083/connectors/$$c-outbox-connector/config || exit 1
+          echo
+        done
+    depends_on:
+      connect:
+        condition: service_healthy
+      publication-service:
+        condition: service_healthy
+    networks:
+      - messaging
+
+  author-service:
+    container_name: author-service
+    build:
+      context: .
+      dockerfile: author-service/Dockerfile
+    image: bm/author-service:1.0
+    restart: always
+    environment:
+      SPRING_PROFILES_ACTIVE: postgres
+      DATASOURCE_URL: jdbc:postgresql://author-db:5432/author_db
+      DATASOURCE_USERNAME: postgres
+      DATASOURCE_PASSWORD: postgres
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      # delivers its outbox to publication-service's gRPC server (over the backend network)
+      PUBLICATION_GRPC_TARGET: static://publication-service:9090
+      # behind Traefik: honour X-Forwarded-* (generated links, Swagger UI server URL)
+      SERVER_FORWARD_HEADERS_STRATEGY: framework
+      # access tokens: keys from Keycloak (internal URL), issuer = Keycloak as the browser reaches it
+      KEYCLOAK_URL: http://keycloak:8080
+      KEYCLOAK_ISSUER_URI: http://${BM_PUBLIC_HOST:-localhost}:${KEYCLOAK_HTTP_PORT:-8180}/realms/booksmanagement
+    # No host port: reached through Traefik (Traefik only routes to it while its HEALTHCHECK reports healthy).
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: bm-backend   # Traefik reaches it over the backend network (default: bm-edge)
+      traefik.http.services.author-service.loadbalancer.server.port: "8081"
+      traefik.http.routers.author-api.entrypoints: web
+      traefik.http.routers.author-api.rule: PathPrefix(`/api/authors`) || PathPrefix(`/api/admin/authors`)
+      traefik.http.routers.author-api.service: author-service
+      traefik.http.routers.author-api.middlewares: api-cors@docker,security-headers@docker,compress@docker
+      # whole service (Swagger UI, actuator) on its own host name: http://author-service.localhost:4200
+      traefik.http.routers.author-service.entrypoints: web
+      traefik.http.routers.author-service.rule: Host(`author-service.localhost`)
+      traefik.http.routers.author-service.service: author-service
+    depends_on:
+      author-db:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    logging: *logging
+    networks:
+      - backend
+      - author-data
+      - messaging
+      - identity
+
+  publication-service:
+    container_name: publication-service
+    build:
+      context: .
+      dockerfile: publication-service/Dockerfile
+    image: bm/publication-service:1.0
+    restart: always
+    environment:
+      SPRING_PROFILES_ACTIVE: postgres
+      DATASOURCE_URL: jdbc:postgresql://publication-db:5432/publication_db
+      DATASOURCE_USERNAME: postgres
+      DATASOURCE_PASSWORD: postgres
+      SERVER_FORWARD_HEADERS_STRATEGY: framework
+      KEYCLOAK_URL: http://keycloak:8080
+      KEYCLOAK_ISSUER_URI: http://${BM_PUBLIC_HOST:-localhost}:${KEYCLOAK_HTTP_PORT:-8180}/realms/booksmanagement
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: bm-backend
+      traefik.http.services.publication-service.loadbalancer.server.port: "8082"
+      traefik.http.routers.publication-api.entrypoints: web
+      traefik.http.routers.publication-api.rule: PathPrefix(`/api/books`) || PathPrefix(`/api/admin/books`)
+      traefik.http.routers.publication-api.service: publication-service
+      traefik.http.routers.publication-api.middlewares: api-cors@docker,security-headers@docker,compress@docker
+      # http://publication-service.localhost:4200
+      traefik.http.routers.publication-service.entrypoints: web
+      traefik.http.routers.publication-service.rule: Host(`publication-service.localhost`)
+      traefik.http.routers.publication-service.service: publication-service
+    # gRPC server on 9090 (no host port, no Traefik route): only author-service calls it, over the backend network
+    depends_on:
+      publication-db:
+        condition: service_healthy
+    logging: *logging
+    networks:
+      - backend
+      - publication-data
+      - identity
+
+  # Two variants of the same UI, side by side for comparison, hosted in the two usual ways:
+  #   SPA (frontend-spa/):             http://localhost:4200  here, behind the API gateway (Traefik): same origin as
+  #                                    /api, no CORS. Traefik routes any path but /api to it (explicit low priority:
+  #                                    the /api routers win).
+  #   micro-frontends (frontend-mfe/): http://localhost:4300  NOT behind this gateway, as if from another host: their
+  #                                    own compose project (docker-compose.mfe.yaml) with their own Traefik; the
+  #                                    browser calls the APIs cross-origin, this Traefik answers CORS (api-cors).
+  frontend-spa:
+    container_name: frontend-spa
+    build:
+      context: frontend-spa
+    image: bm/frontend-spa:1.0
+    restart: always
+    environment:
+      # Keycloak as the browser reaches it; written into config.js at start (APIs: /api, same origin)
+      BM_AUTH_URL: ${BM_AUTH_URL:-http://${BM_PUBLIC_HOST:-localhost}:${KEYCLOAK_HTTP_PORT:-8180}}
+    # no host port: reached only through Traefik
+    labels:
+      traefik.enable: "true"
+      traefik.http.services.frontend-spa.loadbalancer.server.port: "80"
+      traefik.http.routers.frontend-spa.entrypoints: web
+      traefik.http.routers.frontend-spa.rule: PathPrefix(`/`)
+      traefik.http.routers.frontend-spa.priority: "1"
+      traefik.http.routers.frontend-spa.middlewares: security-headers@docker,compress@docker
+    logging: *logging
+    networks:
+      - edge
+
+networks:
+  # Segmented by tier: a container joins only the networks it talks on. Traefik is the only bridge between the
+  # UI tier and the services; the UI containers can't reach the services, databases, Kafka or Kafka Connect.
+  #   edge:             traefik + frontend-spa (static files only, the browser calls /api through Traefik)
+  # (The micro-frontends have their own network bm-mfe in docker-compose.mfe.yaml: no route to this stack.)
+  #   backend:          traefik + author-service, publication-service (also author-service -> publication-service gRPC)
+  #   author-data:      author-service, author-db
+  #   publication-data: publication-service, publication-db, connect (Debezium reads the WAL)
+  #   messaging:        kafka, connect, connect-init, author-service (the only Kafka client)
+  #   identity:         keycloak, mailpit, both services (token keys)
+  #   keycloak-data:    keycloak, keycloak-db
+  # Fixed names: Traefik refers to them (providers.docker.network in traefik/traefik.yml = bm-edge, and the
+  # traefik.docker.network label on the services = bm-backend).
+  edge:
+    name: bm-edge
+    driver: bridge
+  # internal: no outside access; Traefik publishes the host ports through the edge network
+  backend:
+    name: bm-backend
+    internal: true
+  # Not internal only because the databases, Kafka (29092) and Connect (8083) publish loopback ports for local
+  # tooling (IDE, spring-boot:run); Docker ignores published ports on internal-only containers.
+  author-data:
+    name: bm-author-data
+    driver: bridge
+  publication-data:
+    name: bm-publication-data
+    driver: bridge
+  messaging:
+    name: bm-messaging
+    driver: bridge
+  # Not internal: Keycloak and Mailpit publish loopback ports (the browser talks to Keycloak directly).
+  identity:
+    name: bm-identity
+    driver: bridge
+  keycloak-data:
+    name: bm-keycloak-data
+    internal: true
+  # only Traefik <-> socket-proxy; no outside access
+  socket-proxy:
+    internal: true
+
+volumes:
+  keycloak-db-data:
+  author-db-data:
+  publication-db-data:
+  kafka-data:

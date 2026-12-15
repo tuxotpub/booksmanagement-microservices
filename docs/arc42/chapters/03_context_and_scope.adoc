@@ -1,0 +1,34 @@
+[[section-context-and-scope]]
+= Context and Scope
+
+== Business Context (C4 Level 1: System Context)
+
+[plantuml,c4-01-system-context,svg]
+----
+include::../diagrams/c4-01-system-context.puml[]
+----
+
+[cols="1,4",options="header"]
+|===
+| Neighbour | Exchanged information
+| Visitor | Reads authors and publications.
+| Librarian | Signs in, maintains all authors and publications.
+| Keycloak administrator | Grants the `librarian` role in Keycloak's admin console (outside Books Manager).
+| Keycloak (identity provider) | Sign-in page, tokens (JWT with the realm role `librarian`).
+| Mail server (Mailpit in dev) | Delivers Keycloak's password-reset mails.
+|===
+
+== Technical Context
+
+[cols="1,2,3",options="header"]
+|===
+| Channel | Protocol / format | Used by
+| UI → API | HTTPS/JSON REST, `Authorization: Bearer <JWT>`, errors `application/problem+json` | SPA (same origin via Traefik), MFE (cross-origin, CORS by Traefik)
+| UI ↔ Keycloak | OpenID Connect authorization code + PKCE (browser redirect), silent SSO iframe | both UIs, public client `bm-ui`
+| Services → Keycloak | JWKS fetch (token signature) | both services
+| Keycloak → mail | SMTP | password reset
+| publication-service → author-service | Kafka topic `publication.events` (+ `.DLT`), key = ISBN, JSON payload, header `eventType` | via transactional outbox + Debezium
+| author-service → publication-service | gRPC (`AuthorSync`, protobuf, `publication-grpc-api`), plaintext on the internal network; saga replies are the answers | via transactional outbox + `OutboxRelay` (retry, circuit breaker)
+|===
+
+Out of scope: payment, lending/loans, full-text search, real e-mail delivery, multi-tenancy.

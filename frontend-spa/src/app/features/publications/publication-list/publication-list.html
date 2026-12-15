@@ -1,0 +1,82 @@
+<div class="page">
+
+  <div class="page-header">
+    <h1>Publications</h1>
+    @if (editable()) {
+      <a mat-flat-button [routerLink]="newLink">
+        <mat-icon>add</mat-icon> New publication
+      </a>
+    }
+  </div>
+
+  @if (loading()) {
+    <mat-progress-bar mode="indeterminate" />
+  }
+  @if (loadFailed()) {
+    <p class="load-error error" role="alert">The publications could not be loaded.</p>
+  }
+  @if (deleteFailed(); as isbn) {
+    <p class="delete-error error" role="alert">Publication {{ isbn }} could not be deleted.</p>
+  }
+
+  <table mat-table [dataSource]="rows()" class="mat-elevation-z2">
+
+    <ng-container matColumnDef="isbn">
+      <th mat-header-cell *matHeaderCellDef>ISBN</th>
+      <td mat-cell *matCellDef="let row">{{ row.isbn }}</td>
+    </ng-container>
+
+    <ng-container matColumnDef="title">
+      <th mat-header-cell *matHeaderCellDef>Title</th>
+      <td mat-cell *matCellDef="let row"><a [routerLink]="row.link">{{ row.title }}</a></td>
+    </ng-container>
+
+    <ng-container matColumnDef="releaseDate">
+      <th mat-header-cell *matHeaderCellDef>Release date</th>
+      <td mat-cell *matCellDef="let row">{{ row.releaseDate }}</td>
+    </ng-container>
+
+    <ng-container matColumnDef="type">
+      <th mat-header-cell *matHeaderCellDef>Type</th>
+      <td mat-cell *matCellDef="let row">{{ row.type }}</td>
+    </ng-container>
+
+    <ng-container matColumnDef="authors">
+      <th mat-header-cell *matHeaderCellDef>Authors</th>
+      <td mat-cell *matCellDef="let row">
+        {{ row.authorCount }}
+        @if (row.pendingCount) {
+          <span class="status status-pending">{{ row.pendingCount }} pending</span>
+        }
+      </td>
+    </ng-container>
+
+    <ng-container matColumnDef="actions">
+      <th mat-header-cell *matHeaderCellDef></th>
+      <td mat-cell *matCellDef="let row" class="row-actions">
+        <a mat-icon-button aria-label="View" [routerLink]="row.link"><mat-icon>visibility</mat-icon></a>
+        @if (editable()) {
+          <a mat-icon-button aria-label="Edit" [routerLink]="row.editLink"><mat-icon>edit</mat-icon></a>
+        }
+        @if (editable()) {
+          <button mat-icon-button type="button" aria-label="Delete" (click)="deletePublication(row.isbn)">
+            <mat-icon>delete</mat-icon>
+          </button>
+        }
+      </td>
+    </ng-container>
+
+    <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
+    <tr mat-row *matRowDef="let row; columns: displayedColumns"></tr>
+    <tr class="mat-row" *matNoDataRow>
+      @if (!loading() && !loadFailed()) {
+        <td class="mat-cell no-data muted" [attr.colspan]="displayedColumns.length">No publications yet.</td>
+      }
+    </tr>
+  </table>
+
+  <mat-paginator aria-label="Pages of publications" showFirstLastButtons
+    [length]="total()" [pageIndex]="pageRequest().page" [pageSize]="pageRequest().size"
+    [pageSizeOptions]="pageSizeOptions" (page)="showPage($event)" />
+
+</div>

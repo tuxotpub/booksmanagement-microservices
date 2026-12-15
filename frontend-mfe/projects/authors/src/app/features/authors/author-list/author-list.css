@@ -1,0 +1,4 @@
+table { width: 100%; }
+.row-actions { text-align: right; white-space: nowrap; }
+.no-data { padding: 16px; }
+.status { margin-left: 6px; }

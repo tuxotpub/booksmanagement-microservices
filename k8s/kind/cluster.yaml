@@ -1,0 +1,21 @@
+# Local Kubernetes cluster for the books management stack: kind create cluster --config k8s/kind/cluster.yaml
+# (k8s/kind/up.py does it). One node; what the browser reaches is mapped from the node's NodePorts to the host's
+# loopback interface. Host ports = compose ports + 10000, so this cluster and docker compose can run side by side.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: booksmanagement
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      # Traefik "web" (ingress): the SPA and /api                 (compose: 4200)
+      - {containerPort: 30080, hostPort: 14200, listenAddress: 127.0.0.1}
+      # the micro-frontends' own Traefik (release traefik-mfe)    (compose: 4300)
+      - {containerPort: 30300, hostPort: 14300, listenAddress: 127.0.0.1}
+      # Keycloak                                                   (compose: 8180)
+      - {containerPort: 30180, hostPort: 18180, listenAddress: 127.0.0.1}
+      # Mailpit web UI                                             (compose: 8025)
+      - {containerPort: 30025, hostPort: 18025, listenAddress: 127.0.0.1}
+      # Traefik dashboard                                          (compose: 8080)
+      - {containerPort: 30088, hostPort: 18080, listenAddress: 127.0.0.1}
+      # Headlamp, the Kubernetes dashboard
+      - {containerPort: 30090, hostPort: 18090, listenAddress: 127.0.0.1}

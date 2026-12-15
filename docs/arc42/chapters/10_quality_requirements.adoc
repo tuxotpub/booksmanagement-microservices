@@ -1,0 +1,24 @@
+[[section-quality-scenarios]]
+= Quality Requirements
+
+== Quality Tree
+
+[plantuml,quality-tree,svg]
+----
+include::../diagrams/quality-tree.puml[]
+----
+
+== Quality Scenarios
+
+[cols="1,1,4",options="header"]
+|===
+| ID | Quality | Scenario (source – stimulus – response – measure)
+| QS-1 | Modifiability | A developer adds a field to *Author* → changes are limited to domain, DTO + mapper, entity + mapper and one new Flyway migration (table + `_aud`), mirrored in the other service if symmetric.
+| QS-2 | Modifiability | The identity provider changes → only the security configuration changes; domain and use cases stay untouched.
+| QS-3 | Reliability | publication-service is down while a librarian links an author → the change is committed in author-service, the event waits in author-service's outbox (retries, then the circuit opens and calls fail fast), the reference is confirmed after restart; no event is lost or reordered.
+| QS-4 | Reliability | An event cannot be processed → retried 2× at 1 s, then published to `<topic>.DLT`; the consumer continues with the next event; the DLT can be replayed without side effects (idempotency).
+| QS-5 | Security | A visitor without a token, or a signed-in user without the role `librarian`, sends `POST`/`PUT`/`DELETE` to `/api/admin/**` → 401 or 403 problem, nothing changes.
+| QS-6 | Security | Any unexpected exception (e.g. JDBC error) → 500 with a generic `detail`; message and stack trace only in the ERROR log with the same `correlationId`.
+| QS-7 | Testability | `./mvnw clean verify` runs all unit and integration tests without Docker, Kafka or Keycloak.
+| QS-8 | Deployability | `docker compose up -d --build` starts the application (APIs, Keycloak, SPA) from source, `docker compose -f docker-compose.mfe.yaml up -d --build` the micro-frontends; a service container is healthy in ~3 s thanks to the AOT cache.
+|===

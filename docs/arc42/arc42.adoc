@@ -1,0 +1,43 @@
+= Books Manager – Architecture Documentation
+:description: arc42 architecture documentation of Books Manager, with C4 model diagrams
+:doctype: book
+:toc: left
+:toclevels: 3
+:sectnums:
+:sectanchors:
+:icons: font
+:imagesdir: images
+:diagramsdir: diagrams
+:plantuml-format: svg
+:experimental:
+:revdate: 2026-12-15
+
+// Render (needs Python 3 and asciidoctor + asciidoctor-diagram, or Docker instead of asciidoctor): ./render.py
+// Template: arc42 (https://arc42.org), diagrams: C4 model (https://c4model.com) with C4-PlantUML.
+
+[abstract]
+This document describes the architecture of *Books Manager* following the https://arc42.org[arc42] template.
+Its structural views use the https://c4model.com[C4 model] (system context → containers → components → code),
+drawn with https://github.com/plantuml-stdlib/C4-PlantUML[C4-PlantUML]; dynamic views are plain UML sequence and
+state diagrams. All diagrams are PlantUML sources in `{diagramsdir}/` and are rendered when the document is built.
+
+[NOTE]
+====
+This document explains _why_ and _how the parts fit together_. The per-module details (build commands, coding
+conventions, test layout) live next to the code: `CLAUDE.md`, `frontend-spa/CLAUDE.md`, `frontend-mfe/CLAUDE.md`,
+`readme.md` and `docs/technical-reference.md`. Keep this document at the level of decisions and structure so it
+does not go stale with every code change.
+====
+
+include::chapters/01_introduction_and_goals.adoc[leveloffset=+1]
+include::chapters/02_architecture_constraints.adoc[leveloffset=+1]
+include::chapters/03_context_and_scope.adoc[leveloffset=+1]
+include::chapters/04_solution_strategy.adoc[leveloffset=+1]
+include::chapters/05_building_block_view.adoc[leveloffset=+1]
+include::chapters/06_runtime_view.adoc[leveloffset=+1]
+include::chapters/07_deployment_view.adoc[leveloffset=+1]
+include::chapters/08_crosscutting_concepts.adoc[leveloffset=+1]
+include::chapters/09_architecture_decisions.adoc[leveloffset=+1]
+include::chapters/10_quality_requirements.adoc[leveloffset=+1]
+include::chapters/11_risks_and_technical_debt.adoc[leveloffset=+1]
+include::chapters/12_glossary.adoc[leveloffset=+1]

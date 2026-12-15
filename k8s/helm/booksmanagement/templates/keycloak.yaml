@@ -1,0 +1,169 @@
+{{- /*
+Keycloak in production mode with its own PostgreSQL (keycloak-db), HTTP only. Its own origin, like a real IdP
+(not behind the ingress): the browser and the tokens' issuer use publicUrls.keycloak (NodePort), the services
+reach it as http://keycloak:8080 (token keys). The realm (files/ -> keycloak/realm-booksmanagement.json) is
+imported on the first start only; after changing it, delete the realm or keycloak-db's volume.
+*/}}
+{{- $realm := .Files.Get "files/realm-booksmanagement.json" }}
+{{- if not $realm }}{{ fail "files/realm-booksmanagement.json missing (a symlink to keycloak/realm-booksmanagement.json)" }}{{ end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "keycloak-realm") | nindent 2 }}
+data:
+  realm-booksmanagement.json: |-
+    {{- $realm | nindent 4 }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "keycloak-admin") | nindent 2 }}
+type: Opaque
+stringData:
+  username: {{ .Values.keycloak.adminUsername | quote }}
+  password: {{ .Values.keycloak.adminPassword | quote }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "keycloak") | nindent 2 }}
+spec:
+  # in the cluster http://keycloak:8080, from the host publicUrls.keycloak (kind maps the node port)
+  type: NodePort
+  selector:
+    {{- include "bm.selector" "keycloak" | nindent 4 }}
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      nodePort: {{ .Values.nodePorts.keycloak }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "keycloak") | nindent 2 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "bm.selector" "keycloak" | nindent 6 }}
+  template:
+    metadata:
+      {{- include "bm.podMetadata" (dict "ctx" $ "name" "keycloak" "image" .Values.keycloak.image "checksum" (sha256sum $realm)) | nindent 6 }}
+    spec:
+      {{- include "bm.podDefaults" $ | nindent 6 }}
+      # like compose's depends_on (condition: service_healthy): Keycloak exits if its database isn't up yet
+      initContainers:
+        {{- include "bm.waitForDb" (dict "ctx" $ "host" "keycloak-db") | nindent 8 }}
+      containers:
+        - name: keycloak
+          image: {{ .Values.keycloak.image }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          args: ["start", "--import-realm"]
+          env:
+            - name: KC_DB
+              value: postgres
+            - name: KC_DB_URL
+              value: jdbc:postgresql://keycloak-db:5432/{{ (index .Values.postgres.instances "keycloak-db").database }}
+            - name: KC_DB_USERNAME
+              valueFrom:
+                secretKeyRef: {name: keycloak-db, key: username}
+            - name: KC_DB_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: keycloak-db, key: password}
+            - name: KC_HOSTNAME
+              value: {{ .Values.publicUrls.keycloak | quote }}
+            # the UIs' origins: placeholders in the realm file (bm-ui's redirect URIs/web origins), resolved on import
+            - name: BM_SPA_ORIGIN
+              value: {{ .Values.publicUrls.app | quote }}
+            - name: BM_MFE_ORIGIN
+              value: {{ .Values.publicUrls.mfe | quote }}
+            - name: KC_HTTP_ENABLED
+              value: "true"
+            - name: KC_HEALTH_ENABLED
+              value: "true"
+            - name: KC_BOOTSTRAP_ADMIN_USERNAME
+              valueFrom:
+                secretKeyRef: {name: keycloak-admin, key: username}
+            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: keycloak-admin, key: password}
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: management
+              containerPort: 9000
+          startupProbe:
+            httpGet: {path: /health/started, port: management}
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /health/ready, port: management}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /health/live, port: management}
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+          resources:
+            {{- toYaml .Values.keycloak.resources | nindent 12 }}
+          volumeMounts:
+            - name: realm
+              mountPath: /opt/keycloak/data/import
+              readOnly: true
+      volumes:
+        - name: realm
+          configMap:
+            name: keycloak-realm
+---
+# Catches every email Keycloak sends (password reset). SMTP mailpit:1025 (the realm's
+# SMTP host), web UI on the node port.
+apiVersion: v1
+kind: Service
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "mailpit") | nindent 2 }}
+spec:
+  type: NodePort
+  selector:
+    {{- include "bm.selector" "mailpit" | nindent 4 }}
+  ports:
+    - name: http
+      port: 8025
+      targetPort: http
+      nodePort: {{ .Values.nodePorts.mailpit }}
+    - name: smtp
+      port: 1025
+      targetPort: smtp
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "mailpit") | nindent 2 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "bm.selector" "mailpit" | nindent 6 }}
+  template:
+    metadata:
+      {{- include "bm.podMetadata" (dict "ctx" $ "name" "mailpit" "image" .Values.mailpit.image) | nindent 6 }}
+    spec:
+      {{- include "bm.podDefaults" $ | nindent 6 }}
+      containers:
+        - name: mailpit
+          image: {{ .Values.mailpit.image }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8025
+            - name: smtp
+              containerPort: 1025
+          readinessProbe:
+            httpGet: {path: /livez, port: http}
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+          resources:
+            {{- toYaml .Values.mailpit.resources | nindent 12 }}

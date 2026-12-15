@@ -1,0 +1,111 @@
+{{- /* author-service and publication-service (postgres profile), reached through the ingress only (and
+publication-service's gRPC port by author-service, see networkpolicies.yaml). */}}
+{{- range $name, $svc := .Values.services.instances }}
+{{- $db := index $.Values.postgres.instances $svc.database }}
+apiVersion: v1
+kind: Service
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" $name) | nindent 2 }}
+spec:
+  selector:
+    {{- include "bm.selector" $name | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ $svc.port }}
+      targetPort: http
+    {{- with $svc.grpc }}
+    - name: grpc
+      port: {{ .port }}
+      targetPort: grpc
+      appProtocol: kubernetes.io/h2c
+    {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" $name) | nindent 2 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "bm.selector" $name | nindent 6 }}
+  template:
+    metadata:
+      {{- include "bm.podMetadata" (dict "ctx" $ "name" $name "image" $svc.image) | nindent 6 }}
+    spec:
+      {{- include "bm.podDefaults" $ | nindent 6 }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100    # spring (see the service's Dockerfile)
+        runAsGroup: 101
+      # like compose's depends_on: Flyway needs the database at start-up
+      initContainers:
+        {{- include "bm.waitForDb" (dict "ctx" $ "host" $svc.database) | nindent 8 }}
+      containers:
+        - name: {{ $name }}
+          image: {{ include "bm.image" (dict "ctx" $ "image" $svc.image) }}
+          imagePullPolicy: {{ $.Values.imagePullPolicy }}
+          env:
+            - name: SPRING_PROFILES_ACTIVE
+              value: postgres
+            - name: JAVA_OPTS
+              value: {{ $.Values.services.javaOpts | quote }}
+            - name: DATASOURCE_URL
+              value: jdbc:postgresql://{{ $svc.database }}:5432/{{ $db.database }}
+            - name: DATASOURCE_USERNAME
+              valueFrom:
+                secretKeyRef: {name: {{ $svc.database }}, key: username}
+            - name: DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: {{ $svc.database }}, key: password}
+            {{- if $svc.kafka }}
+            - name: KAFKA_BOOTSTRAP_SERVERS
+              value: kafka:9092
+            {{- end }}
+            # behind the ingress: honour X-Forwarded-* (generated links, Swagger UI server URL)
+            - name: SERVER_FORWARD_HEADERS_STRATEGY
+              value: framework
+            # /actuator/health/liveness and /readiness for the probes
+            - name: MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED
+              value: "true"
+            # access tokens: keys from Keycloak (in-cluster URL), issuer = Keycloak as the browser reaches it
+            - name: KEYCLOAK_URL
+              value: http://keycloak:8080
+            - name: KEYCLOAK_ISSUER_URI
+              value: {{ include "bm.keycloakIssuer" $ | quote }}
+            {{- range $key, $value := merge (dict) ($svc.env | default dict) $.Values.services.env }}
+            - name: {{ $key }}
+              value: {{ $value | quote }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: {{ $svc.port }}
+            {{- with $svc.grpc }}
+            - name: grpc
+              containerPort: {{ .port }}
+            {{- end }}
+          startupProbe:
+            httpGet: {path: /actuator/health/liveness, port: http}
+            periodSeconds: 5
+            failureThreshold: 36
+          livenessProbe:
+            httpGet: {path: /actuator/health/liveness, port: http}
+            periodSeconds: 20
+          # the ingress only routes to ready pods (like Traefik and the Docker HEALTHCHECK in compose)
+          readinessProbe:
+            httpGet: {path: /actuator/health/readiness, port: http}
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            {{- toYaml $.Values.services.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+{{- end }}

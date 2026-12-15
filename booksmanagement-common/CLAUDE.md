@@ -1,0 +1,20 @@
+# booksmanagement-common (Java + Lombok)
+
+Shared by both services. Deliberately **no** generic base repositories, services or controllers.
+
+- `BaseEntity<ID>`: generic identity id + audit timestamps, `@Audited`.
+- `RestResponseExceptionHandler` + `ApiProblems`: error responses (`.claude/rules/web-api.md`).
+- `paging/PageQuery`/`SortOrder`/`PageResult`: records used by the application ports. This package imports nothing but the
+  JDK (no Spring Data types in the application layer). `web/PageDto` + `web/SortParameter`: the HTTP side.
+- `LogAop`: DEBUG trace of the application services.
+- `CorrelationIdFilter`: `X-Request-Id`, MDC `correlationId`.
+- `security/ApiSecurity` + `KeycloakJwtAuthenticationConverter`: resource server (`.claude/rules/web-api.md`).
+
+**Registration:** nothing scans this module. Don't annotate classes here with `@Component`. Shared beans are declared
+in the auto-configuration `common/autoconfigure/BooksManagementAutoConfiguration`, listed in
+`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`. Each bean backs off with
+`@ConditionalOnMissingBean`. `CorrelationIdFilter` is registered as a first-in-chain `FilterRegistrationBean`.
+Register new shared beans there.
+
+Logging: Lombok `@Slf4j`. A change here affects both services: build and test both
+(`./mvnw -pl author-service,publication-service -am verify`).

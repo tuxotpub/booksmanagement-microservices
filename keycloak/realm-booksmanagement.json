@@ -1,0 +1,161 @@
+{
+  "realm": "booksmanagement",
+  "displayName": "Books Manager",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "verifyEmail": false,
+  "resetPasswordAllowed": true,
+  "rememberMe": true,
+  "bruteForceProtected": true,
+  "passwordPolicy": "length(8) and notUsername",
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "smtpServer": {
+    "host": "mailpit",
+    "port": "1025",
+    "from": "noreply@booksmanagement.local",
+    "fromDisplayName": "Books Manager"
+  },
+  "roles": {
+    "realm": [
+      {
+        "name": "uma_authorization",
+        "description": "${role_uma_authorization}"
+      },
+      {
+        "name": "offline_access",
+        "description": "${role_offline-access}"
+      },
+      {
+        "name": "librarian",
+        "description": "The only application role: adds, edits and deletes authors and publications (reading is public)"
+      },
+      {
+        "name": "default-roles-booksmanagement",
+        "description": "${role_default-roles}",
+        "composite": true,
+        "composites": {
+          "realm": [
+            "offline_access",
+            "uma_authorization"
+          ],
+          "client": {
+            "account": [
+              "view-profile",
+              "manage-account"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "defaultRole": {
+    "name": "default-roles-booksmanagement"
+  },
+  "clients": [
+    {
+      "clientId": "bm-ui",
+      "name": "Books Manager UI",
+      "description": "The SPA and the micro-frontends (origins: BM_SPA_ORIGIN/BM_MFE_ORIGIN of the Keycloak container, plus the compose and kind defaults): public client, authorization code + PKCE",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": true,
+      "redirectUris": [
+        "${BM_SPA_ORIGIN:http://localhost:4200}/*",
+        "${BM_MFE_ORIGIN:http://localhost:4300}/*",
+        "http://localhost:4200/*",
+        "http://localhost:4300/*",
+        "http://localhost:14200/*",
+        "http://localhost:14300/*"
+      ],
+      "webOrigins": [
+        "${BM_SPA_ORIGIN:http://localhost:4200}",
+        "${BM_MFE_ORIGIN:http://localhost:4300}",
+        "http://localhost:4200",
+        "http://localhost:4300",
+        "http://localhost:14200",
+        "http://localhost:14300"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "${BM_SPA_ORIGIN:http://localhost:4200}/*##${BM_MFE_ORIGIN:http://localhost:4300}/*##http://localhost:4200/*##http://localhost:4300/*##http://localhost:14200/*##http://localhost:14300/*"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience bm-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "bm-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "bm-e2e",
+      "name": "E2E tests",
+      "description": "DEV/TEST ONLY: the browser tests' set-up and clean-up through the API (service account = librarian)",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "bm-e2e-dev-secret",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "protocolMappers": [
+        {
+          "name": "audience bm-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "bm-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "id": "b0000000-0000-4000-8000-000000000001",
+      "username": "librarian@bm.local",
+      "email": "librarian@bm.local",
+      "emailVerified": true,
+      "firstName": "Libby",
+      "lastName": "Rarian",
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "librarian",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "librarian",
+        "default-roles-booksmanagement"
+      ]
+    },
+    {
+      "username": "service-account-bm-e2e",
+      "enabled": true,
+      "serviceAccountClientId": "bm-e2e",
+      "realmRoles": [
+        "librarian"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,73 @@
+@startuml
+!include <C4/C4_Deployment>
+LAYOUT_WITH_LEGEND()
+title Deployment – Docker Compose host (local / staging)
+
+Person(user, "User", "Browser")
+
+Deployment_Node(host, "Docker host", "Linux, Docker Compose") {
+  Deployment_Node(mfeproj, "compose project bm-mfe (docker-compose.mfe.yaml)", "network bm-mfe") {
+    Container(mtraefik, "mfe-traefik", "Traefik v3, file provider", ":4300; dashboard 127.0.0.1:8088")
+    Container(shell, "shell", "nginx")
+    Container(amfe, "authors-mfe", "nginx")
+    Container(pmfe, "publications-mfe", "nginx")
+  }
+  Deployment_Node(edge, "bm-edge", "network") {
+    Container(traefik, "traefik", "Traefik v3", ":4200 SPA + /api; dashboard 127.0.0.1:8080")
+    Container(spa, "frontend-spa", "nginx")
+  }
+  Deployment_Node(backend, "bm-backend", "network, internal") {
+    Container(as, "author-service", "JRE 25 alpine, AOT cache")
+    Container(ps, "publication-service", "JRE 25 alpine, AOT cache")
+  }
+  Deployment_Node(adata, "bm-author-data", "network") {
+    ContainerDb(adb, "author-db", "postgres:17-alpine", "volume author-db-data")
+  }
+  Deployment_Node(pdata, "bm-publication-data", "network") {
+    ContainerDb(pdb, "publication-db", "postgres:17-alpine, wal_level=logical", "volume publication-db-data")
+  }
+  Deployment_Node(msg, "bm-messaging", "network") {
+    ContainerQueue(kafka, "kafka", "apache/kafka 4.1 (KRaft)", "volume kafka-data")
+    Container(connect, "connect", "debezium/connect 3.4", "Outbox Event Router")
+    Container(cinit, "connect-init", "curl", "registers the connector, exits")
+  }
+  Deployment_Node(idnet, "bm-identity", "network") {
+    Container(kc, "keycloak", "Keycloak 26", ":8180")
+    Container(mail, "mailpit", "Mailpit", ":8025")
+  }
+  Deployment_Node(kcdata, "bm-keycloak-data", "network, internal") {
+    ContainerDb(kcdb, "keycloak-db", "postgres:17-alpine", "volume keycloak-db-data")
+  }
+  Deployment_Node(sp, "socket-proxy", "network, internal") {
+    Container(proxy, "socket-proxy", "docker-socket-proxy", "read-only CONTAINERS/EVENTS")
+  }
+}
+
+Rel(user, traefik, "SPA + /api (MFE pages call it cross-origin, CORS)", ":4200")
+Rel(user, mtraefik, "MFE", ":4300")
+Rel(mtraefik, shell, "/")
+Rel(user, kc, "OIDC", ":8180")
+Rel(traefik, spa, "/")
+Rel(mtraefik, amfe, "/mfe/authors/")
+Rel(mtraefik, pmfe, "/mfe/publications/")
+Rel(traefik, as, "/api/authors, /api/admin/authors")
+Rel(traefik, ps, "/api/books, /api/admin/books")
+Rel(traefik, proxy, "Docker API")
+Rel(as, adb, "JDBC")
+Rel(ps, pdb, "JDBC")
+Rel(connect, pdb, "WAL")
+Rel(connect, kafka, "events")
+Rel(as, kafka, "consume")
+Rel(as, ps, "gRPC :9090 (outbox relay)")
+Rel(cinit, connect, "PUT connector config")
+Rel(as, kc, "JWKS")
+Rel(ps, kc, "JWKS")
+Rel(kc, kcdb, "JDBC")
+Rel(kc, mail, "SMTP")
+note as N
+  Containers on several networks are drawn in their main one:
+  author-service also joins bm-author-data, bm-messaging, bm-identity;
+  publication-service bm-publication-data, bm-identity; traefik bm-backend, socket-proxy;
+  connect bm-publication-data.
+end note
+@enduml

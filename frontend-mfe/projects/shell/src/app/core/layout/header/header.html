@@ -1,0 +1,19 @@
+<mat-toolbar class="toolbar">
+  <a class="brand" routerLink="/"><mat-icon aria-hidden="true">menu_book</mat-icon> Books Manager</a>
+  <nav class="nav">
+    <a mat-button [routerLink]="authorsLink" routerLinkActive="active" ariaCurrentWhenActive="page">Authors</a>
+    <a mat-button [routerLink]="publicationsLink" routerLinkActive="active" ariaCurrentWhenActive="page">Publications</a>
+  </nav>
+  <span class="spacer"></span>
+  <div class="account">
+    @if (user(); as user) {
+      <span class="user"><mat-icon aria-hidden="true">account_circle</mat-icon> {{ user.name }}</span>
+      @if (user.librarian) {
+        <span class="role">Librarian</span>
+      }
+      <button mat-button type="button" (click)="logout()">Sign out</button>
+    } @else {
+      <button mat-button type="button" (click)="login()">Sign in</button>
+    }
+  </div>
+</mat-toolbar>

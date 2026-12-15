@@ -1,0 +1,11 @@
+@startuml
+title Lifecycle of a reference (one side)
+hide empty description
+[*] --> PENDING : added by a client\n(create / update)
+[*] --> CONFIRMED : added by the other service\n(*Changed received)
+PENDING --> CONFIRMED : *Confirmed received\nor other side linked it
+PENDING --> [*] : *Rejected received\n(compensation)
+PENDING --> [*] : removed by a client
+CONFIRMED --> [*] : removed by a client\nor by the other side
+CONFIRMED --> CONFIRMED : *Rejected received\n(ignored: only PENDING is removed)
+@enduml

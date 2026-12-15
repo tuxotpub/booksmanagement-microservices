@@ -1,0 +1,7 @@
+# Headlamp, the Kubernetes web UI (the Kubernetes Dashboard project is archived; SIG UI recommends Headlamp).
+#   helm upgrade --install headlamp headlamp/headlamp -n headlamp --create-namespace -f k8s/kind/headlamp-values.yaml
+# http://localhost:18090, sign in with a token: kubectl create token headlamp -n headlamp
+# Its service account is bound to cluster-admin (the chart's default): a local dev cluster only.
+service:
+  type: NodePort
+  nodePort: 30090

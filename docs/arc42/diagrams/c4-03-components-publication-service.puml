@@ -1,0 +1,31 @@
+@startuml
+!include <C4/C4_Component>
+LAYOUT_WITH_LEGEND()
+title Components – publication-service
+
+Container(gw, "API gateway", "Traefik")
+ContainerDb(pdb, "publication_db", "PostgreSQL")
+Container(as, "author-service", "gRPC client (OutboxRelay)")
+
+Container_Boundary(ps, "publication-service") {
+  Component(ctrl, "Publication controllers", "Spring MVC, DTOs + mapper", "REST: PublicationCatalogController /api/books (public), PublicationAdminController /api/admin/books (librarians); OpenAPI groups catalog (public) + admin (librarians)")
+  Component(lsn, "AuthorSyncGrpcService", "gRPC server (Netty :9090)", "AuthorSync: ApplyAuthorPublicationsChanged (answers confirmed/rejected), Confirm/RejectPublicationAuthors; status mapping; CorrelationIdServerInterceptor")
+  Component(uc, "PublicationService", "PublicationQueryUseCase, PublicationCommandUseCase", "Paged reads, save/update/delete, reference diff; @Transactional")
+  Component(sync, "AuthorSyncService", "AuthorSyncUseCase", "Applies author changes (returns the reply); confirm / reject")
+  Component(model, "Domain model", "Kotlin data classes", "Publication (+ Author reference copies), events, reply, domain exceptions")
+  Component(pers, "PublicationPersistenceAdapter", "JPA, Envers", "PublicationRepositoryPort")
+  Component(pub, "PublicationOutboxEventPublisher", "JPA", "PublicationEventPublisherPort; insert + delete bm.outbox (Debezium -> publication.events)")
+}
+
+Rel(gw, ctrl, "HTTP JSON")
+Rel(as, lsn, "gRPC (plaintext, internal network)")
+Rel(ctrl, uc, "uses")
+Rel(lsn, sync, "uses")
+Rel(uc, model, "uses")
+Rel(sync, model, "uses")
+Rel(uc, pers, "port")
+Rel(uc, pub, "port")
+Rel(sync, pers, "port")
+Rel(pers, pdb, "JDBC")
+Rel(pub, pdb, "JDBC (bm.outbox)")
+@enduml

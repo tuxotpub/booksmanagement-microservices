@@ -1,0 +1,106 @@
+@startuml
+title Domain model (code level)
+hide empty members
+skinparam classAttributeIconSize 0
+
+package "author-service :: domain (Java records)" {
+  class Author <<aggregate>> {
+    id : Long  (database only, never leaves the service)
+    isni : String  (public key, immutable)
+    name : String
+    surname : String
+    email : String
+    publications : Set<Publication>
+    pendingPublicationIsbns : Set<String>
+    --
+    statusOf(isbn) : ReferenceStatus
+    addPublication(publication) : Author
+    removePublication(isbn) : Author
+    refreshPublication(publication) : Author
+    confirmPublications(publications) : Author
+    rejectPublications(isbns) : Author
+    requestedOver(current : Author) : Author
+  }
+  class "Publication" as APub <<reference copy>> {
+    isbn : String
+    title : String
+    description : String
+    releaseDate : LocalDate
+    type : String
+  }
+  class AuthorPublicationsChanged <<event>> {
+    authorIsni : String
+    name, surname, email
+    addedPublicationIsbns : Set<String>
+    removedPublicationIsbns : Set<String>
+    keptPublicationIsbns : Set<String>
+  }
+  class PublicationAuthorsConfirmed <<reply>> {
+    publicationIsbn : String
+    authors : Set<Author details>
+  }
+  class PublicationAuthorsRejected <<reply>> {
+    publicationIsbn : String
+    authorIsnis : Set<String>
+  }
+}
+
+package "publication-service :: domain (Kotlin data classes)" {
+  class Publication <<aggregate>> {
+    id : Long?  (database only, never leaves the service)
+    isbn : String  (public key, immutable)
+    title : String?
+    description : String?
+    releaseDate : LocalDate?
+    type : String?
+    authors : Set<Author>
+    pendingAuthorIsnis : Set<String>
+    --
+    statusOf(isni) : ReferenceStatus
+    addAuthor(author) : Publication
+    removeAuthor(isni) : Publication
+    refreshAuthor(author) : Publication
+    confirmAuthors(authors) : Publication
+    rejectAuthors(isnis) : Publication
+    requestedOver(current : Publication?) : Publication
+  }
+  class "Author" as PAuth <<reference copy>> {
+    isni : String
+    name : String?
+    surname : String?
+    email : String?
+  }
+  class PublicationAuthorsChanged <<event>> {
+    publicationIsbn : String
+    title, description, releaseDate, type
+    addedAuthorIsnis : Set<String>
+    removedAuthorIsnis : Set<String>
+    keptAuthorIsnis : Set<String>
+  }
+  class AuthorPublicationsReply <<reply>> {
+    authorIsni : String
+    confirmedPublications : List<Publication>
+    rejectedPublicationIsbns : Set<String>
+  }
+}
+
+enum ReferenceStatus {
+  PENDING
+  CONFIRMED
+}
+
+Author *-- "*" APub
+Publication *-- "*" PAuth
+Author ..> ReferenceStatus
+Publication ..> ReferenceStatus
+APub .. Publication : "copy of, by ISBN\n(no foreign key)"
+PAuth .. Author : "copy of, by ISNI\n(no foreign key)"
+AuthorPublicationsChanged ..> PublicationAuthorsChanged : "mirror"
+AuthorPublicationsChanged ..> AuthorPublicationsReply : "answered by (gRPC)"
+PublicationAuthorsChanged ..> PublicationAuthorsConfirmed : "answered by"
+PublicationAuthorsChanged ..> PublicationAuthorsRejected : "answered by"
+
+note bottom of ReferenceStatus
+  Each service has its own copy of ReferenceStatus.
+end note
+@enduml

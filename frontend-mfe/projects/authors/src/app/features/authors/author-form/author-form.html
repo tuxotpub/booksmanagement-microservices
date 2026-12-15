@@ -1,0 +1,66 @@
+<div class="page">
+
+  <div class="page-header">
+    <a mat-icon-button aria-label="Cancel" [routerLink]="cancelLink()"><mat-icon>arrow_back</mat-icon></a>
+    <h1>{{ isCreate() ? 'New author' : 'Edit author ' + model().isni }}</h1>
+  </div>
+
+  <mat-card appearance="outlined">
+    <mat-card-content>
+      @let f = authorForm;
+      <form [formRoot]="f">
+        <mat-form-field appearance="outline" class="full-width">
+          <mat-label>ISNI</mat-label>
+          <input matInput [formField]="f.isni" [placeholder]="isniExample">
+          @if (isCreate()) {
+            <mat-hint>International Standard Name Identifier; it cannot be changed later.</mat-hint>
+          }
+          <mat-error>{{ f.isni().errors()[0]?.message }}</mat-error>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="full-width">
+          <mat-label>Name</mat-label>
+          <input matInput [formField]="f.name">
+          <mat-error>{{ f.name().errors()[0]?.message }}</mat-error>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="full-width">
+          <mat-label>Surname</mat-label>
+          <input matInput [formField]="f.surname">
+          <mat-error>{{ f.surname().errors()[0]?.message }}</mat-error>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="full-width">
+          <mat-label>Email</mat-label>
+          <input matInput type="email" [formField]="f.email">
+          <mat-icon matSuffix>mail</mat-icon>
+          <mat-error>{{ f.email().errors()[0]?.message }}</mat-error>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" class="full-width">
+          <mat-label>Publications</mat-label>
+          <mat-select multiple [formField]="f.publicationIsbns">
+            @for (option of publicationOptions(); track option.isbn) {
+              <mat-option [value]="option.isbn">{{ option.label }}</mat-option>
+            }
+          </mat-select>
+          @if (lookupFailed()) {
+            <mat-hint class="lookup-error">The publication list could not be loaded; only the current links are shown.</mat-hint>
+          } @else {
+            <mat-hint>New links stay pending until the publication service confirms them.</mat-hint>
+          }
+        </mat-form-field>
+
+        @for (error of formErrors(); track error) {
+          <p class="form-error error" role="alert">{{ error.message }}</p>
+        }
+
+        <div class="actions form-actions">
+          <a mat-stroked-button [routerLink]="cancelLink()">Cancel</a>
+          <button mat-flat-button type="submit">Save</button>
+        </div>
+      </form>
+    </mat-card-content>
+  </mat-card>
+
+</div>

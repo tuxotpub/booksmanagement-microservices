@@ -1,0 +1,42 @@
+[[section-runtime-view]]
+= Runtime View
+
+== Linking an author to publications (outbox + saga)
+
+A librarian creates author I with publications A (exists) and X (does not exist). (The other direction, a
+publication linking authors, travels over Debezium and Kafka; author-service's replies go back over gRPC.)
+
+[plantuml,seq-saga,svg]
+----
+include::../diagrams/seq-saga.puml[]
+----
+
+* The outbox row is inserted in the business transaction (no dual write). author-service's `OutboxRelay` delivers it
+  over gRPC and deletes it after applying the answer; publication-service's rows are inserted *and deleted* in the
+  transaction, Debezium publishes the INSERT from the WAL.
+* The relay delivers in `seq` order and stops at the first failure; the next run starts with that row. Each call
+  goes through retry, circuit breaker and a deadline (see <<section-concepts>>).
+* The receiver writes without publishing a `*Changed` event (no echo) and replies once per change (the gRPC answer,
+  or an outbox message in the Kafka direction).
+* The answer carries the confirmed publications' details, which replace the client's copy. Handling a reply
+  publishes nothing. All steps are idempotent; ordering per key replaces a correlation id. There is
+  no timeout: a reference stays `PENDING` until the reply arrives.
+
+Lifecycle of one reference:
+
+[plantuml,state-reference-status,svg]
+----
+include::../diagrams/state-reference-status.puml[]
+----
+
+== Failing event: retries and dead-letter topic
+
+[plantuml,seq-dead-letter,svg]
+----
+include::../diagrams/seq-dead-letter.puml[]
+----
+
+Unparsable payloads (`JacksonException`) skip the retries. Nothing consumes the DLT; it is inspected and
+replayed manually (consumers are idempotent). The gRPC direction has no DLT: an undeliverable outbox row stays in
+the table (retried every run) unless it can never succeed (unparsable, `INVALID_ARGUMENT`), then it is logged at
+ERROR with its payload and dropped.

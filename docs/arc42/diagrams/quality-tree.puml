@@ -1,0 +1,18 @@
+@startmindmap
+caption Quality tree
+* Quality
+** Maintainability
+*** QS-1 add a field: localised change
+*** QS-2 swap identity provider: one adapter
+** Reliability
+*** QS-3 other service down: no lost change
+*** QS-4 poison event: retry, DLT, replay
+** Security
+*** QS-5 change without librarian role: 401/403
+*** QS-6 no internals in errors
+left side
+** Testability
+*** QS-7 build without infrastructure
+** Deployability
+*** QS-8 one command per compose project, fast start
+@endmindmap

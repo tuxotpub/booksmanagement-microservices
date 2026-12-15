@@ -1,0 +1,259 @@
+{{- /*
+Messaging (transactional outbox): Kafka (KRaft, single node), Kafka Connect with Debezium, and a Job that
+registers publication-service's outbox connector (debezium/) once it has run its Flyway migrations.
+(author-service delivers its own outbox to publication-service over gRPC, without Kafka.)
+*/}}
+apiVersion: v1
+kind: Service
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "kafka") | nindent 2 }}
+spec:
+  selector:
+    {{- include "bm.selector" "kafka" | nindent 4 }}
+  # the advertised listener (kafka:9092) must resolve while the broker is still starting
+  publishNotReadyAddresses: true
+  ports:
+    - name: plaintext
+      port: 9092
+      targetPort: plaintext
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "kafka") | nindent 2 }}
+spec:
+  serviceName: kafka
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "bm.selector" "kafka" | nindent 6 }}
+  template:
+    metadata:
+      {{- include "bm.podMetadata" (dict "ctx" $ "name" "kafka" "image" .Values.kafka.image) | nindent 6 }}
+    spec:
+      {{- include "bm.podDefaults" $ | nindent 6 }}
+      securityContext:
+        fsGroup: 1000   # appuser of apache/kafka
+      containers:
+        - name: kafka
+          image: {{ .Values.kafka.image }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          env:
+            - name: KAFKA_NODE_ID
+              value: "1"
+            - name: CLUSTER_ID
+              value: {{ .Values.kafka.clusterId | quote }}
+            - name: KAFKA_LOG_DIRS
+              value: /var/lib/kafka/data
+            - name: KAFKA_PROCESS_ROLES
+              value: broker,controller
+            # combined single node: the controller is this process
+            - name: KAFKA_CONTROLLER_QUORUM_VOTERS
+              value: 1@localhost:9093
+            - name: KAFKA_CONTROLLER_LISTENER_NAMES
+              value: CONTROLLER
+            # PLAINTEXT: the cluster (kafka:9092); EXTERNAL: localhost:29092 with
+            # kubectl port-forward svc/kafka 29092 (only while compose's Kafka doesn't hold that port)
+            - name: KAFKA_LISTENERS
+              value: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:29092
+            - name: KAFKA_ADVERTISED_LISTENERS
+              value: PLAINTEXT://kafka:9092,EXTERNAL://localhost:29092
+            - name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP
+              value: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT
+            - name: KAFKA_INTER_BROKER_LISTENER_NAME
+              value: PLAINTEXT
+            - name: KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR
+              value: "1"
+            - name: KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR
+              value: "1"
+            - name: KAFKA_TRANSACTION_STATE_LOG_MIN_ISR
+              value: "1"
+            - name: KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS
+              value: "0"
+            - name: KAFKA_NUM_PARTITIONS
+              value: "3"
+            - name: KAFKA_HEAP_OPTS
+              value: {{ .Values.kafka.heapOpts | quote }}
+          ports:
+            - name: plaintext
+              containerPort: 9092
+            - name: external
+              containerPort: 29092
+          readinessProbe:
+            tcpSocket: {port: plaintext}
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: {port: plaintext}
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+          resources:
+            {{- toYaml .Values.kafka.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/kafka/data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- with .Values.persistence.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.kafka.size }}
+---
+# Kafka Connect with the Debezium PostgreSQL connector; REST API on :8083 (kubectl port-forward svc/connect 8083).
+# Its configs/offsets live in Kafka topics, so it needs no volume.
+apiVersion: v1
+kind: Service
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "connect") | nindent 2 }}
+spec:
+  selector:
+    {{- include "bm.selector" "connect" | nindent 4 }}
+  ports:
+    - name: http
+      port: 8083
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "connect") | nindent 2 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "bm.selector" "connect" | nindent 6 }}
+  template:
+    metadata:
+      {{- include "bm.podMetadata" (dict "ctx" $ "name" "connect" "image" .Values.connect.image) | nindent 6 }}
+    spec:
+      {{- include "bm.podDefaults" $ | nindent 6 }}
+      containers:
+        - name: connect
+          image: {{ .Values.connect.image }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          env:
+            - name: BOOTSTRAP_SERVERS
+              value: kafka:9092
+            - name: GROUP_ID
+              value: bm-connect
+            - name: CONFIG_STORAGE_TOPIC
+              value: bm_connect_configs
+            - name: OFFSET_STORAGE_TOPIC
+              value: bm_connect_offsets
+            - name: STATUS_STORAGE_TOPIC
+              value: bm_connect_statuses
+            - name: HEAP_OPTS
+              value: {{ .Values.connect.heapOpts | quote }}
+          ports:
+            - name: http
+              containerPort: 8083
+          readinessProbe:
+            httpGet: {path: /connectors, port: http}
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /connectors, port: http}
+            initialDelaySeconds: 90
+            periodSeconds: 20
+            failureThreshold: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+          resources:
+            {{- toYaml .Values.connect.resources | nindent 12 }}
+---
+{{- /* The connector configs of debezium/, with the database password of this release. */}}
+{{- $connectors := dict }}
+{{- range $c := list "publication" }}
+{{- $cfg := $.Files.Get (printf "files/debezium/%s-outbox-connector.json" $c) | fromJson }}
+{{- if not $cfg }}{{ fail (printf "files/debezium/%s-outbox-connector.json missing (a symlink to debezium/)" $c) }}{{ end }}
+{{- $db := index $.Values.postgres.instances (get $cfg "database.hostname") }}
+{{- $_ := set $cfg "database.user" $db.username }}
+{{- $_ := set $cfg "database.password" $db.password }}
+{{- $_ := set $connectors (printf "%s-outbox-connector.json" $c) (toPrettyJson $cfg) }}
+{{- end }}
+apiVersion: v1
+kind: Secret
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "connect-connectors") | nindent 2 }}
+type: Opaque
+stringData:
+  {{- range $file, $json := $connectors }}
+  {{ $file }}: |-
+    {{- $json | nindent 4 }}
+  {{- end }}
+---
+# Registers (or updates: PUT is idempotent) the outbox connector once Connect is up and both services are ready
+# (Flyway has created bm.outbox), then exits. Also removes the author-outbox-connector of releases from before
+# author-service delivered its outbox over gRPC (404 when absent). A new Job per release revision; finished Jobs are
+# removed after an hour.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" (printf "connect-init-%d" .Release.Revision)) | nindent 2 }}
+  annotations:
+    # Argo CD renders the chart with helm template, where the revision is always 1: there the Job is a sync hook,
+    # deleted and created again on every sync (Helm ignores these annotations)
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 5
+  activeDeadlineSeconds: 1800
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        {{- include "bm.selector" "connect-init" | nindent 8 }}
+      annotations:
+        checksum/config: {{ toJson $connectors | sha256sum | quote }}
+    spec:
+      {{- include "bm.podDefaults" $ | nindent 6 }}
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+      containers:
+        - name: connect-init
+          image: {{ .Values.connect.init.image }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          command:
+            - sh
+            - -c
+            - |
+              wait_for() {
+                echo "waiting for $1"
+                until curl -sf -o /dev/null "$1"; do sleep 5; done
+              }
+              wait_for http://connect:8083/connectors
+              {{- range $name, $svc := .Values.services.instances }}
+              wait_for http://{{ $name }}:{{ $svc.port }}/actuator/health/readiness
+              {{- end }}
+              curl -sS -o /dev/null -X DELETE http://connect:8083/connectors/author-outbox-connector
+              for c in publication; do
+                curl -sSf -X PUT -H 'Content-Type: application/json' \
+                  --data @/debezium/$c-outbox-connector.json http://connect:8083/connectors/$c-outbox-connector/config || exit 1
+                echo
+              done
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {memory: 64Mi}
+          volumeMounts:
+            - name: connectors
+              mountPath: /debezium
+              readOnly: true
+      volumes:
+        - name: connectors
+          secret:
+            secretName: connect-connectors

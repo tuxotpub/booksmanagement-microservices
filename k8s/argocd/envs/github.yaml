@@ -1,0 +1,10 @@
+# Values of the application chart (k8s/helm/booksmanagement) for Argo CD, environment "github": the images that
+# .github/workflows/ci.yml builds and pushes. The pipeline writes images.registry and images.tag (the commit) and commits
+# this file; Argo CD then syncs. Edit the rest by hand. Until the first pipeline run the tag is empty (chart default
+# 1.0, not in the registry: the pods can't pull yet).
+images:
+  registry: ghcr.io/tuxotpub/booksmanagement
+  tag: ""
+# created by k8s/kind/up.py from REGISTRY_USER/REGISTRY_TOKEN (needed while the registry's images are private)
+imagePullSecrets:
+  - name: bm-registry

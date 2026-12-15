@@ -1,0 +1,107 @@
+[[section-concepts]]
+= Cross-cutting Concepts
+
+== Domain model and ownership of data
+
+* Two aggregates, *Author* and *Publication*, each owned by one service. The n:m relation is stored twice: each
+  service keeps the other side's *public key* (`publication_isbn`, `author_isni`) and a read-only copy of its
+  details in its own child table (`author_publication`, `publication_author`) with a `status`
+  (`PENDING`/`CONFIRMED`).
+* Public keys only: DTOs, URLs, Kafka messages and gRPC calls carry the ISNI / ISBN, never the database id. Both
+  keys are required and immutable.
+* Domain classes are immutable (Java records in author-service, Kotlin data classes in publication-service) without
+  framework imports. Business rules (pending state, `requestedOver`, refreshing copies) live there and in the
+  application services.
+
+== Hexagonal architecture
+
+Inbound adapters call use-case ports; application services call outbound ports; adapters implement them.
+Inbound ports are split into reads and writes (`*QueryUseCase`, `*CommandUseCase`). Conversions live in the adapter
+that owns the outer type: MapStruct mapper beans in author-service (`AuthorDtoMapper`, `AuthorEntityMapper`),
+extension functions in publication-service (`PublicationDto.toDomain()`, `PublicationEntity.updateFrom(publication)`). Persistence *merges* onto the managed entity instead of rebuilding it, so rows
+are not churned and the audit trail stays meaningful.
+
+== Persistence, schema and auditing
+
+* Flyway owns the schema (`db/migration/V<n>__*.sql`, schemas `bm` and `bm_aud`), runs on H2 and PostgreSQL.
+* Hibernate Envers audits every aggregate and child table (`*_aud`, `revinfo`); `bm.outbox` is not audited.
+* Seed data (`data.sql`, local evaluation only) runs after Flyway on every start and is idempotent (inserts only
+  into empty tables); `SPRING_SQL_INIT_MODE=never` turns it off.
+* `spring.jpa.open-in-view=false`. Reads use derived Spring Data queries returning projections (scalar columns only,
+  paged in the database) plus one query for the references of all rows; no `@Query`/`@EntityGraph`. Entities are
+  loaded only to write.
+* Lists are paged (`page`, `size` ≤ 100, one `sort` criterion from a whitelist); the public key and id are always
+  appended to the order, so pages never overlap.
+
+== Messaging and consistency
+
+* *Transactional outbox*: the event is a row of the business transaction. publication-service: Debezium's Outbox
+  Event Router routes it to `publication.events` (key = ISBN, header `eventType`). author-service: `OutboxRelay`
+  delivers it to publication-service over gRPC and deletes it once accepted.
+* *At-least-once* delivery → every consumer step / RPC is idempotent. Per-key ordering in Kafka, and the relay's
+  delivery in insertion order (stop at the first failure), keep the saga steps of one aggregate in order.
+* *Resilience of the gRPC client*: Retry (Spring `RetryTemplate`, exponential backoff, transient statuses only) →
+  circuit breaker (Spring Cloud CircuitBreaker + Resilience4j, count-based window, opens on server-side failures,
+  half-open trial calls) → deadline per attempt. An open circuit fails fast and is not retried; the outbox keeps
+  what the client gives up on.
+* *Saga (choreography)* with pending state and compensation, see <<section-runtime-view>>.
+* *Error handling (Kafka)*: `DefaultErrorHandler` with fixed back-off, then `DeadLetterPublishingRecoverer` →
+  `<topic>.DLT`. Listeners rethrow, never swallow. *(gRPC)*: client-safe status descriptions (`INVALID_ARGUMENT`,
+  `ABORTED` for concurrent updates, `INTERNAL`).
+
+== Security
+
+* Keycloak realm `booksmanagement`; one realm role, `librarian`, granted by a Keycloak admin. No self sign-up.
+* UIs: public client `bm-ui`, authorization code + PKCE, tokens in memory. Token claims: `realm_access.roles`,
+  audience `bm-api`.
+* Services: stateless OAuth2 resource servers (signature via JWKS, issuer, audience). Only the administration paths
+  `/api/admin/**` and their OpenAPI description (group `admin`) need the role `librarian` (`SecurityConfig`);
+  the catalog `/api/authors`, `/api/books` and everything else is public.
+* Network segmentation and gateway, see <<section-deployment-view>>. Dev secrets in the realm file must be replaced
+  for any real deployment.
+
+== Error handling (API)
+
+Every error is an RFC 9457 `ProblemDetail` (`type`, `title`, `status`, `detail`, `instance`, `correlationId`,
+`errors[]` for validation). `detail` is always client-safe; unexpected exceptions become a generic 500. Client
+errors are domain exceptions mapped by the service's `*WebExceptionHandler`:
+
+[cols="2,1",options="header"]
+|===
+| Situation | Status
+| Invalid input (bean validation, paging/sort parameters, unknown JSON property, unreadable body) | 400
+| No / invalid token | 401
+| Missing role `librarian` | 403
+| Not found (`*NotFoundException`) | 404
+| Duplicate ISNI/ISBN (`*AlreadyExistsException`), unique email, optimistic lock | 409
+|===
+
+== Logging and observability
+
+* SLF4J, parameterized messages; INFO for state changes, DEBUG for flow, 4xx WARN, unexpected ERROR with stack trace.
+  Ids only at INFO, never whole aggregates (personal data).
+* MDC `correlationId`: from `X-Request-Id` (HTTP), `topic-partition@offset` (Kafka) or `outbox-<row id>` (relay; sent
+  as gRPC metadata `x-request-id`, so both services log the call under the same id); echoed in the response and
+  in every problem. Structured JSON logs on demand (`LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs`).
+* Actuator health for Docker health checks; Traefik dashboard; DLTs as the signal for broken events.
+
+== Testing
+
+[cols="1,3",options="header"]
+|===
+| Level | Approach
+| Domain | Plain unit tests.
+| Application | Mockito (plain in author-service, mockito-kotlin in publication-service), outbound ports mocked.
+| Web adapter | Standalone MockMvc, use case mocked, both exception handlers registered.
+| Persistence / messaging adapters | Mapper merge tests; listener with a real `JsonMapper`; DLT handling with mocked `KafkaOperations`; gRPC client and server on an in-process gRPC transport (retries, deadline, circuit opening/closing with a real Resilience4j circuit breaker; status mapping); relay order and failure handling.
+| Service integration | `@SpringBootTest` + MockMvc on H2 with seed data, JWT post-processor, Envers row counts, outbox captured by a spy.
+| Controller integration (`*ControllerTestIT`, failsafe) | `@SpringBootTest` on a random port, `RestTestClient` over HTTP with the real security chain and test tokens: every endpoint, its validation/problem responses, 401/403.
+| End to end | Playwright (Java) against the compose stack: UI flows, sign-in via Keycloak, saga confirmation.
+|===
+
+== UI architecture
+
+The same UI exists twice, kept functionally equal for comparison: `frontend-spa` (one Angular app behind the
+gateway) and `frontend-mfe` (shell + `authors` + `publications` remotes via Native Federation, hosted outside the
+gateway); both read the API and auth URLs from a runtime `config.js`. Both: standalone components, zoneless, signals, lazy feature
+routes, saga status badges, problem `detail` shown for 400/409.

@@ -1,0 +1,38 @@
+# Argo CD in the kind cluster (GitOps mode of k8s/kind/up.py, chart argo/argo-cd):
+#   helm upgrade --install argocd argo/argo-cd -n argocd --create-namespace -f k8s/argocd/argocd-values.yaml
+# UI on http://argocd.localhost:14200 (through the application's Traefik, which Argo CD itself deploys), user admin,
+# password: kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d
+
+global:
+  domain: argocd.localhost
+
+configs:
+  params:
+    # HTTP only (local cluster, like the rest of the stack)
+    server.insecure: true
+  cm:
+    # poll the Git repository every minute (default 3 min); no webhook from a local cluster
+    timeout.reconciliation: 60s
+    # app of apps: give Applications a health status, so that sync waves wait for the ingress controllers
+    resource.customizations.health.argoproj.io_Application: |
+      hs = {}
+      hs.status = "Progressing"
+      hs.message = ""
+      if obj.status ~= nil and obj.status.health ~= nil then
+        hs.status = obj.status.health.status
+        if obj.status.health.message ~= nil then
+          hs.message = obj.status.health.message
+        end
+      end
+      return hs
+
+server:
+  ingress:
+    enabled: true
+    ingressClassName: traefik
+
+# not needed: local users only, no notifications
+dex:
+  enabled: false
+notifications:
+  enabled: false

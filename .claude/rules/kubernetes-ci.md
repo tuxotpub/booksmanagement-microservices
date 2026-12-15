@@ -1,0 +1,65 @@
+---
+paths:
+  - "k8s/**"
+  - "ci/**"
+  - ".github/**"
+  - ".gitlab-ci.yml"
+---
+
+# Kubernetes (kind + Helm), GitOps, CI pipelines
+
+`k8s/` runs the same stack on a local kind cluster, next to compose (not instead of it): `k8s/helm/booksmanagement`
+(the chart), `k8s/kind/` (cluster config, Traefik and Headlamp values, `up.py`/`down.py`). Details in `k8s/README.md`.
+**A change to the compose stack usually needs the symmetric change in the chart** (env vars, images/versions, ports,
+CORS headers, the realm's origins). Agent `deployment-parity-checker`.
+
+## Chart and cluster
+
+- Same images: `up.py` runs `docker compose build` (both compose files), `kind load`s the `bm/*` images and passes their
+  ids as the `imageIds` value (a pod annotation, so rebuilt images roll the pods; tags stay `1.0`).
+- kind host ports = compose ports + 10000 (SPA/API 14200, MFE 14300, Keycloak 18180, Mailpit 18025, Traefik dashboard
+  18080, Headlamp 18090), so both stacks can run at once. `publicUrls` in `values.yaml` must match `kind/cluster.yaml`. The
+  chart passes `publicUrls.app`/`.mfe` to Keycloak as `BM_SPA_ORIGIN`/`BM_MFE_ORIGIN` (the realm's `bm-ui` origin placeholders, as in compose).
+- Per-service values in `services.instances.<name>`: `kafka: true` (gets `KAFKA_BOOTSTRAP_SERVERS`, may reach Kafka),
+  `env` (author-service: `PUBLICATION_GRPC_TARGET`), `grpc: {port, clients}` (publication-service: Service port `grpc` +
+  a NetworkPolicy `<name>-grpc-ingress` from the clients only). `logicalDecoding` on a database lets `connect` reach it.
+- Fixed resource names (one release per namespace): `debezium/*.json` and the realm refer to `author-db`, `mailpit`, ….
+  `files/` holds symlinks to `keycloak/realm-booksmanagement.json` and `debezium/*.json` (no copies). The chart
+  substitutes the connectors' DB credentials.
+- Traefik comes from its own chart, twice, like compose: release `traefik` (ingress class `traefik`, the SPA + APIs) and
+  release `traefik-mfe` (namespace `traefik-mfe`, class `traefik-mfe` = `ingress.mfeClassName`, NodePort 30300 → 14300,
+  `kind/traefik-mfe-values.yaml`: the shell + remotes). Each serves only its own class
+  (`providers.kubernetesIngress.ingressClass`; both IngressClasses name the same controller). The chart's `Ingress`es use
+  Traefik `Middleware`s (`api-cors` etc., the counterpart of compose's labels: **a new CORS header goes into both**).
+- `NetworkPolicy`s replace the tier networks: **a new component needs its allow rule in `templates/networkpolicies.yaml`.**
+- Pods set `enableServiceLinks: false` (the Kafka/Debezium images turn `KAFKA_*`/`CONNECT_*` env vars into config).
+  `connect-init` is a Job per release revision. The shell and the remotes accept only the MFE's Traefik
+  (`networkPolicies.mfeIngressControllerNamespace`). The remotes need the `mfe-strip-prefix` middleware (`ingress.traefikMiddlewares`).
+- Dashboards: Headlamp for Kubernetes (the Kubernetes Dashboard project is archived), Portainer CE for Docker
+  (`docker-compose.tools.yaml`, separate compose project `bm-tools`).
+
+## GitHub Actions / GitLab CI (GitOps)
+
+`.github/workflows/ci.yml` and `.gitlab-ci.yml` do the same thing: **keep the two pipeline files in step.** Their logic
+lives in `ci/*.py` (Python 3, stdlib only, shared).
+
+- test: `./mvnw verify`, both frontends' `npm test` + build, `ci/check-charts.py` (lints the charts and renders them with
+  every `k8s/argocd/envs/*.yaml`).
+- On master (GitLab: the default branch), `ci/publish-images.py` builds the compose images and pushes the `bm/*` ones as
+  `<registry>/<name>:<12-char commit>` (GHCR `ghcr.io/<owner>/<repo>`, `$CI_REGISTRY_IMAGE`). Then `ci/gitops-deploy.py`
+  writes `images.registry`/`images.tag` into `k8s/argocd/envs/github.yaml` or `gitlab.yaml` and pushes that commit
+  (`[skip ci]`). It retries on a moved branch and never moves an environment back to a commit the deployed one contains.
+  GitLab needs the CI/CD variable `GITOPS_TOKEN` (project access token, `write_repository`).
+
+## Argo CD
+
+`GITOPS=<env> k8s/kind/up.py` installs Argo CD (chart `argo/argo-cd`, `k8s/argocd/argocd-values.yaml`, UI
+`http://argocd.localhost:14200`) instead of the Helm releases, plus a root Application on `k8s/argocd/bootstrap` (app of
+apps: AppProject + Applications `traefik`, `traefik-mfe` (sync wave -1, `skipCrds`) and `booksmanagement` (the chart
+with `k8s/argocd/envs/<env>.yaml`), automated sync with prune and selfHeal).
+
+- Chart values for it: `images.registry`/`images.tag` (an empty registry = the local `bm/*:1.0`, helper `bm.image`) and
+  `imagePullSecrets` (`bm-registry`, created by `up.py` from `REGISTRY_USER`/`REGISTRY_TOKEN`).
+- Argo CD renders with `helm template` (`.Release.Revision` is always 1), so `connect-init` is also an Argo CD `Sync` hook
+  (`BeforeHookCreation`). **Don't rely on `lookup` or revision-based names in the chart.**
+- A cluster runs either mode (`up.py` refuses to mix them).

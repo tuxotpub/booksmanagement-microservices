@@ -1,0 +1,4 @@
+{
+  "authors": "http://localhost:4201/remoteEntry.json",
+  "publications": "http://localhost:4202/remoteEntry.json"
+}

@@ -1,0 +1,125 @@
+# CI/CD with GitOps: test everything, build the images (docker compose) and push them to GHCR, then commit their
+# tag into k8s/argocd/envs/github.yaml. Argo CD (k8s/kind/up.py with GITOPS=github) follows that file and deploys.
+# Pull requests only test; master also publishes and deploys.
+name: CI
+
+on:
+  push:
+    branches: [master]
+    # the deploy commits (they also carry [skip ci]) and docs alone don't need a pipeline
+    paths-ignore: ["k8s/argocd/envs/**", "docs/**", "**/*.md"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  backend:
+    name: Backend (Maven verify)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+      # unit + integration tests on H2 (no Docker needed); e2e-tests needs the running stack and is not run here
+      - run: ./mvnw -B -ntp verify
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: |
+            **/target/surefire-reports/
+            **/target/failsafe-reports/
+            **/target/site/jacoco/
+          if-no-files-found: ignore
+
+  frontend:
+    name: Frontend (${{ matrix.app }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        app: [frontend-spa, frontend-mfe]
+    defaults:
+      run:
+        working-directory: ${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"   # as the Dockerfiles
+          cache: npm
+          cache-dependency-path: ${{ matrix.app }}/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
+  chart:
+    name: Helm charts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: azure/setup-helm@v4
+      - run: ci/check-charts.py
+
+  images:
+    name: Images (GHCR)
+    needs: [backend, frontend, chart]
+    if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      registry: ${{ steps.publish.outputs.registry }}
+      tag: ${{ steps.publish.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: publish
+        run: |
+          registry="ghcr.io/${GITHUB_REPOSITORY,,}"
+          tag="${GITHUB_SHA::12}"
+          ci/publish-images.py "$registry" "$tag"
+          echo "registry=$registry" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    name: Deploy (GitOps)
+    needs: images
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # add protection rules (required reviewers) to this environment in the repository settings for an approval step
+    environment: kind-github
+    # one deploy commit at a time
+    concurrency:
+      group: gitops-github
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          ci/gitops-deploy.py k8s/argocd/envs/github.yaml "$REGISTRY" "$TAG" "${GITHUB_REF_NAME}"
+        env:
+          REGISTRY: ${{ needs.images.outputs.registry }}
+          TAG: ${{ needs.images.outputs.tag }}

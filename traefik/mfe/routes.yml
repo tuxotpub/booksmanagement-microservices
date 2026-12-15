@@ -1,0 +1,52 @@
+# Routes of the micro-frontends' Traefik (file provider, reloaded when changed). The containers are reached by name
+# over the bm-mfe network, resolved per connection: Traefik starts without them, and a remote that is down answers
+# 502 (the shell then shows its "not available" page).
+http:
+  routers:
+    # /mfe/<name>/... -> /... on the remote (federation.manifest.json: /mfe/<name>/remoteEntry.json)
+    authors-mfe:
+      entryPoints: [web]
+      rule: PathPrefix(`/mfe/authors/`)
+      service: authors-mfe
+      middlewares: [mfe-strip-prefix, security-headers, compress]
+    publications-mfe:
+      entryPoints: [web]
+      rule: PathPrefix(`/mfe/publications/`)
+      service: publications-mfe
+      middlewares: [mfe-strip-prefix, security-headers, compress]
+    # any other path (low priority: the /mfe routers win); the shell answers other /mfe/... paths with 404
+    shell:
+      entryPoints: [web]
+      rule: PathPrefix(`/`)
+      priority: 1
+      service: shell
+      middlewares: [security-headers, compress]
+    dashboard:
+      entryPoints: [dashboard]
+      rule: PathPrefix(`/api`) || PathPrefix(`/dashboard`)
+      service: api@internal
+
+  services:
+    shell:
+      loadBalancer:
+        servers: [{url: "http://shell"}]
+    authors-mfe:
+      loadBalancer:
+        servers: [{url: "http://authors-mfe"}]
+    publications-mfe:
+      loadBalancer:
+        servers: [{url: "http://publications-mfe"}]
+
+  middlewares:
+    mfe-strip-prefix:
+      stripPrefixRegex:
+        regex: ["^/mfe/[^/]+"]
+    security-headers:
+      headers:
+        contentTypeNosniff: true
+        # SAMEORIGIN, not DENY: Keycloak's silent SSO check loads the shell's silent-check-sso.html in an iframe of
+        # the shell itself (other sites still can't frame it)
+        customFrameOptionsValue: SAMEORIGIN
+        referrerPolicy: strict-origin-when-cross-origin
+    compress:
+      compress: {}

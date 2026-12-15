@@ -1,0 +1,56 @@
+---
+paths:
+  - "**/adapter/outbound/persistence/**"
+  - "**/db/migration/**"
+  - "**/resources/data.sql"
+  - "**/resources/application*.properties"
+  - "**/resources/application*.yaml"
+  - "**/resources/application*.yml"
+---
+
+# Persistence
+
+## Flyway, H2, PostgreSQL
+
+- The schema is owned by **Flyway** migrations in `src/main/resources/db/migration` (`ddl-auto=none`).
+  `V1__init_schema.sql` is the initial schema. Changes go in new `V<n>__<description>.sql` files. **Never edit an
+  applied one:** checksum validation fails on start (a PreToolUse hook blocks it). Skill `flyway-migration`.
+- `spring.flyway.schemas=bm,bm_aud` (Flyway creates both; history table `bm.flyway_schema_history`). H2 runs with
+  `DATABASE_TO_LOWER=TRUE` so unquoted names are lower case like PostgreSQL (Flyway quotes the schema names; without
+  it H2 would get both `"bm"` and `BM`). The `postgres` profile sets `baseline-on-migrate`/`baseline-version=1` to adopt
+  databases created by the former `schema.sql`. **Migrations must run on both H2 and PostgreSQL.**
+- Hibernate Envers is enabled. Audit tables live in `bm_aud` and must be created and altered by hand in a migration
+  (`<table>_aud`, plus `revinfo`). The `bm.outbox` table is not audited.
+- Default profile = in-memory H2 (console at `/h2_console`). The `postgres` profile reads `DATASOURCE_URL`/`DATASOURCE_USERNAME`/`DATASOURCE_PASSWORD`.
+- `spring.jackson.deserialization.fail-on-unknown-properties=true`: unknown JSON fields are rejected with 400.
+- `spring.kafka.listener.auto-startup=false` and `booksmanager.outbox.relay.enabled=false` in the default (H2) profile
+  and tests. The `postgres` profile enables both (and `spring.kafka.admin.auto-create=true`).
+
+## Seed data
+
+`data.sql` (local evaluation only) is not a migration. Boot's SQL init runs it on every start
+(`spring.sql.init.mode=always`, ordered after Flyway), so it must stay idempotent:
+`insert … select … where not exists (select 1 from <table>)`, child rows joined by natural key (email/ISBN), runnable
+on H2 and PostgreSQL (typed literals like `date '…'`). Turn it off with `SPRING_SQL_INIT_MODE=never`. Seed authors 1–5
+have the ISNIs `00000001210000{16,24,32,40,59}`. `data.sql` also backfills ISNIs and reference details into rows stored
+before those columns existed. Tested by `config/SeedDataScriptTest`.
+
+## Entities, projections, merge
+
+- Spring Data repositories use **derived queries returning projections**, with no `@Query`/`@EntityGraph`. Finders return
+  `AuthorRow`/`PublicationRow` (records/data classes, scalar columns only; single-result finders `Optional<T>` in
+  author-service, `T?` in publication-service, lists `Page<…Row>`). The adapter's `withReferences` reads the references of
+  all rows with one query (`AuthorPublicationJpaRepository`/`PublicationAuthorJpaRepository`, `…IdIn`). **Never put the
+  reference collection into a projection or fetch it in a paged query** (repeated rows, paging in memory).
+- Entities are loaded only by `save` (by id) and the derived `deleteBy<key>` (which removes them: cascade, orphan
+  removal, Envers). `AuthorPersistenceAdapter.save` loads the managed entity when the domain object has an id, else
+  starts from a new one.
+- Persistence conversions: `AuthorEntity.toDomain()`, `AuthorRow.toDomain(references)` and `AuthorEntity.updateFrom(author)`.
+  `updateFrom` **merges onto the managed entity**: it copies the scalar fields and diffs the reference rows (keeps and
+  updates the status in place, removes missing ones via orphanRemoval, adds new ones). **Never rebuild the entity or the
+  collection on update:** it would churn rows and change the Envers audit trail.
+- Public keys are `@NaturalId` (ISNI, ISBN), unique. References store the other side's key plus a copy of its details
+  (`author_publication`: isbn, title, description, release_date, type, status; `publication_author`: isni, name,
+  surname, email, status). Rows stored before the copy existed have null details. There are no cross-service foreign keys.
+- Entity constraints mirror the DTO's (`@NotBlank`/`@Size`) where every stored row satisfies them. Hibernate validates
+  before each insert/update (`jakarta.validation.ConstraintViolationException`).

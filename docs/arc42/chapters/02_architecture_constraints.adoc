@@ -1,0 +1,18 @@
+[[section-architecture-constraints]]
+= Architecture Constraints
+
+[cols="1,2,4",options="header"]
+|===
+| ID | Constraint | Background / consequence
+| TC-1 | JVM 25, Spring Boot 4, Maven multi-module | Root pom imports `spring-boot-dependencies` (and `kotlin-bom`) as BOMs instead of inheriting `spring-boot-starter-parent`; plugin versions and compiler settings are configured explicitly.
+| TC-2 | author-service and the shared module in *Java* (records, Lombok, MapStruct), publication-service in *Kotlin* | The services stay structural mirrors in two languages. Kotlin needs the compiler plugins `spring`, `jpa` and `all-open` for proxies and JPA entities (no `data class` entities). Java uses MapStruct mappers with `unmappedTargetPolicy=ERROR`.
+| TC-3 | PostgreSQL 17, one database per service | No shared schema, no cross-service foreign keys.
+| TC-4 | Kafka (KRaft) + Debezium Connect (publication → author) and gRPC (author → publication) for integration | publication-db runs with `wal_level=logical`; services never publish to Kafka directly.
+| TC-5 | Keycloak as identity provider (OIDC/OAuth2) | Services are stateless resource servers; UIs use code flow + PKCE.
+| TC-6 | Angular 22 for both UIs | The SPA and the micro-frontend variant (Native Federation) must stay functionally equal.
+| TC-7 | Docker Compose as the reference runtime (two projects: the application and the micro-frontends), Traefik as API gateway | Images build from source (services: the repository root as context); staging receives the built images, not the sources.
+| OC-1 | Flyway owns the schema | Migrations must run on H2 *and* PostgreSQL; applied migrations are never edited.
+| OC-2 | The REST API (paths, JSON shape, `dd.MM.yyyy` dates, paged lists) is a contract of both UIs | DTO changes require UI changes in both variants.
+| OC-3 | Build and unit/integration tests need no external infrastructure | H2 in-memory, Kafka listeners and the outbox relay not started in tests, gRPC tested in-process, Keycloak not contacted at start-up.
+| CV-1 | Errors as RFC 9457 `ProblemDetail` | Uniform client contract, client-safe `detail` only.
+|===

@@ -1,0 +1,160 @@
+# CLAUDE.md
+
+Guidance for Claude Code in this repository. This file holds what applies everywhere. Topic details load on
+demand (see "Where the details live" at the end): don't copy them back here.
+
+## Build & test
+
+Maven multi-module project (Spring Boot 4, Java 25 target). Use the wrapper from the repo root. A SessionStart hook
+(`.claude/hooks/session-jdk.sh`) points `JAVA_HOME` at a JDK 25 if the default `java` is older. If a build still
+fails with "release version 25 not supported", set `JAVA_HOME` yourself (e.g. `~/.jdks/zulu25.38.201-ca-jdk25.0.5.1-linux_x64`).
+
+```bash
+./mvnw clean verify                                    # all modules + all tests (H2, no external DB needed)
+./mvnw -pl author-service -am test                     # one service (-am also builds booksmanagement-common)
+./mvnw -pl author-service -am test -Dtest='AuthorAdminControllerTest#save_mapsDtoToDomainAndBack' -Dsurefire.failIfNoSpecifiedTests=false
+./mvnw -pl author-service -am verify -Dtest=NONE -Dsurefire.failIfNoSpecifiedTests=false -Dit.test=AuthorAdminControllerTestIT   # one *IT (failsafe)
+./mvnw -pl author-service spring-boot:run              # in-memory H2 (needs common installed: ./mvnw install -pl booksmanagement-common)
+docker compose up -d --build                           # services + one PostgreSQL each + Keycloak + Kafka/Debezium + SPA (:4200)
+docker compose -f docker-compose.mfe.yaml up -d --build # micro-frontends with their own Traefik (:4300)
+./mvnw -Pe2e -pl e2e-tests verify                      # Playwright E2E against the running compose stack
+k8s/kind/up.py                                         # same stack on a local kind cluster (Helm), see k8s/README.md
+docker compose -f docker-compose.tools.yaml up -d      # Portainer on https://localhost:9443
+```
+
+Shortcuts: `/test`, `/verify-changed`, `/e2e`, `/check-parity` (see `.claude/commands/`).
+
+The root pom does **not** inherit from `spring-boot-starter-parent`. It imports `kotlin-bom`, `spring-boot-dependencies`
+and `spring-cloud-dependencies` as BOMs:
+- Module poms declare BOM-managed dependencies **without versions**. Only libraries outside the BOMs (springdoc,
+  Spring Boot Admin, MapStruct, mockito-kotlin, Playwright) get a version, in the root `dependencyManagement` via a
+  property. `protobuf.version`/`grpc.version` must match the `protobuf-java`/`grpc-java` of the Boot BOM.
+- Upgrading Spring Boot = bump `spring-boot.version`, then align `kotlin.version` (libraries + compiler plugin) and
+  the `maven-*-plugin.version` properties with that release's `spring-boot-dependencies` pom.
+- What starter-parent provided is in the root `pluginManagement`: `maven.compiler.release`, `-parameters`, the
+  `repackage` execution, plugin versions. No `@…@` resource filtering.
+
+JaCoCo checks 80% instruction coverage on `*.application.*` and `*.adapter.inbound.*` methods (`haltOnFailure=false`, report only).
+
+## Repository map
+
+| Path | What | Details |
+|---|---|---|
+| `booksmanagement-common/` | Java + Lombok: `BaseEntity`, error handling, paging, security, logging, correlation id (auto-configuration) | `booksmanagement-common/CLAUDE.md` |
+| `publication-grpc-api/` | gRPC contract `AuthorSync` (`.proto` only, Java generated at build time) | `.claude/rules/messaging.md` |
+| `author-service/` | **Java**, port 8081, `/api/authors` + `/api/admin/authors`, DB `author_db`, gRPC client | `author-service/CLAUDE.md` |
+| `publication-service/` | **Kotlin**, port 8082, `/api/books` + `/api/admin/books`, DB `publication_db`, gRPC server :9090 | `publication-service/CLAUDE.md` |
+| `e2e-tests/` | Java Playwright E2E, only in the `e2e` profile | `.claude/rules/testing.md` |
+| `frontend-spa/` | Angular 22 single-page app (not in the Maven build) | `frontend-spa/CLAUDE.md` |
+| `frontend-mfe/` | the same UI as Angular 22 micro-frontends (Native Federation) | `frontend-mfe/CLAUDE.md` |
+| compose files, `traefik/`, `keycloak/`, `debezium/`, Dockerfiles, `Jenkinsfile` | Docker stack | `.claude/rules/deployment.md` |
+| `k8s/`, `ci/`, CI pipelines | kind + Helm, Argo CD, GitHub/GitLab CI | `.claude/rules/kubernetes-ci.md` |
+
+## Change symmetry (the most common miss)
+
+- **The two services are structural mirrors** (same packages, class and function names; only Java vs Kotlin idioms
+  differ). A change in one usually needs the symmetric change in the other. Skill `mirror-change`, agent `service-parity-checker`.
+- **A UI change goes into both frontends.** The REST API is the UI's contract: a DTO change means changing
+  `frontend-spa/src/app/features/*/data/` and `frontend-mfe/projects/*/src/app/features/*/data/` (and possibly the E2E selectors).
+- **A compose change usually needs the symmetric change in the Helm chart** (env vars, images, ports, CORS headers,
+  realm origins). Agent `deployment-parity-checker`.
+- **The pipelines `.github/workflows/ci.yml` and `.gitlab-ci.yml` stay in step**; their logic lives in `ci/*.py`.
+- Adding a field to an aggregate touches about 10 places: skill `add-field`. A new Flyway migration: skill `flyway-migration`.
+
+## Architecture (per service, e.g. `org.tuxotpub.booksmanager.author`)
+
+```
+domain/                          Author (immutable, isni, publications = reference copies), Publication, *NotFoundException, *AlreadyExistsException, events
+application/port/inbound/        AuthorQueryUseCase (reads), AuthorCommandUseCase (save/update/delete), PublicationSyncUseCase
+application/port/outbound/       AuthorRepositoryPort, AuthorEventPublisherPort
+application/service/             AuthorService (both use cases, @Transactional boundary), PublicationSyncService
+adapter/inbound/web/             AuthorCatalogApi/AuthorAdminApi (HTTP contract), *Controller, AuthorDto/PublicationRefDto, AuthorDtoMapper, AuthorWebExceptionHandler
+adapter/inbound/messaging|grpc/  Kafka listener (author-service) / gRPC server (publication-service)
+adapter/outbound/persistence/    AuthorEntity/AuthorPublicationEntity, AuthorJpaRepository, AuthorEntityMapper, AuthorPersistenceAdapter
+adapter/outbound/messaging/      outbox entity + publisher (+ relay and gRPC client in author-service)
+config/                          OpenApiConfig, SecurityConfig, messaging config
+```
+
+- **Dependency rule:** `domain` imports nothing but the JDK (no Spring/JPA/Jackson). `application` depends only on
+  `domain` and common's `paging`. Spring's `@Service`/`@Transactional` are the one pragmatic exception. Adapters depend on
+  `application`/`domain` and never on each other. Wiring is plain component scanning.
+- Inbound ports are split into reads and writes (`*QueryUseCase`/`*CommandUseCase`): catalog controllers use queries
+  only, admin controllers use commands only.
+- Function names are the same across the layers (controller → use case → repository port): `save`,
+  `findByIsni`/`findByIsbn`, `findByEmail`, `findAll`, `findByAuthorIsni`, `deleteBy<key>`; `update` goes from controller to use case,
+  then the port uses `save`.
+- Conversions live in the adapter that owns the outer type (Kotlin extension functions / Java MapStruct mappers).
+- Applications are a plain `@SpringBootApplication` (scanning only their own package). Shared beans come from
+  common's auto-configuration. Never put `@Component` in common.
+- The application layer never passes the database id.
+
+## Domain-wide rules
+
+- **Public keys, no technical ids outside the service.** DTOs, URLs, Kafka messages and gRPC calls never carry the
+  database id. An author is identified by its **ISNI**, a publication by its **ISBN**: plain trimmed strings with no
+  format check, `@NaturalId`, unique, required and immutable. A duplicate is an `*AlreadyExistsException` → 409.
+  `update` finds the aggregate by the key in the body (unknown → 404).
+- **No cross-service foreign keys.** Each service stores the other side's public keys plus a read-only **copy of
+  its details** in its own child table (`author_publication`, `publication_author`). Kept in sync asynchronously by a
+  saga: publication → author over Kafka (Debezium outbox), author → publication over gRPC (outbox relay).
+  References added by a client are `PENDING` until the other side confirms. Details: `.claude/rules/messaging.md`.
+- **The REST API is stable** (paths, JSON shape, `releaseDate` as `dd.MM.yyyy`), defined by the DTOs. Lists are
+  paged (`page`/`size`/`sort` → `PageDto`). Unknown JSON fields → 400 (`fail-on-unknown-properties=true`).
+  Details: `.claude/rules/web-api.md`.
+- **Errors** are RFC 9457 `ProblemDetail`s whose `detail` is always client-safe (never a library exception's
+  message). A new client error = a domain exception with a client-written message + a handler in `*WebExceptionHandler`.
+  Never throw a plain `IllegalArgumentException`/`IllegalStateException` for client input: it becomes a 500.
+- **Security:** Keycloak realm role `librarian` for everything under `/api/admin/**`. Reading is public. URL-based
+  rules only, with no ownership logic in the domain.
+- **Schema = Flyway** (`ddl-auto=none`). Never edit an applied migration (a hook blocks it). Every table change also
+  alters its `bm_aud.<table>_aud`. Migrations must run on both H2 and PostgreSQL. Details: `.claude/rules/persistence.md`.
+
+## Logging
+
+- SLF4J, one logger per class: Lombok `@Slf4j` (common, author-service), a `companion object` `LoggerFactory.getLogger(X::class.java)`
+  (publication-service). Use parameterized `{}` messages, never concatenation. The exception goes last, without a placeholder.
+- INFO for state changes (created/updated/deleted, saga rejection/compensation). DEBUG for flow detail (received/ignored
+  Kafka records, delivered outbox rows). 4xx → WARN, message only (`ApiProblems.log`). Unexpected → ERROR with stack trace.
+- Log an exception once, where it is handled. Listeners rethrow without logging. The relay logs a failed delivery at
+  WARN (DEBUG while the circuit is open), and circuit breaker transitions at WARN.
+- `LogAop` traces public methods of `..application.service..`: DEBUG = arguments + duration, TRACE = results. Off by
+  default (`LOGGING_LEVEL_ORG_TUXOTPUB_BOOKSMANAGER=DEBUG`).
+- MDC `correlationId`: `CorrelationIdFilter` (`X-Request-Id`, validated, else a UUID, echoed), the Kafka listener
+  (`topic-partition@offset`), `OutboxRelay` (`outbox-<row id>`, sent as gRPC metadata `x-request-id`) and
+  publication-service's `CorrelationIdServerInterceptor` (set around each listener callback: gRPC switches threads).
+  Shown by `logging.pattern.correlation`. JSON logs: `LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs`.
+- No `spring.jpa.show-sql`: use `logging.level.org.hibernate.SQL=DEBUG` (+ `org.hibernate.orm.jdbc.bind=TRACE`).
+  Don't log whole aggregates or DTOs at INFO (they contain emails etc.): log ids only.
+
+## Tests (summary)
+
+Per layer, mirroring the main packages: `domain/*Test` (plain), `application/service/*ServiceTest` (Mockito, ports
+mocked), `adapter/inbound/web/*ControllerTest` (standalone MockMvc), `*EntityMapperTest`, messaging/gRPC tests,
+`*ServiceIntegrationTest` (`@SpringBootTest` on seeded H2), `*ControllerTestIT` (failsafe, real HTTP + security
+chain). Mutating tests use their own keys so the seed data stays intact. Details, fixtures and pitfalls:
+`.claude/rules/testing.md`.
+
+## Where the details live
+
+Nested `CLAUDE.md` files load when Claude reads files in their directory. `.claude/rules/*.md` load when a file
+matching their `paths:` is read.
+
+| File | Loaded for | Content |
+|---|---|---|
+| `author-service/CLAUDE.md` | author-service | Java idioms: records, Lombok, MapStruct, Mockito |
+| `publication-service/CLAUDE.md` | publication-service | Kotlin idioms: compiler plugins, extension functions, mockito-kotlin |
+| `booksmanagement-common/CLAUDE.md` | common | auto-configuration, shared beans |
+| `.claude/rules/web-api.md` | web adapters, common, security config | controllers, validation, errors, paging, security, OpenAPI |
+| `.claude/rules/persistence.md` | persistence adapters, migrations, `data.sql`, application properties | Flyway, seed data, Envers, projections, merge-on-update |
+| `.claude/rules/messaging.md` | domain, application, messaging/grpc, proto, debezium | outbox, Kafka, gRPC, saga, resilience, DLT |
+| `.claude/rules/testing.md` | `src/test`, `e2e-tests` | per-layer tests, ITs, fixtures, E2E |
+| `.claude/rules/deployment.md` | Dockerfiles, compose, traefik, keycloak, Jenkinsfile | images, networks, gateway, Keycloak, Kafka |
+| `.claude/rules/kubernetes-ci.md` | `k8s/`, `ci/`, CI pipelines | kind, Helm, Argo CD, GitOps |
+
+Automation in `.claude/`:
+- **Skills** (model- and user-invocable): `add-field`, `flyway-migration`, `mirror-change`, `add-list-endpoint`.
+- **Commands** (user-invoked): `/test`, `/verify-changed`, `/e2e`, `/check-parity`.
+- **Subagents** (read-only reviewers): `service-parity-checker`, `conventions-reviewer`, `deployment-parity-checker`.
+- **Hooks** (`settings.json`): JDK 25 at session start, block edits to applied migrations, symmetry reminders after edits.
+
+Human-facing docs: `readme.md`, `docs/technical-reference.md`, `docs/arc42/`.

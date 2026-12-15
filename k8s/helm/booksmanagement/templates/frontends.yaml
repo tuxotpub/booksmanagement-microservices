@@ -1,0 +1,70 @@
+{{- /*
+Two variants of the same UI, hosted in the two usual ways (as in compose):
+  SPA (frontend-spa):       behind the ingress (publicUrls.app): same origin as /api, no CORS.
+  micro-frontends (shell):  NOT behind the application's ingress: their own ingress controller (a second Traefik,
+                            class ingress.mfeClassName, publicUrls.mfe) routes /mfe/<name>/ to the remotes (prefix
+                            stripped) and / to the shell; the browser calls the APIs cross-origin at
+                            publicUrls.app/api (api-cors middleware).
+The remotes only serve their files (GET / is a 404 there): their probes use /remoteEntry.json.
+*/}}
+{{- $fe := .Values.frontends }}
+{{- $nginx := list
+      (dict "name" "frontend-spa" "image" $fe.spa.image "env" (dict "BM_AUTH_URL" .Values.publicUrls.keycloak))
+      (dict "name" "shell" "image" $fe.shell.image "env" (dict
+          "BM_API_URL" (printf "%s/api" .Values.publicUrls.app)
+          "BM_AUTH_URL" .Values.publicUrls.keycloak))
+      (dict "name" "authors-mfe" "image" $fe.authorsMfe.image "env" dict "probe" "/remoteEntry.json")
+      (dict "name" "publications-mfe" "image" $fe.publicationsMfe.image "env" dict "probe" "/remoteEntry.json") }}
+{{- range $app := $nginx }}
+apiVersion: v1
+kind: Service
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" $app.name) | nindent 2 }}
+spec:
+  selector:
+    {{- include "bm.selector" $app.name | nindent 4 }}
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" $app.name) | nindent 2 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "bm.selector" $app.name | nindent 6 }}
+  template:
+    metadata:
+      {{- include "bm.podMetadata" (dict "ctx" $ "name" $app.name "image" $app.image) | nindent 6 }}
+    spec:
+      {{- include "bm.podDefaults" $ | nindent 6 }}
+      containers:
+        - name: nginx
+          image: {{ include "bm.image" (dict "ctx" $ "image" $app.image) }}
+          imagePullPolicy: {{ $.Values.imagePullPolicy }}
+          {{- with $app.env }}
+          env:
+            {{- range $key, $value := . }}
+            - name: {{ $key }}
+              value: {{ $value | quote }}
+            {{- end }}
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: 80
+          readinessProbe:
+            httpGet: {path: {{ $app.probe | default "/" }}, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: {{ $app.probe | default "/" }}, port: http}
+            periodSeconds: 30
+          securityContext:
+            allowPrivilegeEscalation: false
+          resources:
+            {{- toYaml $.Values.frontends.resources | nindent 12 }}
+---
+{{- end }}

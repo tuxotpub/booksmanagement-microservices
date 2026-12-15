@@ -1,0 +1,18 @@
+{
+  "/api/authors": {
+    "target": "http://localhost:8081",
+    "changeOrigin": false
+  },
+  "/api/admin/authors": {
+    "target": "http://localhost:8081",
+    "changeOrigin": false
+  },
+  "/api/books": {
+    "target": "http://localhost:8082",
+    "changeOrigin": false
+  },
+  "/api/admin/books": {
+    "target": "http://localhost:8082",
+    "changeOrigin": false
+  }
+}

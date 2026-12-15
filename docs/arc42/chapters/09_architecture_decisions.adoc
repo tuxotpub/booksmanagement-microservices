@@ -1,0 +1,96 @@
+[[section-design-decisions]]
+= Architecture Decisions
+
+Short ADRs (context – decision – consequences). Status of all: *accepted*.
+
+== ADR-1: Split into author-service and publication-service with a database each
+
+Context:: The former monolith shared one schema; the project should demonstrate independent services.
+Decision:: One service per aggregate, each with its own PostgreSQL database; references to the other side are its
+public key (ISNI, ISBN) plus a read-only copy of its details. Database ids never leave a service.
+Consequences:: Independent deployment and failure isolation. No cross-service FK or join: the n:m relation needs
+asynchronous synchronisation (ADR-2, ADR-3); UIs combine data from both APIs.
+
+== ADR-2: Transactional outbox with Debezium CDC instead of publishing to Kafka from the service
+
+Context:: Writing to the DB and to Kafka in one step is a dual write; either can fail independently.
+Decision:: Insert the event into `bm.outbox` in the business transaction (and delete it right away); Debezium reads
+the WAL and publishes it with the Outbox Event Router.
+Consequences:: Atomic state change + event, no Kafka client on the write path, table stays empty. Needs logical
+replication, a Connect cluster, and the `saveAndFlush` before delete (otherwise Hibernate skips the INSERT).
+Since ADR-9 this applies to publication-service only; author-service keeps the outbox but relays it itself.
+
+== ADR-3: Choreographed saga with pending state instead of synchronous validation
+
+Context:: A client may reference keys the other service does not know (or not yet).
+Decision:: References added by clients start `PENDING`; the other side confirms or rejects; rejections remove only
+still-pending references. No orchestrator, no correlation id, no timeout.
+Consequences:: No runtime coupling between services; users see `PENDING` for a moment. Relies on per-key ordering
+and idempotent steps. A dead-lettered event leaves the reference pending until it is replayed.
+
+== ADR-4: Hexagonal architecture; services in Java and Kotlin, shared module in Java
+
+Context:: Domain rules (saga) should be testable without Spring, JPA or Kafka.
+Decision:: Ports & adapters per service, framework-free immutable domain. author-service is written in Java
+(records, Lombok, MapStruct), publication-service in Kotlin (data classes, extension functions), as structural
+mirrors for comparison; shared cross-cutting code in Java.
+Consequences:: Clear dependency rule and fast unit tests; more mapping code (DTO ⇄ domain ⇄ entity: MapStruct in
+Java, hand-written in Kotlin), Kotlin compiler plugins for JPA/proxies, and every change made in two languages.
+
+== ADR-5: Keycloak as identity provider, one role
+
+Context:: Visitors read, librarians change everything. The project is also a learning project: the security model
+must stay easy to follow.
+Decision:: Keycloak (OIDC) with a single realm role `librarian`; services are stateless resource servers whose URL
+rules require `librarian` only for the administration paths (`/api/admin/**`) and their OpenAPI description, and
+allow everything else (catalog reads, Swagger UI, health). Authors are data, not users (no logins, no self
+sign-up, no ownership rules).
+Consequences:: No password handling in the services and no calls from the services to Keycloak's admin API.
+Authors cannot maintain their own data; a librarian does it for them.
+
+== ADR-6: Traefik as API gateway and network segmentation by tier
+
+Decision:: Traefik routes `/api/*` and the SPA, adds CORS (for the MFE) and security headers; Docker networks per tier; Docker API
+only via a read-only socket proxy.
+Consequences:: Single entry point for the APIs and the SPA (the micro-frontends have their own Traefik, ADR-7),
+services without host ports, small blast radius. New containers need labels and
+the right networks.
+
+== ADR-7: Two UI variants (SPA and micro-frontends) side by side
+
+Decision:: Keep `frontend-spa` and `frontend-mfe` functionally identical, hosted the two usual ways (SPA behind the
+gateway vs. MFE as a separately deployed project with its own Traefik, calling the API cross-origin with CORS).
+Consequences:: Direct comparison of both approaches; every UI change is made twice and the E2E selectors must fit both.
+
+== ADR-8: RFC 9457 problem details for all errors
+
+Decision:: One shared handler is the single exit; client-safe `detail`; correlation id in every problem.
+Consequences:: Uniform UI error handling, no information leakage; new client errors need a domain exception and a handler.
+
+== ADR-9: author → publication over gRPC with circuit breaker and retry (instead of Debezium + Kafka)
+
+Context:: The author side of the saga went through Debezium and Kafka like the other direction. A direct call gives
+the saga reply as its answer (no reply topic), a typed contract (protobuf) and no CDC pipeline for author_db, but a
+direct call couples the services at runtime.
+Decision:: author-service keeps writing its saga messages to `bm.outbox` in the business transaction; a scheduled
+`OutboxRelay` delivers them in order to publication-service's gRPC service `AuthorSync` (contract module
+`publication-grpc-api`) and deletes each delivered row. The client is made resilient with a retry (Spring Framework
+`RetryTemplate`, transient statuses, exponential backoff) around a Spring Cloud CircuitBreaker (Resilience4j) and a
+deadline per attempt. The publication → author direction stays on Debezium + Kafka.
+Consequences:: No lost or reordered messages while publication-service is down (the outbox is the buffer, the circuit
+breaker stops hammering it); replies arrive synchronously; author_db no longer needs logical decoding. On the other
+hand: two integration styles side by side, polling instead of WAL streaming (up to one relay interval of latency),
+one relay per database (several author-service instances would need leader election or row locking), and an
+unauthenticated gRPC port that relies on network isolation (Kafka had the same trust model).
+
+== ADR-10: GitOps with Argo CD for Kubernetes deployments
+
+Context:: The stack runs on Kubernetes (Helm chart) next to Docker Compose; GitHub and GitLab pipelines should
+deploy it without holding cluster credentials, and the deployed state should be reviewable and reversible.
+Decision:: The pipelines push images tagged with the commit and commit that tag into a per-pipeline values file
+(`k8s/argocd/envs/<env>.yaml`); Argo CD pulls the repository and syncs an app of apps (Traefik twice, then the
+chart) with automated sync, prune and self-heal. The shared pipeline logic is in `ci/*.py`.
+Consequences:: Git is the deployment record (rollback = revert the deploy commit); no cluster access from CI; the
+pipelines need write access to the repository (GitLab: a project access token). The chart must render with
+`helm template` (no `lookup`, no revision-based names: `connect-init` is an Argo CD sync hook). Secrets stay the dev
+defaults in Git (acceptable for the local cluster only, see D-5).
