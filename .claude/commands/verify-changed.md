@@ -1,5 +1,5 @@
 ---
-description: Build and test everything touched by the current working-tree changes (Maven modules, frontends, charts)
+description: Build, test and lint everything touched by the current working-tree changes (Maven modules, frontends, charts)
 allowed-tools: Bash(git status:*), Bash(git diff:*), Bash(./mvnw:*), Bash(npm:*), Bash(npx:*), Bash(python3 ci/check-charts.py:*), Read, Grep, Glob
 ---
 
@@ -7,9 +7,18 @@ allowed-tools: Bash(git status:*), Bash(git diff:*), Bash(./mvnw:*), Bash(npm:*)
 2. Choose the checks:
    - `booksmanagement-common/` or `publication-grpc-api/` or the root `pom.xml` → `./mvnw verify` (everything).
    - otherwise for each changed service → `./mvnw -pl <services comma-separated> -am verify`.
-   - `frontend-spa/` → `npm test && npm run build` there; `frontend-mfe/` → the same there.
+   - `frontend-spa/` → `npm run lint && npm test && npm run build` there; `frontend-mfe/` → the same there
+     (ESLint fails on errors: report them as failures).
    - `k8s/` → `python3 ci/check-charts.py` (needs helm; skip with a note if it is missing).
    - Only docs/`.claude`/compose files changed → say so and run nothing.
-3. Run the independent checks, then report a short table: check | result | failing tests (name + one-line reason).
+   - The Maven `verify` above also runs Checkstyle (Google Java Style, every Java module) and ktlint
+     (publication-service). They only warn and the existing code has thousands of warnings, so redirect the build output
+     to a scratchpad file (`./mvnw … verify > <file> 2>&1`) and search it with the Grep tool for the changed
+     `.java`/`.kt` files: Checkstyle lines are
+     `[WARN] <absolute path>.java:<line>:<col>: <message> [<Check>]`, ktlint lines are
+     `[ERROR] src/.../<file>.kt:<line>:<col>: <message>` (path relative to publication-service; printed twice, dedupe). Ignore warnings in unchanged files.
+3. Run the independent checks, then report a short table: check | result | failing tests or lint errors (name + one-line
+   reason). Then list the style warnings in the changed files (file:line, message, rule; at most ~20, then a count), or
+   "no style warnings in changed files".
 4. Point out symmetry gaps you notice from the diff: a change in only one of the two services, a DTO change without the
    frontends, a compose change without the chart (see "Change symmetry" in CLAUDE.md). Don't fix anything unless asked.

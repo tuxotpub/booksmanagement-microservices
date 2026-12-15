@@ -31,6 +31,7 @@ npm install
 npm start                      # http://localhost:4200
 npm run build                  # production build -> dist/books-manager/browser
 npm test                       # Vitest (jsdom, no browser needed)
+npm run lint                   # ESLint (angular-eslint, eslint.config.js)
 npx ng test --watch=false --include '**/author-form.spec.ts'
 ```
 

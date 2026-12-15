@@ -4,7 +4,7 @@
 	<modelVersion>4.0.0</modelVersion>
 
 	<groupId>org.tuxotpub</groupId>
-	<artifactId>booksmanagement-microservices</artifactId>
+	<artifactId>booksmanagement</artifactId>
 	<version>0.0.1-SNAPSHOT</version>
 	<packaging>pom</packaging>
 	<name>booksmanagement</name>
@@ -51,6 +51,10 @@
 		<protobuf.version>4.36.2</protobuf.version>
 		<grpc.version>1.84.1</grpc.version>
 		<protobuf-maven-plugin.version>5.1.12</protobuf-maven-plugin.version>
+		<!-- static analysis: Google Java Style (Checkstyle's bundled google_checks.xml), Kotlin via ktlint -->
+		<maven-checkstyle-plugin.version>3.6.0</maven-checkstyle-plugin.version>
+		<checkstyle.version>14.5.0</checkstyle.version>
+		<ktlint-maven-plugin.version>3.7.1</ktlint-maven-plugin.version>
 
 		<!-- build plugins: same versions as spring-boot-dependencies ${spring-boot.version} pins -->
 		<maven-clean-plugin.version>3.5.0</maven-clean-plugin.version>
@@ -231,6 +235,25 @@
 						</execution>
 					</executions>
 				</plugin>
+				<!-- Kotlin style (publication-service): ktlint with ktlint_code_style = android_studio from
+				     .editorconfig, i.e. Google's Android Kotlin style guide. Report only, like Checkstyle. -->
+				<plugin>
+					<groupId>com.github.gantsign.maven</groupId>
+					<artifactId>ktlint-maven-plugin</artifactId>
+					<version>${ktlint-maven-plugin.version}</version>
+					<configuration>
+						<failOnViolation>false</failOnViolation>
+					</configuration>
+					<executions>
+						<execution>
+							<id>ktlint-check</id>
+							<phase>verify</phase>
+							<goals>
+								<goal>check</goal>
+							</goals>
+						</execution>
+					</executions>
+				</plugin>
 				<plugin>
 					<groupId>io.github.ascopes</groupId>
 					<artifactId>protobuf-maven-plugin</artifactId>
@@ -282,6 +305,43 @@
 			</plugins>
 		</pluginManagement>
 		<plugins>
+			<!-- Google Java Style for every Java module. google_checks.xml reports at severity "warning", so the
+			     build is not failed (report only, like the JaCoCo check). -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-checkstyle-plugin</artifactId>
+				<version>${maven-checkstyle-plugin.version}</version>
+				<dependencies>
+					<dependency>
+						<groupId>com.puppycrawl.tools</groupId>
+						<artifactId>checkstyle</artifactId>
+						<version>${checkstyle.version}</version>
+					</dependency>
+				</dependencies>
+				<configuration>
+					<configLocation>google_checks.xml</configLocation>
+					<consoleOutput>true</consoleOutput>
+					<violationSeverity>error</violationSeverity>
+					<failOnViolation>true</failOnViolation>
+					<includeTestSourceDirectory>true</includeTestSourceDirectory>
+					<!-- hand-written sources only: not the protobuf/gRPC code generated into target/ -->
+					<sourceDirectories>
+						<sourceDirectory>${project.build.sourceDirectory}</sourceDirectory>
+					</sourceDirectories>
+					<testSourceDirectories>
+						<testSourceDirectory>${project.build.testSourceDirectory}</testSourceDirectory>
+					</testSourceDirectories>
+				</configuration>
+				<executions>
+					<execution>
+						<id>checkstyle-check</id>
+						<phase>validate</phase>
+						<goals>
+							<goal>check</goal>
+						</goals>
+					</execution>
+				</executions>
+			</plugin>
 			<plugin>
 				<groupId>org.jacoco</groupId>
 				<artifactId>jacoco-maven-plugin</artifactId>

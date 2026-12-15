@@ -35,6 +35,11 @@ and `spring-cloud-dependencies` as BOMs:
   `repackage` execution, plugin versions. No `@…@` resource filtering.
 
 JaCoCo checks 80% instruction coverage on `*.application.*` and `*.adapter.inbound.*` methods (`haltOnFailure=false`, report only).
+Style, also report only (warnings in the build log, the build doesn't fail): Checkstyle with Google Java Style
+(`google_checks.xml`, `validate` phase, every Java module, generated sources excluded) and ktlint for
+publication-service (`verify` phase, `ktlint_code_style = android_studio` in the root `.editorconfig`, i.e. Google's
+Android Kotlin style). `./mvnw -pl publication-service ktlint:format` fixes the Kotlin formatting. Frontends: ESLint
+(angular-eslint, `npm run lint`, fails on errors; also run by CI).
 
 ## Repository map
 

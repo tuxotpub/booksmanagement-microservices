@@ -37,8 +37,12 @@ export class StaticSession extends AuthSession {
     this.user = signal(user).asReadonly();
   }
 
-  login(): void {}
-  logout(): void {}
+  login(): void {
+    // nothing to do: the user is fixed
+  }
+  logout(): void {
+    // nothing to do: the user is fixed
+  }
   token(): Promise<string | null> {
     return Promise.resolve(this.user() ? 'test-token' : null);
   }

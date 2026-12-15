@@ -3,7 +3,10 @@
   "version": 1,
   "cli": {
     "packageManager": "npm",
-    "analytics": false
+    "analytics": false,
+    "schematicCollections": [
+      "angular-eslint"
+    ]
   },
   "newProjectRoot": "projects",
   "projects": {
@@ -108,6 +111,16 @@
           "options": {
             "port": 4200,
             "proxyConfig": "proxy.conf.json"
+          }
+        },
+        "lint": {
+          "builder": "@angular-eslint/builder:lint",
+          "options": {
+            "lintFilePatterns": [
+              "projects/shell/src/**/*.ts",
+              "projects/shell/src/**/*.html",
+              "projects/shared/src/**/*.ts"
+            ]
           }
         }
       }
@@ -214,6 +227,15 @@
             "port": 4201,
             "proxyConfig": "proxy.conf.json"
           }
+        },
+        "lint": {
+          "builder": "@angular-eslint/builder:lint",
+          "options": {
+            "lintFilePatterns": [
+              "projects/authors/src/**/*.ts",
+              "projects/authors/src/**/*.html"
+            ]
+          }
         }
       }
     },
@@ -318,6 +340,15 @@
           "options": {
             "port": 4202,
             "proxyConfig": "proxy.conf.json"
+          }
+        },
+        "lint": {
+          "builder": "@angular-eslint/builder:lint",
+          "options": {
+            "lintFilePatterns": [
+              "projects/publications/src/**/*.ts",
+              "projects/publications/src/**/*.html"
+            ]
           }
         }
       }

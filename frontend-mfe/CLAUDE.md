@@ -31,6 +31,7 @@ npm start                      # shell only; a remote not running shows its "not
 npm run start:authors          # one remote standalone (its own small app, same URLs: /authors/...)
 npm run build                  # production builds -> dist/{shell,authors,publications}/browser
 npm test                       # Vitest (jsdom, no browser needed), all three projects
+npm run lint                   # ESLint (angular-eslint, eslint.config.js)
 npx ng test authors --watch=false                     # one project
 npx ng test authors --watch=false --include '**/author-form.spec.ts'
 ```
