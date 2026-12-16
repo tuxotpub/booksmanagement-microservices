@@ -21,6 +21,51 @@ that owns the outer type: MapStruct mapper beans in author-service (`AuthorDtoMa
 extension functions in publication-service (`PublicationDto.toDomain()`, `PublicationEntity.updateFrom(publication)`). Persistence *merges* onto the managed entity instead of rebuilding it, so rows
 are not churned and the audit trail stays meaningful.
 
+=== SOLID principles
+
+Where each SOLID principle is implemented (author-service; publication-service mirrors it in Kotlin, paths relative to
+`org.tuxotpub.booksmanager.author`):
+
+[cols="1,4",options="header"]
+|===
+| Principle | Where
+
+| *S* – Single responsibility
+| One reason to change per layer and class: `domain/Author` (business rules, no framework), `AuthorService`
+  (use cases + transaction boundary), `PublicationSyncService` (saga only), controllers (map and delegate only),
+  `*Api` interfaces (HTTP contract, validation, OpenAPI), `AuthorDtoMapper`/`AuthorEntityMapper` (conversion only),
+  `AuthorWebExceptionHandler` (domain exception → `ProblemDetail`), `AuthorOutboxEventPublisher` (store event) vs.
+  `OutboxRelay` (deliver it).
+
+| *O* – Open/closed
+| New technology = new adapter implementing an existing port; `AuthorService` stays unchanged (events already go
+  through the outbox implementation of `AuthorEventPublisherPort`). Error handling: common's
+  `RestResponseExceptionHandler` (`@Order(LOWEST_PRECEDENCE)`) is extended by each service's `*WebExceptionHandler`
+  (`HIGHEST_PRECEDENCE`), not edited. `BooksManagementAutoConfiguration` registers shared beans with
+  `@ConditionalOnMissingBean`, so a service can replace one without touching common.
+
+| *L* – Liskov substitution
+| Ports state their contract in Javadoc (`AuthorRepositoryPort.save`: insert when id is null, else update in place;
+  `AuthorEventPublisherPort`: call inside the changing transaction). Every implementation honouring it is
+  interchangeable: `AuthorServiceTest` runs the service against Mockito mocks of the ports,
+  `AuthorServiceIntegrationTest` against the JPA and outbox adapters, with the same service code.
+
+| *I* – Interface segregation
+| Inbound ports split by client: `AuthorQueryUseCase` (reads, used only by the public `AuthorCatalogController`),
+  `AuthorCommandUseCase` (writes, used only by `AuthorAdminController`), `PublicationSyncUseCase` (saga, used only
+  by the Kafka listener `PublicationEventListener`; in publication-service `AuthorSyncUseCase`, used only by the
+  gRPC server). Outbound: `AuthorRepositoryPort` and `AuthorEventPublisherPort`
+  are separate. `AuthorService` implements both inbound ports, but each client sees only the one it needs.
+
+| *D* – Dependency inversion
+| The application layer owns the outbound ports (`application/port/outbound`); adapters implement them
+  (`AuthorPersistenceAdapter implements AuthorRepositoryPort`, `AuthorOutboxEventPublisher implements
+  AuthorEventPublisherPort`), so source dependencies point inward against the call direction. Controllers depend
+  on `*UseCase` interfaces, not on services. Constructor injection (`@RequiredArgsConstructor` + `final` fields /
+  Kotlin primary constructors). Enforced by `HexagonalArchitectureTest` (ArchUnit): `domain` imports only the JDK,
+  `application` only `domain` and common's `paging`, adapters never depend on each other.
+|===
+
 == Persistence, schema and auditing
 
 * Flyway owns the schema (`db/migration/V<n>__*.sql`, schemas `bm` and `bm_aud`), runs on H2 and PostgreSQL.

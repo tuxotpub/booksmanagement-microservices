@@ -291,6 +291,8 @@ config/          Settings and setup
 **Simple rule to remember:** the inside (`domain`, `application`) doesn't know anything about the outside
 (web, database, Kafka). The outside parts (`adapter`) plug into the inside. This is called *hexagonal
 architecture* (or "ports and adapters"). It makes the core easy to test and easy to change.
+Where the SOLID principles show up in this layout: arc42 chapter 8, section "SOLID principles"
+(`docs/arc42/chapters/08_crosscutting_concepts.adoc`).
 
 **Follow one request**, a good first exercise. Open these files in order:
 
