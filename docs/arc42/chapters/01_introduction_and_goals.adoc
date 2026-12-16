@@ -7,6 +7,14 @@ changes need a login. The system is also a reference implementation: it shows ho
 independently deployable microservices with hexagonal architecture, asynchronous consistency (outbox, saga) and
 OpenID Connect security, and it keeps two UI architectures (SPA and micro-frontends) side by side for comparison.
 
+[NOTE]
+.Project purpose
+====
+The project serves no specific business purpose. It is a *know-how incubator*: the domain is kept deliberately
+small so that the architecture, the patterns and their trade-offs are the subject. Further microservice patterns for
+*performance*, *high availability* and *scalability* will be added step by step.
+====
+
 == Requirements Overview
 
 [cols="1,4",options="header"]

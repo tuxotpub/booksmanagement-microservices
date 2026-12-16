@@ -27,6 +27,10 @@ Everybody can **look at** authors and books. To **change** something, you must l
 
 Authors are only data in the app: they don't log in.
 
+> **Project note:** Books Manager has no real business purpose. It is a **know-how incubator**: the library domain
+> is deliberately small so the focus stays on *how* the system is built. More microservice patterns for
+> **performance, high availability and scalability** will be added over time, so expect the architecture to grow.
+
 ---
 
 ## 2. The big picture
