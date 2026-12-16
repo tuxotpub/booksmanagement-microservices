@@ -1,0 +1,177 @@
+### Manual endpoint tests (IntelliJ HTTP Client; the VS Code REST Client understands most of it).
+# Pick an environment from http-client.env.json:
+#   local   = services started with spring-boot:run (author :8081, publication :8082)
+#   compose = the docker compose stack behind Traefik (:4200)
+# Admin calls need a librarian token: run "Get token" first (Keycloak on :8180, test client bm-e2e).
+# Mutating requests use their own keys (ISNI 0000000999000001, ISBN http-isbn-1) so the seed data stays intact.
+
+### Get token (client credentials, service account has the realm role librarian)
+POST {{keycloakUrl}}/realms/booksmanagement/protocol/openid-connect/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=client_credentials&client_id={{clientId}}&client_secret={{clientSecret}}
+
+> {% client.global.set("token", response.body.access_token); %}
+
+
+### ============================== author-service ==============================
+
+### List authors (paged, sort: isni|name|surname|email[,asc|,desc])
+GET {{authorUrl}}/api/authors?page=0&size=10&sort=surname,desc
+Accept: application/json
+
+### Get an author by ISNI
+GET {{authorUrl}}/api/authors/0000000121000016
+Accept: application/json
+
+### Get an author by email
+GET {{authorUrl}}/api/authors/email/surname1@test.com
+Accept: application/json
+
+### Unknown author → 404 ProblemDetail
+GET {{authorUrl}}/api/authors/does-not-exist
+Accept: application/json
+
+### Invalid sort → 400
+GET {{authorUrl}}/api/authors?sort=id
+Accept: application/json
+
+### Create an author (reference to isbn1 is PENDING until publication-service confirms it)
+POST {{authorUrl}}/api/admin/authors
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "isni": "0000000999000001",
+  "name": "Ada",
+  "surname": "Lovelace",
+  "email": "ada.lovelace@test.com",
+  "publications": [
+    { "isbn": "isbn1", "title": "title1", "description": "desc1", "releaseDate": "01.07.2016" }
+  ]
+}
+
+### Create the same author again → 409
+POST {{authorUrl}}/api/admin/authors
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "isni": "0000000999000001",
+  "name": "Ada",
+  "surname": "Lovelace",
+  "email": "ada.lovelace@test.com",
+  "publications": [ { "isbn": "isbn1", "title": "title1" } ]
+}
+
+### Check the reference status (PENDING → CONFIRMED once the saga ran)
+GET {{authorUrl}}/api/authors/0000000999000001
+Accept: application/json
+
+### Update the author (found by the ISNI in the body)
+PUT {{authorUrl}}/api/admin/authors
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "isni": "0000000999000001",
+  "name": "Augusta Ada",
+  "surname": "King",
+  "email": "ada.king@test.com",
+  "publications": [
+    { "isbn": "isbn1", "title": "title1" },
+    { "isbn": "isbn2", "title": "title2", "description": "desc2", "releaseDate": "01.05.2014" }
+  ]
+}
+
+### Unknown JSON field → 400
+PUT {{authorUrl}}/api/admin/authors
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "id": 1,
+  "isni": "0000000999000001",
+  "name": "Ada",
+  "surname": "Lovelace",
+  "email": "ada.lovelace@test.com",
+  "publications": [ { "isbn": "isbn1", "title": "title1" } ]
+}
+
+### Admin call without token → 401
+DELETE {{authorUrl}}/api/admin/authors/0000000999000001
+
+### Delete the author
+DELETE {{authorUrl}}/api/admin/authors/0000000999000001
+Authorization: Bearer {{token}}
+
+
+### ============================ publication-service ============================
+
+### List publications (paged, sort: isbn|title|releaseDate|type[,asc|,desc])
+GET {{publicationUrl}}/api/books?page=0&size=10&sort=releaseDate,desc
+Accept: application/json
+
+### Get a publication by ISBN
+GET {{publicationUrl}}/api/books/isbn1
+Accept: application/json
+
+### List the publications of an author
+GET {{publicationUrl}}/api/books/author/0000000121000016?page=0&size=10&sort=title
+Accept: application/json
+
+### Unknown publication → 404 ProblemDetail
+GET {{publicationUrl}}/api/books/does-not-exist
+Accept: application/json
+
+### Create a publication (reference to the author is PENDING until author-service confirms it)
+POST {{publicationUrl}}/api/admin/books
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "isbn": "http-isbn-1",
+  "title": "Notes on the Analytical Engine",
+  "description": "created from client.http",
+  "releaseDate": "16.12.2026",
+  "type": "Book",
+  "authors": [
+    { "isni": "0000000121000016", "name": "name1", "surname": "surname1", "email": "surname1@test.com" }
+  ]
+}
+
+### Check the reference status (PENDING → CONFIRMED once the saga ran)
+GET {{publicationUrl}}/api/books/http-isbn-1
+Accept: application/json
+
+### Update the publication (found by the ISBN in the body)
+PUT {{publicationUrl}}/api/admin/books
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "isbn": "http-isbn-1",
+  "title": "Notes on the Analytical Engine (2nd ed.)",
+  "description": "updated from client.http",
+  "releaseDate": "16.12.2026",
+  "type": "Magazine",
+  "authors": [
+    { "isni": "0000000121000016", "name": "name1", "surname": "surname1", "email": "surname1@test.com" },
+    { "isni": "0000000121000024", "name": "name2", "surname": "surname2", "email": "surname2@test.com" }
+  ]
+}
+
+### Invalid body (no authors) → 400
+POST {{publicationUrl}}/api/admin/books
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "isbn": "http-isbn-2",
+  "title": "no authors",
+  "authors": []
+}
+
+### Delete the publication
+DELETE {{publicationUrl}}/api/admin/books/http-isbn-1
+Authorization: Bearer {{token}}
