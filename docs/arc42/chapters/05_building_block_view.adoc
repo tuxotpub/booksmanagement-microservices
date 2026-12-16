@@ -64,7 +64,7 @@ other. Wiring is plain component scanning.
 | `AuthorPersistenceAdapter` (`AuthorRepositoryPort`) | Reads through derived queries returning projections (`AuthorRow`) plus one query for the references; writes merge onto the managed entity (stable Envers trail); `AuthorEntityMapper` (MapStruct).
 | `AuthorOutboxEventPublisher` (`AuthorEventPublisherPort`) | Inserts the `bm.outbox` row inside the business transaction.
 | `OutboxRelay` | Scheduled: delivers the outbox rows in `seq` order to publication-service, applies the answers, deletes delivered rows; stops at the first row it can't deliver.
-| `PublicationGrpcClient` | gRPC stub with retry (Spring `RetryTemplate`) around a Spring Cloud CircuitBreaker (Resilience4j) and a deadline per attempt.
+| `PublicationGrpcClient` | gRPC stub with Resilience4j `@Retry` around `@CircuitBreaker` and a deadline per attempt.
 | `config/*` | Security rules, Kafka error handling (DLT), gRPC client resilience, relay schedule, OpenAPI.
 |===
 

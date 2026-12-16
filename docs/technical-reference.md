@@ -103,21 +103,25 @@ POST /api/admin/books {authors:[I, Z]}           publication P -> [I PENDING, Z 
 
 ### Resilience of the gRPC calls (author-service → publication-service)
 
-`PublicationGrpcClient` wraps every call in three layers (Resilience4j's own order, outermost first):
+`PublicationGrpcClient` wraps every call in three layers (Resilience4j's own order, outermost first). Retry and
+circuit breaker are Resilience4j annotations (`@Retry`, `@CircuitBreaker`) on the client class, applied by the aspects
+of `resilience4j-spring-boot4`:
 
-1. **Retry** (Spring Framework `RetryTemplate`): transient failures (`UNAVAILABLE`, `DEADLINE_EXCEEDED`, `ABORTED`,
+1. **Retry** (Resilience4j, instance `publication-service`): transient failures (`UNAVAILABLE`, `DEADLINE_EXCEEDED`, `ABORTED`,
    `RESOURCE_EXHAUSTED`) are retried 3 times after 200 ms, 400 ms, 800 ms (at most 2 s). Other statuses and an open
    circuit are not retried.
-2. **Circuit breaker** (Spring Cloud CircuitBreaker with Resilience4j, id `publication-service`): when at least 50 %
+2. **Circuit breaker** (Resilience4j, instance `publication-service`): when at least 50 %
    of the last 10 calls (at least 5) failed on publication-service's side (unavailable, deadline exceeded, internal
    error, …), it opens for 10 s: calls fail at once (`CallNotPermittedException`) instead of each waiting for its
    deadline, and the relay leaves its rows for later. Then 2 trial calls decide between closing and opening again.
    State changes are logged at WARN (`Circuit breaker publication-service: CLOSED_TO_OPEN`).
 3. **Deadline** of 2 s per attempt.
 
-All values are properties (`booksmanager.grpc.publication.*` in author-service's `application.properties`), e.g.
-`BOOKSMANAGER_GRPC_PUBLICATION_CIRCUIT_BREAKER_WAIT_DURATION_IN_OPEN_STATE=30s`. Whatever the client gives up on, the outbox
-keeps: the relay tries the row again on its next run. A row that can never be delivered (unparsable, or answered
+All values are properties in author-service's `application.properties` (`resilience4j.retry.instances.publication-service.*`,
+`resilience4j.circuitbreaker.instances.publication-service.*`, `booksmanager.grpc.publication.deadline`). The
+instance name contains a dash, which a plain environment variable can't express as a map key: override them with
+`SPRING_APPLICATION_JSON`, e.g. `{"resilience4j.circuitbreaker.instances.publication-service.wait-duration-in-open-state":"30s"}`.
+Whatever the client gives up on, the outbox keeps: the relay tries the row again on its next run. A row that can never be delivered (unparsable, or answered
 `INVALID_ARGUMENT`) is logged at ERROR with its payload and dropped, so it doesn't block the others.
 
 The gRPC port (9090) is not published and not routed by Traefik; only author-service reaches it (compose network

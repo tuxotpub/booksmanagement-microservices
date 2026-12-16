@@ -3,21 +3,21 @@ package org.tuxotpub.booksmanager.author.adapter.outbound.messaging;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.io.IOException;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
-import io.github.resilience4j.timelimiter.TimeLimiterRegistry;
+import io.github.resilience4j.springboot.circuitbreaker.autoconfigure.CircuitBreakerAutoConfiguration;
+import io.github.resilience4j.springboot.retry.autoconfigure.RetryAutoConfiguration;
 import io.grpc.Context;
 import io.grpc.Contexts;
 import io.grpc.ManagedChannel;
@@ -32,13 +32,16 @@ import io.grpc.StatusRuntimeException;
 import io.grpc.inprocess.InProcessChannelBuilder;
 import io.grpc.inprocess.InProcessServerBuilder;
 import io.grpc.stub.StreamObserver;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.cloud.circuitbreaker.resilience4j.Resilience4JCircuitBreakerFactory;
-import org.springframework.cloud.circuitbreaker.resilience4j.Resilience4JConfigurationProperties;
-import org.springframework.core.retry.RetryTemplate;
-import org.tuxotpub.booksmanager.author.config.PublicationGrpcClientConfig;
+import org.springframework.aop.support.AopUtils;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.EnableAspectJAutoProxy;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 import org.tuxotpub.booksmanager.author.domain.Publication;
 import org.tuxotpub.booksmanager.grpc.publication.v1.ApplyAuthorPublicationsChangedRequest;
 import org.tuxotpub.booksmanager.grpc.publication.v1.ApplyAuthorPublicationsChangedResponse;
@@ -49,10 +52,22 @@ import org.tuxotpub.booksmanager.grpc.publication.v1.ConfirmPublicationAuthorsRe
 import org.tuxotpub.booksmanager.grpc.publication.v1.PublicationDetails;
 
 /**
- * The resilience of the gRPC client against a fake publication-service on an in-process server: real
- * Resilience4j circuit breaker (Spring Cloud factory) and Spring retry, configured as in production but with short
- * delays (window of 4 calls, open after 50 % failures, 2 retries).
+ * The resilience of the gRPC client against a fake publication-service on an in-process server: the client bean is
+ * proxied by Resilience4j's real retry and circuit breaker aspects (resilience4j-spring-boot4 auto-configuration),
+ * configured by application.properties (predicates, backoff, window type) but with short delays and a small window
+ * (window of 4 calls, open after 50 % failures, 2 retries). A fresh context per test: the circuit starts closed.
  */
+@SpringJUnitConfig(PublicationGrpcClientTest.Config.class)
+@TestPropertySource(locations = "classpath:application.properties", properties = {
+    "resilience4j.retry.instances.publication-service.max-attempts=3",
+    "resilience4j.retry.instances.publication-service.wait-duration=10ms",
+    "resilience4j.retry.instances.publication-service.exponential-max-wait-duration=50ms",
+    "resilience4j.circuitbreaker.instances.publication-service.sliding-window-size=4",
+    "resilience4j.circuitbreaker.instances.publication-service.minimum-number-of-calls=4",
+    "resilience4j.circuitbreaker.instances.publication-service.wait-duration-in-open-state=200ms",
+    "resilience4j.circuitbreaker.instances.publication-service.permitted-number-of-calls-in-half-open-state=1",
+})
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 class PublicationGrpcClientTest {
 
     private static final Context.Key<String> REQUEST_ID_SEEN = Context.key("x-request-id");
@@ -121,51 +136,56 @@ class PublicationGrpcClientTest {
         }
     }
 
-    private final FakePublicationService publicationService = new FakePublicationService();
-    private Server server;
-    private ManagedChannel channel;
-    private Resilience4JCircuitBreakerFactory circuitBreakers;
+    @Configuration(proxyBeanMethods = false)
+    @EnableAspectJAutoProxy
+    @ImportAutoConfiguration({RetryAutoConfiguration.class, CircuitBreakerAutoConfiguration.class})
+    static class Config {
+
+        @Bean
+        FakePublicationService fakePublicationService() {
+            return new FakePublicationService();
+        }
+
+        @Bean(destroyMethod = "shutdownNow")
+        Server server(FakePublicationService publicationService) throws IOException {
+            ServerInterceptor captureRequestId = new ServerInterceptor() {
+                @Override
+                public <Q, R> ServerCall.Listener<Q> interceptCall(
+                        ServerCall<Q, R> call, Metadata headers, ServerCallHandler<Q, R> next) {
+                    return Contexts.interceptCall(
+                            Context.current().withValue(REQUEST_ID_SEEN, headers.get(REQUEST_ID_HEADER)), call, headers, next);
+                }
+            };
+            return InProcessServerBuilder.forName(InProcessServerBuilder.generateName())
+                    .addService(ServerInterceptors.intercept(publicationService, captureRequestId)).build().start();
+        }
+
+        @Bean(destroyMethod = "shutdownNow")
+        ManagedChannel channel(Server server) {
+            return InProcessChannelBuilder.forAddress(server.getListenSockets().getFirst()).build();
+        }
+
+        @Bean
+        PublicationGrpcClient publicationGrpcClient(ManagedChannel channel) {
+            // generous deadline: a slow first call under load must not trip the circuit
+            return new PublicationGrpcClient(AuthorSyncGrpc.newBlockingStub(channel), Duration.ofMillis(500));
+        }
+    }
+
+    @Autowired
+    private FakePublicationService publicationService;
+    @Autowired
     private PublicationGrpcClient client;
-
-    @BeforeEach
-    void start() throws Exception {
-        String name = InProcessServerBuilder.generateName();
-        ServerInterceptor captureRequestId = new ServerInterceptor() {
-            @Override
-            public <Q, R> ServerCall.Listener<Q> interceptCall(
-                    ServerCall<Q, R> call, Metadata headers, ServerCallHandler<Q, R> next) {
-                return Contexts.interceptCall(
-                        Context.current().withValue(REQUEST_ID_SEEN, headers.get(REQUEST_ID_HEADER)), call, headers, next);
-            }
-        };
-        server = InProcessServerBuilder.forName(name)
-                .addService(ServerInterceptors.intercept(publicationService, captureRequestId)).build().start();
-        channel = InProcessChannelBuilder.forName(name).build();
-
-        Resilience4JConfigurationProperties properties = new Resilience4JConfigurationProperties(); // as in application.properties
-        properties.setDisableThreadPool(true);
-        properties.setDisableTimeLimiterMap(Map.of(PublicationGrpcClient.CIRCUIT_BREAKER, true));
-        circuitBreakers = new Resilience4JCircuitBreakerFactory(
-                CircuitBreakerRegistry.ofDefaults(), TimeLimiterRegistry.ofDefaults(), null, properties);
-        circuitBreakers.configure(
-                builder -> builder.circuitBreakerConfig(
-                        PublicationGrpcClientConfig.publicationCircuitBreakerConfig(4, 4, 50f, Duration.ofMillis(200), 1)),
-                PublicationGrpcClient.CIRCUIT_BREAKER);
-        client = new PublicationGrpcClient(
-                AuthorSyncGrpc.newBlockingStub(channel),
-                circuitBreakers,
-                new RetryTemplate(PublicationGrpcClientConfig.publicationRetryPolicy(2, Duration.ofMillis(10), 2.0, Duration.ofMillis(50))),
-                Duration.ofMillis(500)); // generous: a slow first call under load must not trip the circuit
-    }
-
-    @AfterEach
-    void stop() throws InterruptedException {
-        channel.shutdownNow();
-        server.shutdownNow().awaitTermination(1, TimeUnit.SECONDS);
-    }
+    @Autowired
+    private CircuitBreakerRegistry circuitBreakers;
 
     private CircuitBreaker circuitBreaker() {
-        return circuitBreakers.getCircuitBreakerRegistry().circuitBreaker(PublicationGrpcClient.CIRCUIT_BREAKER);
+        return circuitBreakers.circuitBreaker(PublicationGrpcClient.CIRCUIT_BREAKER);
+    }
+
+    @Test
+    void theClientIsProxiedByTheResilienceAspects() {
+        assertThat(AopUtils.isAopProxy(client)).isTrue();
     }
 
     @Test

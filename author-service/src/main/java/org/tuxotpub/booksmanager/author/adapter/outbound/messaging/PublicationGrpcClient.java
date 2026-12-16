@@ -8,16 +8,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
-import java.util.function.Supplier;
 
+import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
+import io.github.resilience4j.retry.annotation.Retry;
 import io.grpc.Metadata;
-import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import io.grpc.stub.MetadataUtils;
-import org.springframework.cloud.client.circuitbreaker.CircuitBreaker;
-import org.springframework.cloud.client.circuitbreaker.CircuitBreakerFactory;
-import org.springframework.core.retry.RetryException;
-import org.springframework.core.retry.RetryTemplate;
 import org.tuxotpub.booksmanager.author.domain.Publication;
 import org.tuxotpub.booksmanager.grpc.publication.v1.ApplyAuthorPublicationsChangedRequest;
 import org.tuxotpub.booksmanager.grpc.publication.v1.ApplyAuthorPublicationsChangedResponse;
@@ -31,48 +27,41 @@ import org.tuxotpub.booksmanager.grpc.publication.v1.RejectPublicationAuthorsReq
  *
  * <ul>
  *   <li>every attempt has its own deadline ({@code deadline}),</li>
- *   <li>attempts go through the Spring Cloud CircuitBreaker {@link #CIRCUIT_BREAKER} (Resilience4j, see
- *       {@code config/PublicationGrpcClientConfig}): while publication-service keeps failing, the circuit opens and
- *       calls fail at once with {@code CallNotPermittedException} instead of waiting for a deadline each,</li>
- *   <li>transient failures ({@link #isTransient}: unavailable, deadline exceeded, aborted, resource exhausted) are
- *       retried with exponential backoff by the {@link RetryTemplate} (Spring Framework's core retry) around the
- *       circuit breaker, so each attempt is recorded by the circuit breaker, and an open circuit is not retried.</li>
+ *   <li>attempts go through the Resilience4j circuit breaker {@link #CIRCUIT_BREAKER} ({@link CircuitBreaker
+ *       @CircuitBreaker}, {@code resilience4j.circuitbreaker.instances.publication-service.*}): while publication-service
+ *       keeps failing ({@link GrpcServerFailure}), the circuit opens and calls fail at once with
+ *       {@code CallNotPermittedException} instead of waiting for a deadline each,</li>
+ *   <li>transient failures ({@link GrpcTransientFailure}: unavailable, deadline exceeded, aborted, resource exhausted)
+ *       are retried with exponential backoff by the Resilience4j retry {@link #RETRY} ({@link Retry @Retry},
+ *       {@code resilience4j.retry.instances.publication-service.*}) around the circuit breaker, so each attempt is
+ *       recorded by the circuit breaker, and an open circuit is not retried.</li>
  * </ul>
  *
- * <p>Retry ∘ CircuitBreaker ∘ deadline is the order Resilience4j itself applies. A call that still fails throws the
- * last exception (a {@link StatusRuntimeException} or {@code CallNotPermittedException}); {@link OutboxRelay} keeps
- * the event and tries again later. Every call is idempotent on the server, so retrying one that did reach it is safe.
+ * <p>The annotations are on the class, so they apply to every public method, through the Spring AOP proxy of this
+ * bean (a call from inside the class would bypass them). Retry ∘ CircuitBreaker ∘ deadline is the order of
+ * Resilience4j's aspects. There is no fallback: a call that still fails throws the last exception (a
+ * {@link StatusRuntimeException} or {@code CallNotPermittedException}); {@link OutboxRelay} keeps the event and tries
+ * again later. Every call is idempotent on the server, so retrying one that did reach it is safe.
  * Created by {@code config/PublicationGrpcClientConfig}.
  */
+@Retry(name = PublicationGrpcClient.RETRY)
+@CircuitBreaker(name = PublicationGrpcClient.CIRCUIT_BREAKER)
 public class PublicationGrpcClient {
 
-    /** Id of the circuit breaker (its configuration and metrics). */
+    /** Name of the circuit breaker instance (its configuration and metrics). */
     public static final String CIRCUIT_BREAKER = "publication-service";
+
+    /** Name of the retry instance (its configuration and metrics). */
+    public static final String RETRY = "publication-service";
 
     private static final Metadata.Key<String> REQUEST_ID = Metadata.Key.of("x-request-id", Metadata.ASCII_STRING_MARSHALLER);
 
-    private static final Set<Status.Code> TRANSIENT = Set.of(
-            Status.Code.UNAVAILABLE, Status.Code.DEADLINE_EXCEEDED, Status.Code.ABORTED, Status.Code.RESOURCE_EXHAUSTED);
-
     private final AuthorSyncBlockingStub stub;
-    private final CircuitBreaker circuitBreaker;
-    private final RetryTemplate retryTemplate;
     private final Duration deadline;
 
-    public PublicationGrpcClient(
-            AuthorSyncBlockingStub stub,
-            CircuitBreakerFactory<?, ?> circuitBreakers,
-            RetryTemplate retryTemplate,
-            Duration deadline) {
+    public PublicationGrpcClient(AuthorSyncBlockingStub stub, Duration deadline) {
         this.stub = stub;
-        this.circuitBreaker = circuitBreakers.create(CIRCUIT_BREAKER);
-        this.retryTemplate = retryTemplate;
         this.deadline = deadline;
-    }
-
-    /** Worth another attempt: the server is (or was) unreachable, overloaded or saw a concurrent update. */
-    public static boolean isTransient(Throwable e) {
-        return e instanceof StatusRuntimeException s && TRANSIENT.contains(s.getStatus().getCode());
     }
 
     /**
@@ -142,28 +131,12 @@ public class PublicationGrpcClient {
         call(requestId, it -> it.rejectPublicationAuthors(request));
     }
 
-    /** One logical call: retried attempts, each through the circuit breaker and with its own deadline. */
+    /** One attempt with the request id as metadata and its own deadline (retry and circuit breaker wrap the caller). */
     private <T> T call(String requestId, Function<AuthorSyncBlockingStub, T> rpc) {
         Metadata headers = new Metadata();
         headers.put(REQUEST_ID, requestId);
-        Supplier<T> attempt = () -> rpc.apply(stub
+        return rpc.apply(stub
                 .withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers))
                 .withDeadlineAfter(deadline.toMillis(), TimeUnit.MILLISECONDS));
-        // the fallback rethrows: the retry policy and the caller need the real failure, not a substitute result
-        Function<Throwable, T> rethrow = e -> {
-            throw unchecked(e);
-        };
-        try {
-            return retryTemplate.execute(() -> circuitBreaker.run(attempt, rethrow));
-        } catch (RetryException e) {
-            throw unchecked(e.getLastException());
-        }
-    }
-
-    /** The failures of a gRPC call and of the circuit breaker are unchecked; anything else is wrapped. */
-    private static RuntimeException unchecked(Throwable e) {
-        if (e instanceof RuntimeException r) return r;
-        if (e instanceof Error error) throw error;
-        return new IllegalStateException(e);
     }
 }

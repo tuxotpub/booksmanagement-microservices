@@ -26,8 +26,7 @@ annotation processor from the parent's `pluginManagement`, then `mapstruct-proce
 - The repository port returns `Optional<Author>` for single results (Spring Data finders `Optional<AuthorRow>`). The use
   cases throw the not-found exception with `orElseThrow`.
 - Other conversions are static (`…Message.of(event)`). Shared config helpers are static methods of their config class
-  (`PublicationGrpcClientConfig.publicationCircuitBreakerConfig`/`publicationRetryPolicy`/`isServerFailure`,
-  `KafkaErrorHandlingConfig.deadLetterErrorHandler`/`deadLetterDestination`).
+  (`KafkaErrorHandlingConfig.deadLetterErrorHandler`/`deadLetterDestination`).
 
 ## MapStruct
 

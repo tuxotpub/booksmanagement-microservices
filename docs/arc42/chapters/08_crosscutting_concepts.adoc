@@ -40,8 +40,8 @@ are not churned and the audit trail stays meaningful.
   delivers it to publication-service over gRPC and deletes it once accepted.
 * *At-least-once* delivery → every consumer step / RPC is idempotent. Per-key ordering in Kafka, and the relay's
   delivery in insertion order (stop at the first failure), keep the saga steps of one aggregate in order.
-* *Resilience of the gRPC client*: Retry (Spring `RetryTemplate`, exponential backoff, transient statuses only) →
-  circuit breaker (Spring Cloud CircuitBreaker + Resilience4j, count-based window, opens on server-side failures,
+* *Resilience of the gRPC client*: Resilience4j annotations: retry (`@Retry`, exponential backoff, transient statuses
+  only) → circuit breaker (`@CircuitBreaker`, count-based window, opens on server-side failures,
   half-open trial calls) → deadline per attempt. An open circuit fails fast and is not retried; the outbox keeps
   what the client gives up on.
 * *Saga (choreography)* with pending state and compensation, see <<section-runtime-view>>.

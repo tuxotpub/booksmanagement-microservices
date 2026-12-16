@@ -74,9 +74,9 @@ the saga reply as its answer (no reply topic), a typed contract (protobuf) and n
 direct call couples the services at runtime.
 Decision:: author-service keeps writing its saga messages to `bm.outbox` in the business transaction; a scheduled
 `OutboxRelay` delivers them in order to publication-service's gRPC service `AuthorSync` (contract module
-`publication-grpc-api`) and deletes each delivered row. The client is made resilient with a retry (Spring Framework
-`RetryTemplate`, transient statuses, exponential backoff) around a Spring Cloud CircuitBreaker (Resilience4j) and a
-deadline per attempt. The publication → author direction stays on Debezium + Kafka.
+`publication-grpc-api`) and deletes each delivered row. The client is made resilient with Resilience4j annotations: a
+retry (`@Retry`, transient statuses, exponential backoff) around a circuit breaker (`@CircuitBreaker`) and a deadline per
+attempt. The publication → author direction stays on Debezium + Kafka.
 Consequences:: No lost or reordered messages while publication-service is down (the outbox is the buffer, the circuit
 breaker stops hammering it); replies arrive synchronously; author_db no longer needs logical decoding. On the other
 hand: two integration styles side by side, polling instead of WAL streaming (up to one relay interval of latency),

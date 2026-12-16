@@ -24,7 +24,7 @@ Container_Boundary(as, "author-service") {
     Component(pers, "AuthorPersistenceAdapter", "JPA, Envers, MapStruct", "AuthorRepositoryPort; projections for reads, merges onto managed entity")
     Component(pub, "AuthorOutboxEventPublisher", "JPA", "AuthorEventPublisherPort; inserts the bm.outbox row (MANDATORY tx)")
     Component(relay, "OutboxRelay", "@Scheduled (OutboxRelayConfig)", "Delivers bm.outbox in seq order, applies the answers, deletes delivered rows; stops at the first failure")
-    Component(grpc, "PublicationGrpcClient", "gRPC stub, Spring Cloud CircuitBreaker (Resilience4j), RetryTemplate", "Retry -> circuit breaker -> deadline per attempt")
+    Component(grpc, "PublicationGrpcClient", "gRPC stub, Resilience4j @Retry + @CircuitBreaker", "Retry -> circuit breaker -> deadline per attempt")
   }
   Component(cfg, "config", "Spring @Configuration", "SecurityConfig, KafkaErrorHandlingConfig (DLT), PublicationGrpcClientConfig, OutboxRelayConfig, OpenAPI")
 }

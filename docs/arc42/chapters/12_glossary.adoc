@@ -13,7 +13,7 @@
 | Compensation | Removal of a still-pending reference after the other service rejected it.
 | Outbox | Table `bm.outbox`; event rows written in the business transaction, published by Debezium (publication-service) or delivered over gRPC by the `OutboxRelay` (author-service).
 | gRPC | Remote procedure calls over HTTP/2 with protobuf messages; author-service → publication-service (`AuthorSync`).
-| Circuit breaker | Stops calling a failing service for a while (calls fail at once), then lets trial calls decide whether to resume; Spring Cloud CircuitBreaker + Resilience4j.
+| Circuit breaker | Stops calling a failing service for a while (calls fail at once), then lets trial calls decide whether to resume; Resilience4j (`@CircuitBreaker`).
 | CDC | Change data capture: Debezium reads the PostgreSQL WAL.
 | DLT | Dead-letter topic `<topic>.DLT` for events that failed after retries.
 | Librarian | The only realm role: adds, edits and deletes authors and publications; granted by a Keycloak admin.

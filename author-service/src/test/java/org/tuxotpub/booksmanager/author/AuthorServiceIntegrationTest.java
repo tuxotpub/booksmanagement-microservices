@@ -39,6 +39,9 @@ import java.util.stream.Collectors;
 import io.grpc.ManagedChannel;
 import io.grpc.Status;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
+import io.github.resilience4j.retry.RetryConfig;
+import io.github.resilience4j.retry.RetryRegistry;
 import jakarta.validation.ConstraintViolationException;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.BeforeEach;
@@ -47,7 +50,6 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.cloud.circuitbreaker.resilience4j.Resilience4JCircuitBreakerFactory;
 import org.springframework.grpc.client.GrpcChannelFactory;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -376,17 +378,22 @@ class AuthorServiceIntegrationTest {
 
     @Test
     void theGrpcClientIsConfiguredFromTheProperties(
-            @Autowired Resilience4JCircuitBreakerFactory circuitBreakers,
+            @Autowired CircuitBreakerRegistry circuitBreakers,
+            @Autowired RetryRegistry retries,
             @Autowired GrpcChannelFactory channels) {
-        Thread caller = Thread.currentThread();
-        assertThat(circuitBreakers.create(PublicationGrpcClient.CIRCUIT_BREAKER).run(Thread::currentThread))
-                .isSameAs(caller); // no thread pool, no time limiter: the gRPC deadline is the timeout
-        CircuitBreakerConfig config = circuitBreakers.getCircuitBreakerRegistry()
-                .circuitBreaker(PublicationGrpcClient.CIRCUIT_BREAKER).getCircuitBreakerConfig();
+        CircuitBreakerConfig config = circuitBreakers.circuitBreaker(PublicationGrpcClient.CIRCUIT_BREAKER).getCircuitBreakerConfig();
+        assertThat(config.getSlidingWindowType()).isEqualTo(CircuitBreakerConfig.SlidingWindowType.COUNT_BASED);
         assertThat(config.getSlidingWindowSize()).isEqualTo(10);
         assertThat(config.getFailureRateThreshold()).isEqualTo(50f);
         assertThat(config.getRecordExceptionPredicate().test(Status.UNAVAILABLE.asRuntimeException())).isTrue();
         assertThat(config.getRecordExceptionPredicate().test(Status.INVALID_ARGUMENT.asRuntimeException())).isFalse();
+
+        RetryConfig retry = retries.retry(PublicationGrpcClient.RETRY).getRetryConfig();
+        assertThat(retry.getMaxAttempts()).isEqualTo(4);
+        assertThat(retry.getIntervalBiFunction().apply(1, null)).isEqualTo(200L);
+        assertThat(retry.getIntervalBiFunction().apply(2, null)).isEqualTo(400L);
+        assertThat(retry.getExceptionPredicate().test(Status.ABORTED.asRuntimeException())).isTrue();
+        assertThat(retry.getExceptionPredicate().test(Status.INVALID_ARGUMENT.asRuntimeException())).isFalse();
 
         ManagedChannel channel = channels.createChannel("publication-service");
         try {

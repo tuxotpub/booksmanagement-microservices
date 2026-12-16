@@ -32,7 +32,7 @@ application/service/             PublicationSyncService
 adapter/outbound/messaging/      OutboxEventEntity/OutboxJpaRepository, AuthorOutboxEventPublisher (+ outbox payloads),
                                  OutboxRelay (delivers the outbox, applies the replies), PublicationGrpcClient
 adapter/inbound/messaging/       PublicationEventListener (@KafkaListener, dispatches by eventType; wire messages of the other side)
-config/                          PublicationGrpcClientConfig (stub, circuit breaker, retry), OutboxRelayConfig (@Scheduled),
+config/                          PublicationGrpcClientConfig (stub, client, circuit breaker logging), OutboxRelayConfig (@Scheduled),
                                  KafkaErrorHandlingConfig
 
 publication-service
@@ -73,19 +73,23 @@ downloads `protoc` + `protoc-gen-grpc-java` (native, glibc) and generates the Ja
   There is one relay per database (several author-service instances would need a lock or a leader).
 - author-service's outbox payloads (JSON) must stay readable by the next version's relay (rows can wait across a deployment).
 
-## gRPC client resilience (`PublicationGrpcClient`, `config/PublicationGrpcClientConfig`, `booksmanager.grpc.publication.*`)
+## gRPC client resilience (`PublicationGrpcClient`, `config/PublicationGrpcClientConfig`, `resilience4j.*.instances.publication-service.*`)
 
-- Retry ∘ CircuitBreaker ∘ deadline per attempt (Resilience4j's own order).
-- Retry = Spring Framework 7 core `RetryTemplate` (`RetryPolicy`: `max-retries`, `delay`, `multiplier`, `max-delay`).
-  Only transient statuses are retried: `UNAVAILABLE`, `DEADLINE_EXCEEDED`, `ABORTED`, `RESOURCE_EXHAUSTED` (not `CallNotPermittedException`).
-- Circuit breaker = Spring Cloud CircuitBreaker (`spring-cloud-starter-circuitbreaker-resilience4j`,
-  `CircuitBreakerFactory.create("publication-service")`), configured by a `Customizer<Resilience4JCircuitBreakerFactory>`:
-  a count-based window, failure-rate threshold, open-state wait and half-open trial calls. It records only server-side
-  failures (`isServerFailure`) and logs state transitions at WARN.
-- `spring.cloud.circuitbreaker.resilience4j.disable-thread-pool=true` + `disable-time-limiter-map.publication-service=true`:
-  calls stay on the caller's thread and the gRPC deadline is the timeout. With the thread pool, failures arrive wrapped
-  in `ExecutionException` and the predicates don't match.
-- The fallback rethrows. A failed call throws the last `StatusRuntimeException` or `CallNotPermittedException`.
+- Annotation-based Resilience4j (`resilience4j-spring-boot4`, no Spring Cloud): `@Retry` + `@CircuitBreaker`
+  (instance `publication-service`) on the `PublicationGrpcClient` class, so on every public method. They work only
+  through the bean's AOP proxy: never call a public method from inside the class, and keep `call(...)` (deadline +
+  request id) private and annotation-free.
+- Retry ∘ CircuitBreaker ∘ deadline per attempt (Resilience4j's default aspect order, don't change the `*-aspect-order`s).
+- Retry: `max-attempts` (includes the first call), `wait-duration`, exponential backoff (`exponential-backoff-multiplier`,
+  `exponential-max-wait-duration`). Only transient statuses are retried (`retry-exception-predicate` =
+  `GrpcTransientFailure`): `UNAVAILABLE`, `DEADLINE_EXCEEDED`, `ABORTED`, `RESOURCE_EXHAUSTED` (not `CallNotPermittedException`).
+- Circuit breaker: count-based window, failure-rate threshold, open-state wait and half-open trial calls. It records only
+  server-side failures (`record-failure-predicate` = `GrpcServerFailure`); other exceptions count as successes. State
+  transitions are logged at WARN by a `RegistryEventConsumer<CircuitBreaker>` bean.
+- The predicates are classes with a no-arg constructor (Resilience4j instantiates them from the property).
+- No time limiter and no thread pool: calls stay on the caller's thread and the gRPC deadline
+  (`booksmanager.grpc.publication.deadline`) is the timeout.
+- No fallback method. A failed call throws the last `StatusRuntimeException` or `CallNotPermittedException`.
 - Channel `spring.grpc.client.channel.publication-service.target` = `PUBLICATION_GRPC_TARGET` (default `static://localhost:9090`), plaintext.
 
 ## gRPC server (publication-service)

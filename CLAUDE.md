@@ -25,10 +25,10 @@ docker compose -f docker-compose.tools.yaml up -d      # Portainer on https://lo
 
 Shortcuts: `/test`, `/verify-changed`, `/e2e`, `/check-parity` (see `.claude/commands/`).
 
-The root pom does **not** inherit from `spring-boot-starter-parent`. It imports `kotlin-bom`, `spring-boot-dependencies`
-and `spring-cloud-dependencies` as BOMs:
+The root pom does **not** inherit from `spring-boot-starter-parent`. It imports `kotlin-bom` and `spring-boot-dependencies`
+as BOMs:
 - Module poms declare BOM-managed dependencies **without versions**. Only libraries outside the BOMs (springdoc,
-  Spring Boot Admin, MapStruct, mockito-kotlin, Playwright) get a version, in the root `dependencyManagement` via a
+  Spring Boot Admin, MapStruct, mockito-kotlin, Playwright, Resilience4j) get a version, in the root `dependencyManagement` via a
   property. `protobuf.version`/`grpc.version` must match the `protobuf-java`/`grpc-java` of the Boot BOM.
 - Upgrading Spring Boot = bump `spring-boot.version`, then align `kotlin.version` (libraries + compiler plugin) and
   the `maven-*-plugin.version` properties with that release's `spring-boot-dependencies` pom.

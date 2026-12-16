@@ -20,9 +20,10 @@ Per layer, mirroring the main packages:
 - `config/KafkaErrorHandlingConfigTest` (author-service): retries, then dead-letters; unparsable payloads are dead-lettered at
   once. Uses a mocked `KafkaOperations` (`handleOne`).
 - `adapter/outbound/messaging/PublicationGrpcClientTest` (author-service): the client against a fake `AuthorSyncImplBase`
-  on an in-process server (`grpc-inprocess`), with a real `Resilience4JCircuitBreakerFactory` + `RetryTemplate` from the
-  config functions (`publicationCircuitBreakerConfig`, `publicationRetryPolicy`) and short delays: retries, deadline,
-  circuit opening and closing. `OutboxRelayTest`: order, stop at the first failure, poison rows dropped.
+  on an in-process server (`grpc-inprocess`), in a small Spring context (`@SpringJUnitConfig`, `@EnableAspectJAutoProxy`,
+  Resilience4j's retry/circuit breaker auto-configurations) so the annotations' aspects proxy the client; it loads
+  `application.properties` with shorter delays and a smaller window, and a fresh context per test (`@DirtiesContext`):
+  retries, deadline, circuit opening and closing. `OutboxRelayTest`: order, stop at the first failure, poison rows dropped.
   Tests call `OutboxRelay.relayPending()` directly.
 - `adapter/inbound/grpc/AuthorSyncGrpcServiceTest` (publication-service): the service + interceptor on an in-process
   server, use case mocked (status mapping, correlation id).
