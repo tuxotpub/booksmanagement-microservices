@@ -17,7 +17,10 @@ import org.springframework.web.bind.annotation.RequestMapping
  * holds everything that defines the HTTP API: paths, binding, validation (`@Valid` and constraints: Bean Validation
  * forbids them on overriding parameters, so they belong here only) and the OpenAPI description.
  */
-@Tag(name = "Publication administration", description = "Create, edit and delete publications (librarians)")
+@Tag(
+    name = "Publication administration",
+    description = "Create, edit and delete publications (librarians)"
+)
 @RequestMapping(PublicationAdminApi.PATH)
 interface PublicationAdminApi {
 
@@ -33,14 +36,15 @@ interface PublicationAdminApi {
     @Operation(
         summary = "Create a publication",
         description = "The ISBN is required and must not be used yet. " +
-            "New author references are PENDING until the author service confirms them.",
+            "New author references are PENDING until the author service confirms them."
     )
     @PostMapping
     fun save(@Valid @RequestBody publication: PublicationDto): PublicationDto
 
     @Operation(
         summary = "Update a publication",
-        description = "The publication is the one with the ISBN of the body (an ISBN cannot change).",
+        description =
+            "The publication is the one with the ISBN of the body (an ISBN cannot change)."
     )
     @PutMapping
     fun update(@Valid @RequestBody publication: PublicationDto): PublicationDto

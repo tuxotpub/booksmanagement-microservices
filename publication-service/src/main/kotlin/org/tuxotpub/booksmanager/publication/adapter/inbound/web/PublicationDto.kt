@@ -5,8 +5,8 @@ import jakarta.validation.Valid
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.NotEmpty
 import jakarta.validation.constraints.Size
-import org.tuxotpub.booksmanager.publication.domain.ReferenceStatus
 import java.time.LocalDate
+import org.tuxotpub.booksmanager.publication.domain.ReferenceStatus
 
 /** Column length of the text fields (`varchar(255)`). */
 const val MAX_LENGTH = 255
@@ -32,7 +32,7 @@ data class PublicationDto(
     /** At least one author. */
     @field:NotEmpty
     @field:Valid
-    val authors: List<AuthorRefDto>? = null,
+    val authors: List<AuthorRefDto>? = null
 )
 
 /**
@@ -54,5 +54,5 @@ data class AuthorRefDto(
     @field:Size(max = MAX_LENGTH)
     val email: String? = null,
     /** Response only (accepted but ignored on input): PENDING until author-service confirmed the reference. */
-    val status: ReferenceStatus? = null,
+    val status: ReferenceStatus? = null
 )

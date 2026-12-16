@@ -2,8 +2,6 @@ package org.tuxotpub.booksmanager.publication.adapter.inbound.web
 
 import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers.contains
-import org.junit.jupiter.params.provider.CsvSource
-import org.junit.jupiter.params.ParameterizedTest
 import org.hamcrest.Matchers.containsInAnyOrder
 import org.hamcrest.Matchers.containsString
 import org.hamcrest.Matchers.equalTo
@@ -12,6 +10,8 @@ import org.hamcrest.Matchers.not
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.mockito.InjectMocks
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
@@ -82,7 +82,8 @@ class PublicationAdminControllerTest {
 
         val captor = argumentCaptor<Publication>()
         verify(publicationCommands).save(captor.capture())
-        assertThat(captor.firstValue).isEqualTo(publication1.copy(id = null)) // trimmed, duplicates collapsed (the first wins)
+        // trimmed, duplicates collapsed (the first wins)
+        assertThat(captor.firstValue).isEqualTo(publication1.copy(id = null))
     }
 
     @Test
@@ -92,7 +93,12 @@ class PublicationAdminControllerTest {
                 .content("""{"isbn":"x","title":"t","authors":[{"isni":"$A1","name":" "}]}""")
         )
             .andExpect(status().isBadRequest)
-            .andExpect(jsonPath("$.errors[*].field", containsInAnyOrder("authors[0].name", "authors[0].surname", "authors[0].email")))
+            .andExpect(
+                jsonPath(
+                    "$.errors[*].field",
+                    containsInAnyOrder("authors[0].name", "authors[0].surname", "authors[0].email")
+                )
+            )
             .andExpect(jsonPath("$.errors[*].message", everyItem(equalTo("must not be blank"))))
         verifyNoInteractions(publicationCommands)
     }
@@ -115,7 +121,9 @@ class PublicationAdminControllerTest {
     fun save_nullIsniIsRejected() {
         mockMvc.perform(
             post(ADMIN).principal(librarian).contentType(MediaType.APPLICATION_JSON)
-                .content("""{"isbn":"x","title":"t","authors":[{"isni":null,"name":"N","surname":"S","email":"e@test.com"}]}""")
+                .content(
+                    """{"isbn":"x","title":"t","authors":[{"isni":null,"name":"N","surname":"S","email":"e@test.com"}]}"""
+                )
         )
             .andExpect(status().isBadRequest)
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
@@ -129,7 +137,9 @@ class PublicationAdminControllerTest {
     fun save_blankIsniIsRejected() {
         mockMvc.perform(
             post(ADMIN).principal(librarian).contentType(MediaType.APPLICATION_JSON)
-                .content("""{"isbn":"x","title":"t","authors":[{"isni":"  ","name":"N","surname":"S","email":"e@test.com"}]}""")
+                .content(
+                    """{"isbn":"x","title":"t","authors":[{"isni":"  ","name":"N","surname":"S","email":"e@test.com"}]}"""
+                )
         )
             .andExpect(status().isBadRequest)
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
@@ -151,7 +161,9 @@ class PublicationAdminControllerTest {
 
         val captor = argumentCaptor<Publication>()
         verify(publicationCommands).update(captor.capture())
-        assertThat(captor.firstValue).isEqualTo(Publication(isbn = "ISBN-B1", title = "t", authors = setOf(refAuthor(A1))))
+        assertThat(
+            captor.firstValue
+        ).isEqualTo(Publication(isbn = "ISBN-B1", title = "t", authors = setOf(refAuthor(A1))))
     }
 
     @Test
@@ -159,18 +171,28 @@ class PublicationAdminControllerTest {
         whenever(publicationCommands.update(any())).thenReturn(publication1)
         mockMvc.perform(
             put(ADMIN).principal(librarian).contentType(MediaType.APPLICATION_JSON)
-                .content("""{"isbn":"i","title":"t","authors":[{"isni":"$A1","name":"N","surname":"S","email":"e@test.com","status":"PENDING"}]}""")
+                .content(
+                    """{"isbn":"i","title":"t","authors":[{"isni":"$A1","name":"N","surname":"S","email":"e@test.com","status":"PENDING"}]}"""
+                )
         ).andExpect(status().isOk)
 
         val captor = argumentCaptor<Publication>()
         verify(publicationCommands).update(captor.capture())
-        assertThat(captor.firstValue).isEqualTo(Publication(isbn = "i", title = "t", authors = setOf(refAuthor(A1))))
+        assertThat(
+            captor.firstValue
+        ).isEqualTo(Publication(isbn = "i", title = "t", authors = setOf(refAuthor(A1))))
     }
 
     @Test
     fun save_blankRequiredFieldsAreRejected() {
         mockMvc.perform(
-            post(ADMIN).principal(librarian).contentType(MediaType.APPLICATION_JSON).content("""{"isbn":" ","title":"","authors":[${authorRef("a1")}]}""")
+            post(
+                ADMIN
+            ).principal(
+                librarian
+            ).contentType(
+                MediaType.APPLICATION_JSON
+            ).content("""{"isbn":" ","title":"","authors":[${authorRef("a1")}]}""")
         )
             .andExpect(status().isBadRequest)
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
@@ -191,14 +213,27 @@ class PublicationAdminControllerTest {
             .andExpect(status().isBadRequest)
             .andExpect(
                 jsonPath(
-                    "$.errors[*].field", containsInAnyOrder(
-                        "isbn", "title", "description", "type",
-                        "authors[0].isni", "authors[0].name", "authors[0].surname", "authors[0].email",
+                    "$.errors[*].field",
+                    containsInAnyOrder(
+                        "isbn",
+                        "title",
+                        "description",
+                        "type",
+                        "authors[0].isni",
+                        "authors[0].name",
+                        "authors[0].surname",
+                        "authors[0].email"
                     )
                 )
             )
-            .andExpect(jsonPath("$.errors[?(@.field == 'title')].message", contains("size must be between 0 and 255")))
-            .andExpect(jsonPath("$.errors[*].field", not(containsString(long)))) // rejected values are never echoed
+            .andExpect(
+                jsonPath(
+                    "$.errors[?(@.field == 'title')].message",
+                    contains("size must be between 0 and 255")
+                )
+            )
+            // rejected values are never echoed
+            .andExpect(jsonPath("$.errors[*].field", not(containsString(long))))
         verifyNoInteractions(publicationCommands)
     }
 
@@ -215,17 +250,41 @@ class PublicationAdminControllerTest {
 
     @Test
     fun save_isbnInUse_isConflict() {
-        whenever(publicationCommands.save(any())).thenThrow(PublicationAlreadyExistsException("isbn1"))
-        mockMvc.perform(post(ADMIN).principal(librarian).contentType(MediaType.APPLICATION_JSON).content("""{"isbn":"isbn1","title":"t","authors":[${authorRef("a1")}]}"""))
+        whenever(
+            publicationCommands.save(any())
+        ).thenThrow(PublicationAlreadyExistsException("isbn1"))
+        mockMvc.perform(
+            post(
+                ADMIN
+            ).principal(
+                librarian
+            ).contentType(
+                MediaType.APPLICATION_JSON
+            ).content("""{"isbn":"isbn1","title":"t","authors":[${authorRef("a1")}]}""")
+        )
             .andExpect(status().isConflict)
-            .andExpect(jsonPath("$.detail", equalTo("A publication with ISBN isbn1 already exists.")))
+            .andExpect(
+                jsonPath("$.detail", equalTo("A publication with ISBN isbn1 already exists."))
+            )
     }
 
     @Test
     fun integrityViolation_is409WithoutSql() {
         whenever(publicationCommands.save(any()))
-            .thenThrow(DataIntegrityViolationException("Unique index or primary key violation: BM.PUBLICATION(UNIQUE_COL)"))
-        mockMvc.perform(post(ADMIN).principal(librarian).contentType(MediaType.APPLICATION_JSON).content("""{"isbn":"x","title":"t","authors":[${authorRef("a1")}]}"""))
+            .thenThrow(
+                DataIntegrityViolationException(
+                    "Unique index or primary key violation: BM.PUBLICATION(UNIQUE_COL)"
+                )
+            )
+        mockMvc.perform(
+            post(
+                ADMIN
+            ).principal(
+                librarian
+            ).contentType(
+                MediaType.APPLICATION_JSON
+            ).content("""{"isbn":"x","title":"t","authors":[${authorRef("a1")}]}""")
+        )
             .andExpect(status().isConflict)
             .andExpect(content().string(not(containsString("BM.PUBLICATION"))))
     }
@@ -245,7 +304,15 @@ class PublicationAdminControllerTest {
     @Test
     fun update_byLibrarian() {
         whenever(publicationCommands.update(any())).thenReturn(publication1)
-        mockMvc.perform(put(ADMIN).principal(librarian).contentType(MediaType.APPLICATION_JSON).content("""{"isbn":"ISBN-B1","title":"t","authors":[${authorRef("a1")}]}"""))
+        mockMvc.perform(
+            put(
+                ADMIN
+            ).principal(
+                librarian
+            ).contentType(
+                MediaType.APPLICATION_JSON
+            ).content("""{"isbn":"ISBN-B1","title":"t","authors":[${authorRef("a1")}]}""")
+        )
             .andExpect(status().isOk)
         verify(publicationCommands).update(any())
     }

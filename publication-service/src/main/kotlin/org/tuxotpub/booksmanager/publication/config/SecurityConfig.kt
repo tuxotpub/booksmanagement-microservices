@@ -29,7 +29,7 @@ class SecurityConfig {
     @Bean
     fun securityFilterChain(
         http: HttpSecurity,
-        @Qualifier("handlerExceptionResolver") exceptionResolver: HandlerExceptionResolver,
+        @Qualifier("handlerExceptionResolver") exceptionResolver: HandlerExceptionResolver
     ): SecurityFilterChain = ApiSecurity.apply(http, exceptionResolver)
         .authorizeHttpRequests { requests ->
             requests

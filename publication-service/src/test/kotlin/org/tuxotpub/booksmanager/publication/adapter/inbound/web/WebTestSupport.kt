@@ -1,5 +1,6 @@
 package org.tuxotpub.booksmanager.publication.adapter.inbound.web
 
+import java.time.LocalDate
 import org.springframework.security.core.authority.SimpleGrantedAuthority
 import org.springframework.security.oauth2.jwt.Jwt
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken
@@ -8,7 +9,6 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders
 import org.tuxotpub.booksmanager.common.exceptions.RestResponseExceptionHandler
 import org.tuxotpub.booksmanager.publication.domain.Author
 import org.tuxotpub.booksmanager.publication.domain.Publication
-import java.time.LocalDate
 
 /** Shared fixtures of the controller tests (standalone MockMvc, use case mocked). */
 internal object WebTestSupport {
@@ -20,22 +20,30 @@ internal object WebTestSupport {
     val author2 = Author(A2, "Name2", "Surname2", "name2@test.com")
 
     /** [isni] with the details N, S, e@test.com, as JSON. */
-    fun authorRef(isni: String) = """{"isni":"$isni","name":"N","surname":"S","email":"e@test.com"}"""
+    fun authorRef(isni: String) =
+        """{"isni":"$isni","name":"N","surname":"S","email":"e@test.com"}"""
 
     /** What [authorRef] maps to. */
     fun refAuthor(isni: String) = Author(isni, "N", "S", "e@test.com")
 
     val publication1 = Publication(
-        id = 1, isbn = "ISBN-B1", title = "Title1", description = "Desc1", releaseDate = LocalDate.of(2016, 7, 1),
-        authors = linkedSetOf(author1, author2),
+        id = 1,
+        isbn = "ISBN-B1",
+        title = "Title1",
+        description = "Desc1",
+        releaseDate = LocalDate.of(2016, 7, 1),
+        authors = linkedSetOf(author1, author2)
     )
 
     val librarian = JwtAuthenticationToken(
         Jwt.withTokenValue("t").header("alg", "none").subject("librarian").build(),
-        listOf(SimpleGrantedAuthority("ROLE_LIBRARIAN")),
+        listOf(SimpleGrantedAuthority("ROLE_LIBRARIAN"))
     )
 
     /** [controller] with both exception handlers, as in the application. */
     fun mockMvcFor(controller: Any): MockMvc = MockMvcBuilders.standaloneSetup(controller)
-        .setControllerAdvice(PublicationWebExceptionHandler(), RestResponseExceptionHandler()).build()
+        .setControllerAdvice(
+            PublicationWebExceptionHandler(),
+            RestResponseExceptionHandler()
+        ).build()
 }

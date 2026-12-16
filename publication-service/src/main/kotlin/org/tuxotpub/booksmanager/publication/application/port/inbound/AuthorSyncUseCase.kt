@@ -25,7 +25,7 @@ interface AuthorSyncUseCase {
         author: Author,
         addedIsbns: Set<String>,
         removedIsbns: Set<String>,
-        keptIsbns: Set<String> = emptySet(),
+        keptIsbns: Set<String> = emptySet()
     ): AuthorPublicationsReply
 
     /**

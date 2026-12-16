@@ -17,8 +17,9 @@ import org.tuxotpub.booksmanager.common.web.SortParameter
 /** Values of the `sort` parameter: a sortable property of [PublicationDto], optionally with a direction. */
 const val PUBLICATION_SORT = "(isbn|title|releaseDate|type)" + SortParameter.DIRECTION
 
-private const val SORT_DESCRIPTION = "ordered by `sort` (`isbn`, `title`, `releaseDate` or `type`, optionally " +
-    "followed by `,asc` or `,desc`; empty values last), then by ISBN; by ISBN only without `sort`."
+private const val SORT_DESCRIPTION =
+    "ordered by `sort` (`isbn`, `title`, `releaseDate` or `type`, optionally " +
+        "followed by `,asc` or `,desc`; empty values last), then by ISBN; by ISBN only without `sort`."
 
 /**
  * Contract of the public publication catalog (read only), implemented by [PublicationCatalogController]. The
@@ -26,7 +27,10 @@ private const val SORT_DESCRIPTION = "ordered by `sort` (`isbn`, `title`, `relea
  * description; the controller only delegates to the use case. Bean Validation forbids constraints on overriding
  * parameters, so they belong here only.
  */
-@Tag(name = "Publication catalog", description = "Browse books and magazines and their author references (public)")
+@Tag(
+    name = "Publication catalog",
+    description = "Browse books and magazines and their author references (public)"
+)
 @RequestMapping(PublicationCatalogApi.PATH)
 interface PublicationCatalogApi {
 
@@ -43,20 +47,31 @@ interface PublicationCatalogApi {
     @GetMapping
     fun findAll(
         @RequestParam(defaultValue = "0") @Min(0) @Max(PageDto.MAX_PAGE.toLong()) page: Int,
-        @RequestParam(defaultValue = "${PageDto.DEFAULT_SIZE}") @Min(1) @Max(PageDto.MAX_SIZE.toLong()) size: Int,
-        @RequestParam(required = false) @Pattern(regexp = PUBLICATION_SORT, message = SortParameter.MESSAGE) sort: String?,
+        @RequestParam(
+            defaultValue = "${PageDto.DEFAULT_SIZE}"
+        ) @Min(1) @Max(PageDto.MAX_SIZE.toLong()) size: Int,
+        @RequestParam(
+            required = false
+        ) @Pattern(regexp = PUBLICATION_SORT, message = SortParameter.MESSAGE) sort: String?
     ): PageDto<PublicationDto>
 
     @Operation(summary = "Get a publication by ISBN")
     @GetMapping("{isbn}")
     fun findByIsbn(@PathVariable @NotBlank @Size(max = MAX_LENGTH) isbn: String): PublicationDto
 
-    @Operation(summary = "List the publications of an author", description = "One page, $SORT_DESCRIPTION")
+    @Operation(
+        summary = "List the publications of an author",
+        description = "One page, $SORT_DESCRIPTION"
+    )
     @GetMapping("/author/{isni}")
     fun findByAuthorIsni(
         @PathVariable @NotBlank @Size(max = MAX_LENGTH) isni: String,
         @RequestParam(defaultValue = "0") @Min(0) @Max(PageDto.MAX_PAGE.toLong()) page: Int,
-        @RequestParam(defaultValue = "${PageDto.DEFAULT_SIZE}") @Min(1) @Max(PageDto.MAX_SIZE.toLong()) size: Int,
-        @RequestParam(required = false) @Pattern(regexp = PUBLICATION_SORT, message = SortParameter.MESSAGE) sort: String?,
+        @RequestParam(
+            defaultValue = "${PageDto.DEFAULT_SIZE}"
+        ) @Min(1) @Max(PageDto.MAX_SIZE.toLong()) size: Int,
+        @RequestParam(
+            required = false
+        ) @Pattern(regexp = PUBLICATION_SORT, message = SortParameter.MESSAGE) sort: String?
     ): PageDto<PublicationDto>
 }

@@ -29,13 +29,12 @@ import org.tuxotpub.booksmanager.publication.domain.Publication
  * caller), anything else `INTERNAL` (logged here with its stack trace).
  */
 @Component
-class AuthorSyncGrpcService(
-    private val authorSync: AuthorSyncUseCase,
-) : AuthorSyncGrpc.AuthorSyncImplBase() {
+class AuthorSyncGrpcService(private val authorSync: AuthorSyncUseCase) :
+    AuthorSyncGrpc.AuthorSyncImplBase() {
 
     override fun applyAuthorPublicationsChanged(
         request: ApplyAuthorPublicationsChangedRequest,
-        responseObserver: StreamObserver<ApplyAuthorPublicationsChangedResponse>,
+        responseObserver: StreamObserver<ApplyAuthorPublicationsChangedResponse>
     ) = respond(responseObserver) {
         val isni = required(request.isni, "isni")
         // unset by older clients: the details stay as they are
@@ -44,7 +43,7 @@ class AuthorSyncGrpcService(
             author,
             request.addedIsbnsList.toSet(),
             request.removedIsbnsList.toSet(),
-            request.keptIsbnsList.toSet(),
+            request.keptIsbnsList.toSet()
         )
         val confirmed = reply.confirmedPublications.sortedBy { it.isbn }
         ApplyAuthorPublicationsChangedResponse.newBuilder()
@@ -56,20 +55,29 @@ class AuthorSyncGrpcService(
 
     override fun confirmPublicationAuthors(
         request: ConfirmPublicationAuthorsRequest,
-        responseObserver: StreamObserver<ConfirmPublicationAuthorsResponse>,
+        responseObserver: StreamObserver<ConfirmPublicationAuthorsResponse>
     ) = respond(responseObserver) {
         // the authors with their details; older clients send the ISNIs only
-        val details = request.authorsList.filter { it.isni.isNotBlank() }.associate { it.isni to it.toDomain(it.isni) }
-        val confirmed = (request.isnisList + details.keys).mapTo(LinkedHashSet()) { details[it] ?: Author(it) }
+        val details = request.authorsList.filter { it.isni.isNotBlank() }.associate {
+            it.isni to
+                it.toDomain(it.isni)
+        }
+        val confirmed = (request.isnisList + details.keys).mapTo(LinkedHashSet()) {
+            details[it]
+                ?: Author(it)
+        }
         authorSync.onPublicationAuthorsConfirmed(required(request.isbn, "isbn"), confirmed)
         ConfirmPublicationAuthorsResponse.getDefaultInstance()
     }
 
     override fun rejectPublicationAuthors(
         request: RejectPublicationAuthorsRequest,
-        responseObserver: StreamObserver<RejectPublicationAuthorsResponse>,
+        responseObserver: StreamObserver<RejectPublicationAuthorsResponse>
     ) = respond(responseObserver) {
-        authorSync.onPublicationAuthorsRejected(required(request.isbn, "isbn"), request.isnisList.toSet())
+        authorSync.onPublicationAuthorsRejected(
+            required(request.isbn, "isbn"),
+            request.isnisList.toSet()
+        )
         RejectPublicationAuthorsResponse.getDefaultInstance()
     }
 
@@ -86,15 +94,20 @@ class AuthorSyncGrpcService(
 
     private fun toStatus(e: Exception): StatusException = when (e) {
         is StatusException -> e.also { log.warn("Rejected call: {}", it.status) }
-        is ConcurrencyFailureException -> Status.ABORTED.withDescription("Concurrent update, retry the call.")
+
+        is ConcurrencyFailureException -> Status.ABORTED.withDescription(
+            "Concurrent update, retry the call."
+        )
             .asException().also { log.warn("Concurrent update, the caller retries: {}", e.message) }
+
         else -> Status.INTERNAL.withDescription("Internal error.")
             .asException().also { log.error("Call failed", e) }
     }
 
     /** proto3 strings are never null, only empty. */
-    private fun required(value: String, field: String): String =
-        value.ifBlank { throw Status.INVALID_ARGUMENT.withDescription("$field is required.").asException() }
+    private fun required(value: String, field: String): String = value.ifBlank {
+        throw Status.INVALID_ARGUMENT.withDescription("$field is required.").asException()
+    }
 
     /** proto3 strings are never null: empty stands for a missing value. */
     private fun AuthorDetails.toDomain(isni: String) =

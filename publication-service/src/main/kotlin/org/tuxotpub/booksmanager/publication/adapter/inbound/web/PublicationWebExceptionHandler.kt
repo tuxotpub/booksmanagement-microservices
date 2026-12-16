@@ -24,6 +24,8 @@ class PublicationWebExceptionHandler {
         ApiProblems.of(HttpStatus.NOT_FOUND, e.message, e, request)
 
     @ExceptionHandler(PublicationAlreadyExistsException::class)
-    fun handleAlreadyExists(e: PublicationAlreadyExistsException, request: WebRequest): ProblemDetail =
-        ApiProblems.of(HttpStatus.CONFLICT, e.message, e, request)
+    fun handleAlreadyExists(
+        e: PublicationAlreadyExistsException,
+        request: WebRequest
+    ): ProblemDetail = ApiProblems.of(HttpStatus.CONFLICT, e.message, e, request)
 }

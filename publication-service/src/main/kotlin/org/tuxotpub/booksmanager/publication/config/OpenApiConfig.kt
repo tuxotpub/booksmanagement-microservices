@@ -27,9 +27,9 @@ import org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON_VALUE
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.method.HandlerMethod
+import org.tuxotpub.booksmanager.common.security.ApiSecurity
 import org.tuxotpub.booksmanager.publication.adapter.inbound.web.PublicationAdminApi
 import org.tuxotpub.booksmanager.publication.adapter.inbound.web.PublicationCatalogApi
-import org.tuxotpub.booksmanager.common.security.ApiSecurity
 
 /**
  * OpenAPI description of the REST API, in two groups (Swagger UI at `/swagger-ui.html` offers both):
@@ -55,14 +55,20 @@ class OpenApiConfig {
     @Bean
     fun api(
         @Value("\${spring.security.oauth2.resourceserver.jwt.issuer-uri}") issuerUri: String,
-        buildProperties: ObjectProvider<BuildProperties>,
+        buildProperties: ObjectProvider<BuildProperties>
     ): OpenAPI = OpenAPI()
         .info(
             Info()
                 .title("Books-manager - Publication service")
-                .description("Books and magazines of the Tuxotpub books-manager and their author references.")
+                .description(
+                    "Books and magazines of the Tuxotpub books-manager and their author references."
+                )
                 .version(buildProperties.ifAvailable?.version ?: "dev")
-                .contact(Contact().name("Osman Tartoussi").url("https://tuxotpub.org").email("tuxotpub@tuxotpub.com"))
+                .contact(
+                    Contact().name(
+                        "Osman Tartoussi"
+                    ).url("https://tuxotpub.org").email("tuxotpub@tuxotpub.com")
+                )
                 .license(License().name("Apache License 2.0").identifier("Apache-2.0"))
         )
         .components(
@@ -73,7 +79,9 @@ class OpenApiConfig {
                         .type(SecurityScheme.Type.HTTP)
                         .scheme("bearer")
                         .bearerFormat("JWT")
-                        .description("Keycloak access token of realm `booksmanagement` (issuer `$issuerUri`).")
+                        .description(
+                            "Keycloak access token of realm `booksmanagement` (issuer `$issuerUri`)."
+                        )
                 )
                 .addSchemas(PROBLEM, problemSchema())
                 .addSchemas(FIELD_ERROR, fieldErrorSchema())
@@ -99,26 +107,43 @@ class OpenApiConfig {
      * Global: applied to every group.
      */
     @Bean
-    fun securedOperations(): GlobalOperationCustomizer = GlobalOperationCustomizer { operation, handlerMethod ->
+    fun securedOperations(): GlobalOperationCustomizer = GlobalOperationCustomizer {
+            operation,
+            handlerMethod
+        ->
         if (handlerMethod.isAdmin()) {
-            if (operation.security.isNullOrEmpty()) operation.addSecurityItem(SecurityRequirement().addList(BEARER_JWT))
+            if (operation.security.isNullOrEmpty()) {
+                operation.addSecurityItem(
+                    SecurityRequirement().addList(BEARER_JWT)
+                )
+            }
             operation.responses
                 .addApiResponse("401", problem("No or invalid access token"))
                 .addApiResponse("403", problem("Not allowed for this user"))
         }
-        if (handlerMethod.methodParameters.any { it.hasParameterAnnotation(RequestBody::class.java) }) {
-            operation.responses.addApiResponse("400", problem("Invalid request (`errors` lists invalid fields)"))
+        if (handlerMethod.methodParameters.any {
+                it.hasParameterAnnotation(RequestBody::class.java)
+            }
+        ) {
+            operation.responses.addApiResponse(
+                "400",
+                problem("Invalid request (`errors` lists invalid fields)")
+            )
         }
         operation
     }
 
-    private fun HandlerMethod.isAdmin(): Boolean =
-        AnnotatedElementUtils.findMergedAnnotation(beanType, RequestMapping::class.java)?.path.orEmpty()
-            .any { it == PublicationAdminApi.PATH }
+    private fun HandlerMethod.isAdmin(): Boolean = AnnotatedElementUtils.findMergedAnnotation(
+        beanType,
+        RequestMapping::class.java
+    )?.path.orEmpty()
+        .any { it == PublicationAdminApi.PATH }
 
     private fun problem(description: String) = ApiResponse()
         .description(description)
-        .content(Content().addMediaType(APPLICATION_PROBLEM_JSON_VALUE, MediaType().schema(ref(PROBLEM))))
+        .content(
+            Content().addMediaType(APPLICATION_PROBLEM_JSON_VALUE, MediaType().schema(ref(PROBLEM)))
+        )
 
     private fun problemSchema(): Schema<*> = ObjectSchema()
         .description("RFC 9457 problem details")
@@ -127,11 +152,22 @@ class OpenApiConfig {
         .addProperty("status", IntegerSchema().example(404))
         .addProperty(
             "detail",
-            StringSchema().description("Client-safe explanation").example("Publication with ISBN 978-3-16-148410-0 not found"),
+            StringSchema().description(
+                "Client-safe explanation"
+            ).example("Publication with ISBN 978-3-16-148410-0 not found")
         )
-        .addProperty("instance", StringSchema().format("uri").example("/api/books/978-3-16-148410-0"))
-        .addProperty("correlationId", StringSchema().description("Same as the X-Request-Id response header"))
-        .addProperty("errors", ArraySchema().items(ref(FIELD_ERROR)).description("Bean validation errors only"))
+        .addProperty(
+            "instance",
+            StringSchema().format("uri").example("/api/books/978-3-16-148410-0")
+        )
+        .addProperty(
+            "correlationId",
+            StringSchema().description("Same as the X-Request-Id response header")
+        )
+        .addProperty(
+            "errors",
+            ArraySchema().items(ref(FIELD_ERROR)).description("Bean validation errors only")
+        )
 
     private fun fieldErrorSchema(): Schema<*> = ObjectSchema()
         .addProperty("field", StringSchema().example("isbn"))

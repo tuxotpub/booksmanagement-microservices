@@ -8,7 +8,9 @@ class PublicationTest {
 
     @Test
     fun addAuthor_isIdempotentAndKeepsOrder() {
-        val publication = Publication(isbn = "i").addAuthor(author("c")).addAuthor(author("a")).addAuthor(author("c"))
+        val publication = Publication(
+            isbn = "i"
+        ).addAuthor(author("c")).addAuthor(author("a")).addAuthor(author("c"))
         assertThat(publication.authorIsnis).containsExactly("c", "a")
         assertThat(publication.authors).containsExactly(author("c"), author("a"))
     }
@@ -24,7 +26,9 @@ class PublicationTest {
 
     @Test
     fun authorsMustBeUniqueByIsni() {
-        assertThrows<IllegalArgumentException> { Publication(isbn = "i", authors = setOf(author("a"), Author("a", "other"))) }
+        assertThrows<IllegalArgumentException> {
+            Publication(isbn = "i", authors = setOf(author("a"), Author("a", "other")))
+        }
     }
 
     @Test
@@ -36,7 +40,8 @@ class PublicationTest {
     @Test
     fun refreshAuthor_replacesTheCopyOfAReferencedAuthorOnly() {
         val renamed = Author("a", "renamed")
-        val publication = Publication(isbn = "i", authors = authors("a", "b"), pendingAuthorIsnis = setOf("a"))
+        val publication =
+            Publication(isbn = "i", authors = authors("a", "b"), pendingAuthorIsnis = setOf("a"))
         val refreshed = publication.refreshAuthor(renamed)
         assertThat(refreshed.authors).containsExactly(renamed, author("b"))
         assertThat(refreshed.pendingAuthorIsnis).containsExactly("a")
@@ -45,13 +50,21 @@ class PublicationTest {
 
     @Test
     fun requestedOver_newReferencesArePendingKeptOnesKeepTheirStatusAndStoredDetails() {
-        val current = Publication(1, "i", authors = authors("a", "b", "c"), pendingAuthorIsnis = setOf("c"))
+        val current =
+            Publication(1, "i", authors = authors("a", "b", "c"), pendingAuthorIsnis = setOf("c"))
         val clientB = Author("b", "client's name")
-        val requested = Publication(isbn = "i", authors = setOf(clientB, author("c"), author("d")), pendingAuthorIsnis = setOf("b"))
+        val requested = Publication(
+            isbn = "i",
+            authors = setOf(clientB, author("c"), author("d")),
+            pendingAuthorIsnis = setOf("b")
+        )
             .requestedOver(current)
-        assertThat(requested.pendingAuthorIsnis).containsExactly("c", "d") // b stays confirmed, c stays pending, d is new
+        // b stays confirmed, c stays pending, d is new
+        assertThat(requested.pendingAuthorIsnis).containsExactly("c", "d")
         assertThat(requested.authors).containsExactly(author("b"), author("c"), author("d"))
-        assertThat(Publication(isbn = "i", authors = authors("e")).requestedOver(null).pendingAuthorIsnis).containsExactly("e")
+        assertThat(
+            Publication(isbn = "i", authors = authors("e")).requestedOver(null).pendingAuthorIsnis
+        ).containsExactly("e")
     }
 
     @Test
@@ -64,32 +77,58 @@ class PublicationTest {
 
     @Test
     fun confirmAndReject() {
-        val x = Publication(isbn = "i", authors = authors("a", "b", "c"), pendingAuthorIsnis = setOf("b", "c"))
+        val x =
+            Publication(
+                isbn = "i",
+                authors = authors("a", "b", "c"),
+                pendingAuthorIsnis = setOf("b", "c")
+            )
         assertThat(x.statusOf("a")).isEqualTo(ReferenceStatus.CONFIRMED)
         assertThat(x.statusOf("b")).isEqualTo(ReferenceStatus.PENDING)
         assertThat(x.confirmAuthors(authors("b", "z")).pendingAuthorIsnis).containsExactly("c")
         // only pending references are compensated: a is confirmed and stays
         assertThat(x.rejectAuthors(setOf("a", "c")))
-            .isEqualTo(Publication(isbn = "i", authors = authors("a", "b"), pendingAuthorIsnis = setOf("b")))
+            .isEqualTo(
+                Publication(
+                    isbn = "i",
+                    authors = authors("a", "b"),
+                    pendingAuthorIsnis = setOf("b")
+                )
+            )
     }
 
     @Test
     fun confirmAuthors_takesTheConfirmedDetails() {
         val confirmed = Author("b", "real", "name", "real@test.com")
-        val x = Publication(isbn = "i", authors = authors("a", "b"), pendingAuthorIsnis = setOf("b")).confirmAuthors(listOf(confirmed))
+        val x = Publication(
+            isbn = "i",
+            authors = authors("a", "b"),
+            pendingAuthorIsnis = setOf("b")
+        ).confirmAuthors(listOf(confirmed))
         assertThat(x.authors).containsExactly(author("a"), confirmed)
         assertThat(x.pendingAuthorIsnis).isEmpty()
     }
 
     @Test
     fun addConfirmsAndRemoveDropsPendingState() {
-        val x = Publication(isbn = "i", authors = authors("a", "b"), pendingAuthorIsnis = setOf("a", "b"))
+        val x =
+            Publication(
+                isbn = "i",
+                authors = authors("a", "b"),
+                pendingAuthorIsnis = setOf("a", "b")
+            )
         assertThat(x.addAuthor(author("a")).pendingAuthorIsnis).containsExactly("b")
-        assertThat(x.removeAuthor("b")).isEqualTo(Publication(isbn = "i", authors = authors("a"), pendingAuthorIsnis = setOf("a")))
+        assertThat(
+            x.removeAuthor("b")
+        ).isEqualTo(
+            Publication(isbn = "i", authors = authors("a"), pendingAuthorIsnis = setOf("a"))
+        )
     }
 
     @Test
     fun pendingReferencesMustBeReferenced() {
-        assertThrows<IllegalArgumentException> { Publication(isbn = "i", pendingAuthorIsnis = setOf("a")) }
+        assertThrows<IllegalArgumentException> {
+            Publication(isbn = "i", pendingAuthorIsnis = setOf("a"))
+        }
     }
 }

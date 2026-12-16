@@ -23,11 +23,17 @@ data class Publication(
     /** All referenced authors, pending or confirmed, at most one per ISNI. */
     val authors: Set<Author> = emptySet(),
     /** The references still awaiting author-service's confirmation (subset of [authorIsnis]). */
-    val pendingAuthorIsnis: Set<String> = emptySet(),
+    val pendingAuthorIsnis: Set<String> = emptySet()
 ) {
     init {
-        require(authors.size == authorIsnis.size) { "Authors referenced twice: ${authors.groupBy { it.isni }.filterValues { it.size > 1 }.keys}" }
-        require(authorIsnis.containsAll(pendingAuthorIsnis)) { "Pending authors ${pendingAuthorIsnis - authorIsnis} are not referenced" }
+        require(authors.size == authorIsnis.size) {
+            "Authors referenced twice: ${authors.groupBy {
+                it.isni
+            }.filterValues { it.size > 1 }.keys}"
+        }
+        require(authorIsnis.containsAll(pendingAuthorIsnis)) {
+            "Pending authors ${pendingAuthorIsnis - authorIsnis} are not referenced"
+        }
     }
 
     /** The ISNIs of the referenced authors, pending or confirmed (order kept). */
@@ -44,11 +50,18 @@ data class Publication(
     fun addAuthor(author: Author): Publication {
         val byIsni = authors.associateByTo(LinkedHashMap()) { it.isni }
         byIsni[author.isni] = merged(byIsni[author.isni], author)
-        return copy(authors = LinkedHashSet(byIsni.values), pendingAuthorIsnis = pendingAuthorIsnis - author.isni)
+        return copy(
+            authors = LinkedHashSet(byIsni.values),
+            pendingAuthorIsnis =
+                pendingAuthorIsnis - author.isni
+        )
     }
 
-    fun removeAuthor(isni: String): Publication =
-        copy(authors = authors.filterTo(LinkedHashSet()) { it.isni != isni }, pendingAuthorIsnis = pendingAuthorIsnis - isni)
+    fun removeAuthor(isni: String): Publication = copy(
+        authors = authors.filterTo(LinkedHashSet()) { it.isni != isni },
+        pendingAuthorIsnis =
+            pendingAuthorIsnis - isni
+    )
 
     /**
      * author-service's current details of an author: replaces the copy if the author is referenced (its status is
@@ -57,13 +70,22 @@ data class Publication(
     fun refreshAuthor(author: Author): Publication = copy(authors = replaced(listOf(author)))
 
     /** Saga confirmation: those of [confirmed] that are pending become confirmed; the referenced ones get their details. */
-    fun confirmAuthors(confirmed: Collection<Author>): Publication =
-        copy(authors = replaced(confirmed), pendingAuthorIsnis = pendingAuthorIsnis - confirmed.mapTo(HashSet()) { it.isni })
+    fun confirmAuthors(confirmed: Collection<Author>): Publication = copy(
+        authors = replaced(confirmed),
+        pendingAuthorIsnis =
+            pendingAuthorIsnis - confirmed.mapTo(HashSet()) { it.isni }
+    )
 
     /** Saga compensation: removes those of [isnis] that are still pending; confirmed ones are kept. */
     fun rejectAuthors(isnis: Set<String>): Publication {
         val rejected = pendingAuthorIsnis intersect isnis
-        return copy(authors = authors.filterTo(LinkedHashSet()) { it.isni !in rejected }, pendingAuthorIsnis = pendingAuthorIsnis - rejected)
+        return copy(
+            authors = authors.filterTo(LinkedHashSet()) {
+                it.isni !in rejected
+            },
+            pendingAuthorIsnis =
+                pendingAuthorIsnis - rejected
+        )
     }
 
     /**
@@ -79,7 +101,10 @@ data class Publication(
             id = current?.id,
             isbn = current?.isbn ?: isbn,
             authors = authors.mapTo(LinkedHashSet()) { known[it.isni] ?: it },
-            pendingAuthorIsnis = authorIsnis.filterTo(LinkedHashSet()) { it !in known || it in stillPending },
+            pendingAuthorIsnis = authorIsnis.filterTo(LinkedHashSet()) {
+                it !in known ||
+                    it in stillPending
+            }
         )
     }
 

@@ -20,14 +20,14 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
-import org.tuxotpub.booksmanager.publication.adapter.inbound.web.PublicationCatalogApi.Companion.PATH as CATALOG
-import org.tuxotpub.booksmanager.publication.adapter.inbound.web.WebTestSupport.A1
-import org.tuxotpub.booksmanager.publication.adapter.inbound.web.WebTestSupport.A2
-import org.tuxotpub.booksmanager.publication.adapter.inbound.web.WebTestSupport.publication1
 import org.tuxotpub.booksmanager.common.paging.PageQuery
 import org.tuxotpub.booksmanager.common.paging.PageResult
 import org.tuxotpub.booksmanager.common.paging.SortOrder
 import org.tuxotpub.booksmanager.common.web.SortParameter
+import org.tuxotpub.booksmanager.publication.adapter.inbound.web.PublicationCatalogApi.Companion.PATH as CATALOG
+import org.tuxotpub.booksmanager.publication.adapter.inbound.web.WebTestSupport.A1
+import org.tuxotpub.booksmanager.publication.adapter.inbound.web.WebTestSupport.A2
+import org.tuxotpub.booksmanager.publication.adapter.inbound.web.WebTestSupport.publication1
 import org.tuxotpub.booksmanager.publication.application.port.inbound.PublicationQueryUseCase
 import org.tuxotpub.booksmanager.publication.domain.Publication
 import org.tuxotpub.booksmanager.publication.domain.PublicationNotFoundException
@@ -51,7 +51,9 @@ class PublicationCatalogControllerTest {
     @Test
     fun findByKey_trimsTheKey() {
         whenever(publicationQueries.findByIsbn("ISBN-B1")).thenReturn(publication1)
-        whenever(publicationQueries.findByAuthorIsni(A1, PageQuery(0, 20))).thenReturn(PageResult(listOf(publication1), 1))
+        whenever(
+            publicationQueries.findByAuthorIsni(A1, PageQuery(0, 20))
+        ).thenReturn(PageResult(listOf(publication1), 1))
         mockMvc.perform(get("$CATALOG/{isbn}", " ISBN-B1 ")).andExpect(status().isOk)
         mockMvc.perform(get("$CATALOG/author/{isni}", " $A1 ")).andExpect(status().isOk)
     }
@@ -70,7 +72,9 @@ class PublicationCatalogControllerTest {
 
     @Test
     fun findByIsbn_showsReferenceStatus() {
-        whenever(publicationQueries.findByIsbn("ISBN-B1")).thenReturn(publication1.copy(pendingAuthorIsnis = setOf(A2)))
+        whenever(
+            publicationQueries.findByIsbn("ISBN-B1")
+        ).thenReturn(publication1.copy(pendingAuthorIsnis = setOf(A2)))
         mockMvc.perform(get("$CATALOG/ISBN-B1"))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.authors[*].status", contains("CONFIRMED", "PENDING")))
@@ -78,7 +82,9 @@ class PublicationCatalogControllerTest {
 
     @Test
     fun findByIsbn_notFound() {
-        whenever(publicationQueries.findByIsbn("isbn9")).thenThrow(PublicationNotFoundException.byIsbn("isbn9"))
+        whenever(
+            publicationQueries.findByIsbn("isbn9")
+        ).thenThrow(PublicationNotFoundException.byIsbn("isbn9"))
         mockMvc.perform(get("$CATALOG/isbn9"))
             .andExpect(status().isNotFound)
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
@@ -90,7 +96,9 @@ class PublicationCatalogControllerTest {
 
     @Test
     fun unexpectedError_is500WithoutInternals() {
-        whenever(publicationQueries.findAll(PageQuery(0, 20))).thenThrow(IllegalStateException("connection to db-host:5432 refused"))
+        whenever(
+            publicationQueries.findAll(PageQuery(0, 20))
+        ).thenThrow(IllegalStateException("connection to db-host:5432 refused"))
         mockMvc.perform(get(CATALOG))
             .andExpect(status().isInternalServerError)
             .andExpect(jsonPath("$.title", equalTo("Internal Server Error")))
@@ -100,7 +108,9 @@ class PublicationCatalogControllerTest {
 
     @Test
     fun findAll() {
-        whenever(publicationQueries.findAll(PageQuery(0, 20))).thenReturn(PageResult(listOf(publication1), 1))
+        whenever(
+            publicationQueries.findAll(PageQuery(0, 20))
+        ).thenReturn(PageResult(listOf(publication1), 1))
         mockMvc.perform(get(CATALOG))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.content[0].isbn", equalTo("ISBN-B1")))
@@ -112,7 +122,9 @@ class PublicationCatalogControllerTest {
 
     @Test
     fun findAll_requestedPage() {
-        whenever(publicationQueries.findAll(PageQuery(2, 5))).thenReturn(PageResult(listOf(publication1), 11))
+        whenever(
+            publicationQueries.findAll(PageQuery(2, 5))
+        ).thenReturn(PageResult(listOf(publication1), 11))
         mockMvc.perform(get("$CATALOG?page=2&size=5"))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.page", equalTo(2)))
@@ -122,11 +134,19 @@ class PublicationCatalogControllerTest {
     }
 
     @ParameterizedTest
-    @CsvSource("title, false", "'title,asc', false", "'releaseDate,desc', true", "'isbn,desc', true", "type, false")
+    @CsvSource(
+        "title, false",
+        "'title,asc', false",
+        "'releaseDate,desc', true",
+        "'isbn,desc', true",
+        "type, false"
+    )
     fun lists_sorted(sort: String, descending: Boolean) {
         val query = PageQuery(0, 20, listOf(SortOrder(sort.substringBefore(','), descending)))
         whenever(publicationQueries.findAll(query)).thenReturn(PageResult(listOf(publication1), 1))
-        whenever(publicationQueries.findByAuthorIsni(A2, query)).thenReturn(PageResult(listOf(publication1), 1))
+        whenever(
+            publicationQueries.findByAuthorIsni(A2, query)
+        ).thenReturn(PageResult(listOf(publication1), 1))
         for (path in listOf(CATALOG, "$CATALOG/author/$A2")) {
             mockMvc.perform(get(path).param("sort", sort))
                 .andExpect(status().isOk)
@@ -135,7 +155,15 @@ class PublicationCatalogControllerTest {
     }
 
     @ParameterizedTest
-    @CsvSource("id", "authors", "description", "'title,up'", "'title,'", "release_date", "'title,desc,isbn'")
+    @CsvSource(
+        "id",
+        "authors",
+        "description",
+        "'title,up'",
+        "'title,'",
+        "release_date",
+        "'title,desc,isbn'"
+    )
     fun lists_rejectAnUnknownSort(sort: String) {
         for (path in listOf(CATALOG, "$CATALOG/author/$A2")) {
             mockMvc.perform(get(path).param("sort", sort))
@@ -168,7 +196,9 @@ class PublicationCatalogControllerTest {
 
     @Test
     fun findByAuthorIsni() {
-        whenever(publicationQueries.findByAuthorIsni(A2, PageQuery(1, 10))).thenReturn(PageResult(listOf(publication1), 11))
+        whenever(
+            publicationQueries.findByAuthorIsni(A2, PageQuery(1, 10))
+        ).thenReturn(PageResult(listOf(publication1), 11))
         mockMvc.perform(get("$CATALOG/author/$A2?page=1&size=10"))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.content[0].isbn", equalTo("ISBN-B1")))
@@ -179,7 +209,10 @@ class PublicationCatalogControllerTest {
     @CsvSource("' ', must not be blank", "LONG, size must be between 0 and 255")
     fun findByKey_rejectsABlankOrTooLongKey(key: String, message: String) {
         val value = if (key == "LONG") "x".repeat(MAX_LENGTH + 1) else key
-        for ((template, field) in listOf("$CATALOG/{key}" to "isbn", "$CATALOG/author/{key}" to "isni")) {
+        for ((template, field) in listOf(
+            "$CATALOG/{key}" to "isbn",
+            "$CATALOG/author/{key}" to "isni"
+        )) {
             mockMvc.perform(get(template, value))
                 .andExpect(status().isBadRequest)
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))

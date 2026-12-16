@@ -18,10 +18,11 @@ data class PublicationAuthorsChanged(
     val type: String? = null,
     val addedAuthorIsnis: Set<String> = emptySet(),
     val removedAuthorIsnis: Set<String> = emptySet(),
-    val keptAuthorIsnis: Set<String> = emptySet(),
+    val keptAuthorIsnis: Set<String> = emptySet()
 ) {
     /** Nothing for the receiver to do. */
-    fun isEmpty(): Boolean = addedAuthorIsnis.isEmpty() && removedAuthorIsnis.isEmpty() && keptAuthorIsnis.isEmpty()
+    fun isEmpty(): Boolean =
+        addedAuthorIsnis.isEmpty() && removedAuthorIsnis.isEmpty() && keptAuthorIsnis.isEmpty()
 
     companion object {
         /**
@@ -32,7 +33,8 @@ data class PublicationAuthorsChanged(
             val current = after ?: requireNotNull(before) { "before or after" }
             val beforeIsnis = before?.authorIsnis.orEmpty()
             val afterIsnis = after?.authorIsnis.orEmpty()
-            val detailsChanged = before != null && after != null && before.details() != after.details()
+            val detailsChanged =
+                before != null && after != null && before.details() != after.details()
             return PublicationAuthorsChanged(
                 publicationIsbn = current.isbn,
                 title = current.title,
@@ -41,7 +43,8 @@ data class PublicationAuthorsChanged(
                 type = current.type,
                 addedAuthorIsnis = afterIsnis - beforeIsnis,
                 removedAuthorIsnis = beforeIsnis - afterIsnis,
-                keptAuthorIsnis = if (detailsChanged) afterIsnis intersect beforeIsnis else emptySet(),
+                keptAuthorIsnis =
+                    if (detailsChanged) afterIsnis intersect beforeIsnis else emptySet()
             )
         }
 

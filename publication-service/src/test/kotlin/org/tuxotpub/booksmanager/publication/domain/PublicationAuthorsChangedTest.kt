@@ -1,8 +1,8 @@
 package org.tuxotpub.booksmanager.publication.domain
 
+import java.time.LocalDate
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
-import java.time.LocalDate
 
 class PublicationAuthorsChangedTest {
 
@@ -13,16 +13,30 @@ class PublicationAuthorsChangedTest {
 
     @Test
     fun of_isTheDiffOfTheReferencesWithThePublicationsDetails() {
-        val event = PublicationAuthorsChanged.of(publication("t", "a", "b", "c"), publication("t", "b", "c", "d"))
+        val event = PublicationAuthorsChanged.of(
+            publication("t", "a", "b", "c"),
+            publication("t", "b", "c", "d")
+        )
         assertThat(event).isEqualTo(
-            PublicationAuthorsChanged("isbn1", "t", "d", date, "book", setOf("d"), setOf("a"), emptySet())
+            PublicationAuthorsChanged(
+                "isbn1",
+                "t",
+                "d",
+                date,
+                "book",
+                setOf("d"),
+                setOf("a"),
+                emptySet()
+            )
         )
         assertThat(event.isEmpty()).isFalse()
     }
 
     @Test
     fun of_createdAndDeleted() {
-        assertThat(PublicationAuthorsChanged.of(null, publication("t", "e")).addedAuthorIsnis).containsExactly("e")
+        assertThat(
+            PublicationAuthorsChanged.of(null, publication("t", "e")).addedAuthorIsnis
+        ).containsExactly("e")
         val deleted = PublicationAuthorsChanged.of(publication("t", "e"), null)
         assertThat(deleted.removedAuthorIsnis).containsExactly("e")
         assertThat(deleted.title).isEqualTo("t")
@@ -30,12 +44,20 @@ class PublicationAuthorsChangedTest {
 
     @Test
     fun of_unchangedIsEmpty() {
-        assertThat(PublicationAuthorsChanged.of(publication("t", "a", "b"), publication("t", "b", "a")).isEmpty()).isTrue()
+        assertThat(
+            PublicationAuthorsChanged.of(
+                publication("t", "a", "b"),
+                publication("t", "b", "a")
+            ).isEmpty()
+        ).isTrue()
     }
 
     @Test
     fun of_changedDetailsListTheKeptReferences() {
-        val event = PublicationAuthorsChanged.of(publication("t", "a", "b"), publication("renamed", "b", "c"))
+        val event = PublicationAuthorsChanged.of(
+            publication("t", "a", "b"),
+            publication("renamed", "b", "c")
+        )
         assertThat(event.keptAuthorIsnis).containsExactly("b")
         assertThat(event.addedAuthorIsnis).containsExactly("c")
         assertThat(event.title).isEqualTo("renamed")

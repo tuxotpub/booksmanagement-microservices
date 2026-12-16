@@ -20,20 +20,28 @@ class PublicationEntityValidationTest {
         fun close() = factory.close()
     }
 
-    private fun publication(isbn: String? = "isbn", title: String? = "title", description: String? = null, type: String? = null) =
-        PublicationEntity().apply {
-            this.isbn = isbn
-            this.title = title
-            this.description = description
-            this.type = type
-        }
+    private fun publication(
+        isbn: String? = "isbn",
+        title: String? = "title",
+        description: String? = null,
+        type: String? = null
+    ) = PublicationEntity().apply {
+        this.isbn = isbn
+        this.title = title
+        this.description = description
+        this.type = type
+    }
 
-    private fun violations(bean: Any): List<String> = validator.validate(bean).map { it.propertyPath.toString() }
+    private fun violations(bean: Any): List<String> = validator.validate(bean).map {
+        it.propertyPath.toString()
+    }
 
     @Test
     fun validPublication() {
         val publication = publication()
-        publication.authors.add(PublicationAuthorEntity(publication, "isni", ReferenceStatus.PENDING))
+        publication.authors.add(
+            PublicationAuthorEntity(publication, "isni", ReferenceStatus.PENDING)
+        )
         assertThat(violations(publication)).isEmpty()
         assertThat(violations(publication.authors.first())).isEmpty()
     }
@@ -47,16 +55,26 @@ class PublicationEntityValidationTest {
     @Test
     fun fieldsLongerThanTheColumnAreInvalid() {
         val long = "x".repeat(256)
-        assertThat(violations(publication(isbn = long, title = long, description = long, type = long)))
+        assertThat(
+            violations(publication(isbn = long, title = long, description = long, type = long))
+        )
             .containsExactlyInAnyOrder("isbn", "title", "description", "type")
         val max = "x".repeat(255)
-        assertThat(violations(publication(isbn = max, title = max, description = max, type = max))).isEmpty()
+        assertThat(
+            violations(publication(isbn = max, title = max, description = max, type = max))
+        ).isEmpty()
     }
 
     @Test
     fun authorReferenceNeedsAnIsni() {
-        assertThat(violations(PublicationAuthorEntity(publication(), " ", ReferenceStatus.PENDING))).containsExactly("authorIsni")
-        assertThat(violations(PublicationAuthorEntity(publication(), "x".repeat(256), ReferenceStatus.PENDING)))
+        assertThat(
+            violations(PublicationAuthorEntity(publication(), " ", ReferenceStatus.PENDING))
+        ).containsExactly("authorIsni")
+        assertThat(
+            violations(
+                PublicationAuthorEntity(publication(), "x".repeat(256), ReferenceStatus.PENDING)
+            )
+        )
             .containsExactly("authorIsni")
     }
 

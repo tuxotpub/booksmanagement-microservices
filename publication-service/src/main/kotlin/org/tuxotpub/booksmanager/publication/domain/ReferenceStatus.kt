@@ -6,5 +6,5 @@ enum class ReferenceStatus {
     PENDING,
 
     /** The other service confirmed (or itself created) the link. */
-    CONFIRMED,
+    CONFIRMED
 }

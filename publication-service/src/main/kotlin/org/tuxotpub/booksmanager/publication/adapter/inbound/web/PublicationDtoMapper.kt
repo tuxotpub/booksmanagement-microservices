@@ -15,9 +15,13 @@ fun PublicationDto.toDomain(): Publication = Publication(
     releaseDate = releaseDate,
     type = type?.trim(),
     authors = authors.orEmpty()
-        .mapNotNull { ref -> ref.isni?.let { Author(it.trim(), ref.name?.trim(), ref.surname?.trim(), ref.email?.trim()) } }
+        .mapNotNull { ref ->
+            ref.isni?.let {
+                Author(it.trim(), ref.name?.trim(), ref.surname?.trim(), ref.email?.trim())
+            }
+        }
         .distinctBy { it.isni }
-        .toCollection(LinkedHashSet()),
+        .toCollection(LinkedHashSet())
 )
 
 /** Domain -> DTO. */
@@ -27,5 +31,7 @@ fun Publication.toDto(): PublicationDto = PublicationDto(
     description = description,
     releaseDate = releaseDate,
     type = type,
-    authors = authors.map { AuthorRefDto(it.isni, it.name, it.surname, it.email, statusOf(it.isni)) },
+    authors = authors.map {
+        AuthorRefDto(it.isni, it.name, it.surname, it.email, statusOf(it.isni))
+    }
 )

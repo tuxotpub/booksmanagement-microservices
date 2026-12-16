@@ -1,9 +1,10 @@
 package org.tuxotpub.booksmanager.publication.application.service
 
+import java.time.LocalDate
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.InjectMocks
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
@@ -23,7 +24,6 @@ import org.tuxotpub.booksmanager.publication.domain.PublicationAuthorsChanged
 import org.tuxotpub.booksmanager.publication.domain.PublicationNotFoundException
 import org.tuxotpub.booksmanager.publication.domain.author
 import org.tuxotpub.booksmanager.publication.domain.authors
-import java.time.LocalDate
 
 @ExtendWith(MockitoExtension::class)
 class PublicationServiceTest {
@@ -52,17 +52,24 @@ class PublicationServiceTest {
     @Test
     fun save() {
         val publication = publication(null, "title", A1, A2)
-        val pending = publication.copy(pendingAuthorIsnis = setOf(A1, A2)) // new references await confirmation
+        // new references await confirmation
+        val pending = publication.copy(pendingAuthorIsnis = setOf(A1, A2))
         whenever(publicationRepository.save(pending)).thenReturn(pending.copy(id = 7))
 
         assertThat(publicationService.save(publication)).isEqualTo(pending.copy(id = 7))
-        verify(eventPublisher).publish(PublicationAuthorsChanged(ISBN, "title", "desc", addedAuthorIsnis = setOf(A1, A2)))
+        verify(
+            eventPublisher
+        ).publish(
+            PublicationAuthorsChanged(ISBN, "title", "desc", addedAuthorIsnis = setOf(A1, A2))
+        )
     }
 
     @Test
     fun save_rejectsAnIsbnInUse() {
         whenever(publicationRepository.existsByIsbn(ISBN)).thenReturn(true)
-        assertThrows<PublicationAlreadyExistsException> { publicationService.save(publication(null, "t", A1)) }
+        assertThrows<PublicationAlreadyExistsException> {
+            publicationService.save(publication(null, "t", A1))
+        }
         verify(publicationRepository, never()).save(any())
     }
 
@@ -77,15 +84,30 @@ class PublicationServiceTest {
 
     @Test
     fun update() {
-        val publication = publication(null, "new", A2, A3).copy(releaseDate = LocalDate.of(2020, 1, 2))
+        val publication = publication(
+            null,
+            "new",
+            A2,
+            A3
+        ).copy(releaseDate = LocalDate.of(2020, 1, 2))
         whenever(publicationRepository.findByIsbn(ISBN)).thenReturn(publication(1, "old", A1, A2))
-        val saved = publication.copy(id = 1, pendingAuthorIsnis = setOf(A3)) // A2 stays confirmed, A3 is new
+        // A2 stays confirmed, A3 is new
+        val saved = publication.copy(id = 1, pendingAuthorIsnis = setOf(A3))
         whenever(publicationRepository.save(saved)).thenReturn(saved)
 
         assertThat(publicationService.update(publication)).isEqualTo(saved)
         // the details changed: author-service refreshes them on the kept reference A2 too
         verify(eventPublisher).publish(
-            PublicationAuthorsChanged(ISBN, "new", "desc", LocalDate.of(2020, 1, 2), null, setOf(A3), setOf(A1), setOf(A2))
+            PublicationAuthorsChanged(
+                ISBN,
+                "new",
+                "desc",
+                LocalDate.of(2020, 1, 2),
+                null,
+                setOf(A3),
+                setOf(A1),
+                setOf(A2)
+            )
         )
     }
 
@@ -105,7 +127,9 @@ class PublicationServiceTest {
     fun update_unchangedAuthorsAndDetailsPublishesNothing() {
         val publication = publication(null, "title", A2)
         whenever(publicationRepository.findByIsbn(ISBN)).thenReturn(publication(1, "title", A2))
-        whenever(publicationRepository.save(publication.copy(id = 1))).thenReturn(publication.copy(id = 1))
+        whenever(
+            publicationRepository.save(publication.copy(id = 1))
+        ).thenReturn(publication.copy(id = 1))
 
         publicationService.update(publication)
         verifyNoInteractions(eventPublisher)
@@ -115,17 +139,26 @@ class PublicationServiceTest {
     fun update_changedDetailsArePublishedForTheReferences() {
         val publication = publication(null, "new", A2)
         whenever(publicationRepository.findByIsbn(ISBN)).thenReturn(publication(1, "old", A2))
-        whenever(publicationRepository.save(publication.copy(id = 1))).thenReturn(publication.copy(id = 1))
+        whenever(
+            publicationRepository.save(publication.copy(id = 1))
+        ).thenReturn(publication.copy(id = 1))
 
         publicationService.update(publication)
-        verify(eventPublisher).publish(PublicationAuthorsChanged(ISBN, "new", "desc", keptAuthorIsnis = setOf(A2)))
+        verify(
+            eventPublisher
+        ).publish(PublicationAuthorsChanged(ISBN, "new", "desc", keptAuthorIsnis = setOf(A2)))
     }
 
     @Test
     fun update_keepsTheStoredCopyOfAKeptAuthor() {
-        val publication = publication(null, "title").copy(authors = setOf(Author(A2, "client's name")))
+        val publication = publication(
+            null,
+            "title"
+        ).copy(authors = setOf(Author(A2, "client's name")))
         whenever(publicationRepository.findByIsbn(ISBN)).thenReturn(publication(1, "title", A2))
-        whenever(publicationRepository.save(publication(1, "title", A2))).thenReturn(publication(1, "title", A2))
+        whenever(
+            publicationRepository.save(publication(1, "title", A2))
+        ).thenReturn(publication(1, "title", A2))
 
         assertThat(publicationService.update(publication).authors).containsExactly(author(A2))
     }
@@ -133,7 +166,9 @@ class PublicationServiceTest {
     @Test
     fun update_unknownPublication() {
         whenever(publicationRepository.findByIsbn(ISBN)).thenReturn(null)
-        assertThrows<PublicationNotFoundException> { publicationService.update(publication(null, "t", A1)) }
+        assertThrows<PublicationNotFoundException> {
+            publicationService.update(publication(null, "t", A1))
+        }
         verify(publicationRepository, never()).save(any())
         verifyNoInteractions(eventPublisher)
     }
@@ -164,7 +199,11 @@ class PublicationServiceTest {
         whenever(publicationRepository.findByIsbn(ISBN)).thenReturn(publication(1, "title", A3, A5))
         publicationService.deleteByIsbn(ISBN)
         verify(publicationRepository).deleteByIsbn(ISBN)
-        verify(eventPublisher).publish(PublicationAuthorsChanged(ISBN, "title", "desc", removedAuthorIsnis = setOf(A3, A5)))
+        verify(
+            eventPublisher
+        ).publish(
+            PublicationAuthorsChanged(ISBN, "title", "desc", removedAuthorIsnis = setOf(A3, A5))
+        )
     }
 
     @Test

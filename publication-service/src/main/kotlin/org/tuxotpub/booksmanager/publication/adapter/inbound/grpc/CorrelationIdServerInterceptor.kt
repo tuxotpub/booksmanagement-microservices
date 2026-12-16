@@ -21,16 +21,20 @@ class CorrelationIdServerInterceptor : ServerInterceptor {
 
     companion object {
         val REQUEST_ID: Metadata.Key<String> =
-            Metadata.Key.of(CorrelationIdFilter.HEADER.lowercase(), Metadata.ASCII_STRING_MARSHALLER)
+            Metadata.Key.of(
+                CorrelationIdFilter.HEADER.lowercase(),
+                Metadata.ASCII_STRING_MARSHALLER
+            )
     }
 
     override fun <ReqT, RespT> interceptCall(
         call: ServerCall<ReqT, RespT>,
         headers: Metadata,
-        next: ServerCallHandler<ReqT, RespT>,
+        next: ServerCallHandler<ReqT, RespT>
     ): ServerCall.Listener<ReqT> {
         val correlationId = CorrelationIdFilter.correlationId(headers.get(REQUEST_ID))
-        fun <T> withMdc(block: () -> T): T = MDC.putCloseable(CorrelationIdFilter.MDC_KEY, correlationId).use { block() }
+        fun <T> withMdc(block: () -> T): T =
+            MDC.putCloseable(CorrelationIdFilter.MDC_KEY, correlationId).use { block() }
 
         val listener = withMdc { next.startCall(call, headers) }
         return object : SimpleForwardingServerCallListener<ReqT>(listener) {

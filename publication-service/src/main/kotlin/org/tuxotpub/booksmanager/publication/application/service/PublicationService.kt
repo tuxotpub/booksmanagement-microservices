@@ -28,8 +28,9 @@ import org.tuxotpub.booksmanager.publication.domain.PublicationNotFoundException
 @Transactional(readOnly = true)
 class PublicationService(
     private val publicationRepository: PublicationRepositoryPort,
-    private val eventPublisher: PublicationEventPublisherPort,
-) : PublicationCommandUseCase, PublicationQueryUseCase {
+    private val eventPublisher: PublicationEventPublisherPort
+) : PublicationCommandUseCase,
+    PublicationQueryUseCase {
 
     @Transactional
     override fun save(publication: Publication): Publication {
@@ -44,7 +45,9 @@ class PublicationService(
     @Transactional
     override fun update(publication: Publication): Publication {
         val isbn = publication.isbn
-        val existing = publicationRepository.findByIsbn(isbn) ?: throw PublicationNotFoundException.byIsbn(isbn)
+        val existing =
+            publicationRepository.findByIsbn(isbn)
+                ?: throw PublicationNotFoundException.byIsbn(isbn)
         val saved = publicationRepository.save(publication.requestedOver(existing))
         publishChanges(before = existing, after = saved)
         log.info("Updated publication {}", isbn)
@@ -54,14 +57,17 @@ class PublicationService(
     override fun findByIsbn(isbn: String): Publication =
         publicationRepository.findByIsbn(isbn) ?: throw PublicationNotFoundException.byIsbn(isbn)
 
-    override fun findAll(query: PageQuery): PageResult<Publication> = publicationRepository.findAll(query)
+    override fun findAll(query: PageQuery): PageResult<Publication> =
+        publicationRepository.findAll(query)
 
     override fun findByAuthorIsni(isni: String, query: PageQuery): PageResult<Publication> =
         publicationRepository.findByAuthorIsni(isni, query)
 
     @Transactional
     override fun deleteByIsbn(isbn: String) {
-        val existing = publicationRepository.findByIsbn(isbn) ?: throw PublicationNotFoundException.byIsbn(isbn)
+        val existing =
+            publicationRepository.findByIsbn(isbn)
+                ?: throw PublicationNotFoundException.byIsbn(isbn)
         publicationRepository.deleteByIsbn(existing.isbn)
         publishChanges(before = existing, after = null)
         log.info("Deleted publication {}", existing.isbn)

@@ -1,5 +1,6 @@
 package org.tuxotpub.booksmanager.publication.adapter.inbound.web
 
+import java.util.function.Consumer
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -16,7 +17,6 @@ import org.tuxotpub.booksmanager.publication.adapter.inbound.web.TestTokens.allE
 import org.tuxotpub.booksmanager.publication.adapter.inbound.web.TestTokens.assertBodyLacks
 import org.tuxotpub.booksmanager.publication.adapter.inbound.web.TestTokens.bearer
 import org.tuxotpub.booksmanager.publication.adapter.inbound.web.TestTokens.containsExactly
-import java.util.function.Consumer
 
 /**
  * [PublicationAdminController] on a running server (random port) with the full application: security filter chain,
@@ -28,7 +28,7 @@ import java.util.function.Consumer
  */
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-    properties = ["spring.grpc.server.port=0"],
+    properties = ["spring.grpc.server.port=0"]
 )
 @AutoConfigureRestTestClient
 @Import(TestTokens.Config::class)
@@ -49,25 +49,34 @@ class PublicationAdminControllerTestIT {
         fun ref(isni: String, name: String = "Name $isni") =
             """{"isni":"$isni","name":"$name","surname":"admin-it","email":"$isni@admin-it.test"}"""
 
-        fun publication(isbn: String, title: String = "t", vararg authorIsnis: String = arrayOf(SEED_1)): String {
+        fun publication(
+            isbn: String,
+            title: String = "t",
+            vararg authorIsnis: String = arrayOf(SEED_1)
+        ): String {
             val refs = authorIsnis.joinToString(",") { ref(it) }
-            return """{"isbn":"$isbn","title":"$title","description":"d","releaseDate":"24.12.2020","type":"BOOK","authors":[$refs]}"""
+            return """{"isbn":"$isbn","title":"$title","description":"d",""" +
+                """"releaseDate":"24.12.2020","type":"BOOK","authors":[$refs]}"""
         }
     }
 
-    private fun post(token: String?, body: String): ResponseSpec =
-        client.post().uri(ADMIN).headers(bearerOrNone(token)).contentType(MediaType.APPLICATION_JSON).body(body).exchange()
+    private fun post(token: String?, body: String): ResponseSpec = client.post().uri(
+        ADMIN
+    ).headers(bearerOrNone(token)).contentType(MediaType.APPLICATION_JSON).body(body).exchange()
 
-    private fun put(token: String?, body: String): ResponseSpec =
-        client.put().uri(ADMIN).headers(bearerOrNone(token)).contentType(MediaType.APPLICATION_JSON).body(body).exchange()
+    private fun put(token: String?, body: String): ResponseSpec = client.put().uri(
+        ADMIN
+    ).headers(bearerOrNone(token)).contentType(MediaType.APPLICATION_JSON).body(body).exchange()
 
     private fun delete(token: String?, isbn: String): ResponseSpec =
         client.delete().uri("$ADMIN/{isbn}", isbn).headers(bearerOrNone(token)).exchange()
 
-    private fun getPublication(isbn: String): ResponseSpec = client.get().uri("$CATALOG/{isbn}", isbn).exchange()
+    private fun getPublication(isbn: String): ResponseSpec =
+        client.get().uri("$CATALOG/{isbn}", isbn).exchange()
 
     /** `Authorization: Bearer <token>`, or no header for `null` (anonymous). */
-    private fun bearerOrNone(token: String?): Consumer<HttpHeaders> = token?.let { bearer(it) } ?: Consumer { }
+    private fun bearerOrNone(token: String?): Consumer<HttpHeaders> =
+        token?.let { bearer(it) } ?: Consumer { }
 
     // ----- save (POST) -----
 
@@ -99,8 +108,11 @@ class PublicationAdminControllerTestIT {
         val isbn = "admin-it-trim"
         post(
             LIBRARIAN,
-            """{"isbn":"  $isbn ","title":"  padded ","authors":[{"isni":" $SEED_1 ","name":" Padded ","surname":"s","email":"e@admin-it.test"},${ref(SEED_1, "Duplicate")},""" +
-                """{"isni":"$SEED_2","name":"N2","surname":"s","email":"e@admin-it.test","status":"CONFIRMED"}]}""",
+            """{"isbn":"  $isbn ","title":"  padded ","authors":[{"isni":" $SEED_1 ","name":" Padded ","surname":"s","email":"e@admin-it.test"},${ref(
+                SEED_1,
+                "Duplicate"
+            )},""" +
+                """{"isni":"$SEED_2","name":"N2","surname":"s","email":"e@admin-it.test","status":"CONFIRMED"}]}"""
         )
             .expectStatus().isOk
             .expectBody()
@@ -119,7 +131,9 @@ class PublicationAdminControllerTestIT {
         post(LIBRARIAN, publication("isbn1"))
             .expectStatus().isEqualTo(409)
             .expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
-            .expectBody().jsonPath("$.detail").isEqualTo("A publication with ISBN isbn1 already exists.")
+            .expectBody().jsonPath(
+                "$.detail"
+            ).isEqualTo("A publication with ISBN isbn1 already exists.")
     }
 
     @Test
@@ -141,7 +155,10 @@ class PublicationAdminControllerTestIT {
 
     @Test
     fun save_blankAuthorReference_isABadRequest() {
-        post(LIBRARIAN, """{"isbn":"admin-it-blank-ref","title":"t","authors":[{"isni":" ","name":"n","surname":"s","email":"e@admin-it.test"}]}""")
+        post(
+            LIBRARIAN,
+            """{"isbn":"admin-it-blank-ref","title":"t","authors":[{"isni":" ","name":"n","surname":"s","email":"e@admin-it.test"}]}"""
+        )
             .expectStatus().isBadRequest
             .expectBody().jsonPath("$.errors[0].field").isEqualTo("authors[0].isni")
     }
@@ -149,21 +166,32 @@ class PublicationAdminControllerTestIT {
     @Test
     fun save_tooLongField_isABadRequestWithoutTheValue() {
         val longTitle = "x".repeat(MAX_LENGTH + 1)
-        val response = post(LIBRARIAN, publication("admin-it-long", longTitle)).expectStatus().isBadRequest
+        val response = post(
+            LIBRARIAN,
+            publication("admin-it-long", longTitle)
+        ).expectStatus().isBadRequest
         response.expectBody().jsonPath("$.errors[0].field").isEqualTo("title")
         response.assertBodyLacks(longTitle)
     }
 
     @Test
     fun save_invalidReleaseDate_isABadRequest() {
-        post(LIBRARIAN, """{"isbn":"admin-it-date","title":"t","releaseDate":"2020-12-24","authors":[${ref(SEED_1)}]}""")
+        post(
+            LIBRARIAN,
+            """{"isbn":"admin-it-date","title":"t","releaseDate":"2020-12-24","authors":[${ref(
+                SEED_1
+            )}]}"""
+        )
             .expectStatus().isBadRequest
             .expectBody().jsonPath("$.detail").isEqualTo("Failed to read request")
     }
 
     @Test
     fun save_unknownProperty_isABadRequestWithoutParserInternals() {
-        val response = post(LIBRARIAN, """{"id":1,"isbn":"admin-it-id","title":"t","authors":[${ref(SEED_1)}]}""")
+        val response = post(
+            LIBRARIAN,
+            """{"id":1,"isbn":"admin-it-id","title":"t","authors":[${ref(SEED_1)}]}"""
+        )
             .expectStatus().isBadRequest
         response.expectBody().jsonPath("$.detail").isEqualTo("Failed to read request")
         response.assertBodyLacks("jackson")
@@ -171,7 +199,9 @@ class PublicationAdminControllerTestIT {
 
     @Test
     fun save_otherContentType_isUnsupported() {
-        client.post().uri(ADMIN).headers(bearer(LIBRARIAN)).contentType(MediaType.TEXT_PLAIN).body("x").exchange()
+        client.post().uri(
+            ADMIN
+        ).headers(bearer(LIBRARIAN)).contentType(MediaType.TEXT_PLAIN).body("x").exchange()
             .expectStatus().isEqualTo(415)
     }
 
@@ -206,7 +236,9 @@ class PublicationAdminControllerTestIT {
         put(LIBRARIAN, publication("admin-it-ghost"))
             .expectStatus().isNotFound
             .expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
-            .expectBody().jsonPath("$.detail").isEqualTo("Publication with ISBN admin-it-ghost not found")
+            .expectBody().jsonPath(
+                "$.detail"
+            ).isEqualTo("Publication with ISBN admin-it-ghost not found")
     }
 
     @Test
@@ -234,7 +266,9 @@ class PublicationAdminControllerTestIT {
 
     @Test
     fun deleteByIsbn_unknown_isNotFound() {
-        client.delete().uri("$ADMIN/admin-it-ghost").headers(bearer(LIBRARIAN)).header("X-Request-Id", "admin-it-1").exchange()
+        client.delete().uri(
+            "$ADMIN/admin-it-ghost"
+        ).headers(bearer(LIBRARIAN)).header("X-Request-Id", "admin-it-1").exchange()
             .expectStatus().isNotFound
             .expectHeader().valueEquals("X-Request-Id", "admin-it-1")
             .expectBody()
@@ -248,7 +282,9 @@ class PublicationAdminControllerTestIT {
     fun anonymousRequests_areUnauthorized() {
         post(null, publication("admin-it-anon"))
             .expectStatus().isUnauthorized
-            .expectHeader().value(HttpHeaders.WWW_AUTHENTICATE) { assertThat(it).startsWith("Bearer") }
+            .expectHeader().value(HttpHeaders.WWW_AUTHENTICATE) {
+                assertThat(it).startsWith("Bearer")
+            }
             .expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
         put(null, publication("isbn1", "hacked")).expectStatus().isUnauthorized
         delete(null, "isbn1").expectStatus().isUnauthorized
@@ -273,7 +309,9 @@ class PublicationAdminControllerTestIT {
     fun anInvalidToken_isUnauthorized() {
         delete("not-a-jwt", "isbn1")
             .expectStatus().isUnauthorized
-            .expectHeader().value(HttpHeaders.WWW_AUTHENTICATE) { assertThat(it).contains("invalid_token") }
+            .expectHeader().value(HttpHeaders.WWW_AUTHENTICATE) {
+                assertThat(it).contains("invalid_token")
+            }
     }
 
     private fun deletePublication(isbn: String) {

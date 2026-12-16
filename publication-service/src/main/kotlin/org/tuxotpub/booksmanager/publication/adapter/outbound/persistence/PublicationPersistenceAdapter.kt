@@ -17,12 +17,16 @@ import org.tuxotpub.booksmanager.publication.domain.Publication
 @Transactional(propagation = Propagation.MANDATORY)
 class PublicationPersistenceAdapter(
     private val jpaRepository: PublicationJpaRepository,
-    private val referenceRepository: PublicationAuthorJpaRepository,
+    private val referenceRepository: PublicationAuthorJpaRepository
 ) : PublicationRepositoryPort {
 
     override fun save(publication: Publication): Publication {
         val entity = publication.id
-            ?.let { id -> jpaRepository.findById(id).orElseThrow { IllegalStateException("Publication $id no longer exists") } }
+            ?.let { id ->
+                jpaRepository.findById(id).orElseThrow {
+                    IllegalStateException("Publication $id no longer exists")
+                }
+            }
             ?: PublicationEntity()
         return jpaRepository.save(entity.updateFrom(publication)).toDomain()
     }
@@ -30,7 +34,9 @@ class PublicationPersistenceAdapter(
     override fun findAll(query: PageQuery): PageResult<Publication> =
         page(jpaRepository.findAllBy(query.toPageable()))
 
-    override fun findByIsbn(isbn: String): Publication? = jpaRepository.findByIsbn(isbn)?.let { withReferences(listOf(it)).single() }
+    override fun findByIsbn(isbn: String): Publication? = jpaRepository.findByIsbn(isbn)?.let {
+        withReferences(listOf(it)).single()
+    }
 
     override fun findByAuthorIsni(isni: String, query: PageQuery): PageResult<Publication> =
         page(jpaRepository.findByAuthorsAuthorIsni(isni, query.toPageable()))
@@ -41,13 +47,17 @@ class PublicationPersistenceAdapter(
 
     private fun page(rows: Page<PublicationRow>) = PageResult(
         withReferences(rows.content),
-        rows.totalElements,
+        rows.totalElements
     )
 
     /** The publications of [rows] (same order) with their references, which are read with a single query. */
     private fun withReferences(rows: List<PublicationRow>): List<Publication> {
         if (rows.isEmpty()) return emptyList()
-        val references = referenceRepository.findByPublicationIdInOrderByAuthorIsni(rows.map { it.id }).groupBy { it.publicationId }
+        val references = referenceRepository.findByPublicationIdInOrderByAuthorIsni(
+            rows.map {
+                it.id
+            }
+        ).groupBy { it.publicationId }
         return rows.map { it.toDomain(references[it.id].orEmpty()) }
     }
 
@@ -55,10 +65,20 @@ class PublicationPersistenceAdapter(
      * The page of this query in its order, then by [ORDER]. The domain property names are the entity's (the web
      * adapter lets only those through); nulls last on H2 and PostgreSQL alike.
      */
-    private fun PageQuery.toPageable() = PageRequest.of(page, size, Sort.by(sort.map { it.toOrder() }).and(ORDER))
+    private fun PageQuery.toPageable() = PageRequest.of(
+        page,
+        size,
+        Sort.by(
+            sort.map {
+                it.toOrder()
+            }
+        ).and(ORDER)
+    )
 
-    private fun SortOrder.toOrder() =
-        Sort.Order(if (descending) Sort.Direction.DESC else Sort.Direction.ASC, property).nullsLast()
+    private fun SortOrder.toOrder() = Sort.Order(
+        if (descending) Sort.Direction.DESC else Sort.Direction.ASC,
+        property
+    ).nullsLast()
 
     private companion object {
         /**

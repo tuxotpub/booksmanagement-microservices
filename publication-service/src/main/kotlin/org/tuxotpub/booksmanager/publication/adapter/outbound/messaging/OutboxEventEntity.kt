@@ -6,9 +6,9 @@ import jakarta.persistence.Id
 import jakarta.persistence.Table
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
-import org.springframework.data.jpa.repository.JpaRepository
 import java.time.Instant
 import java.util.UUID
+import org.springframework.data.jpa.repository.JpaRepository
 
 /**
  * Transactional outbox row (table `bm.outbox`), in the column layout Debezium's Outbox Event Router expects.
@@ -20,7 +20,12 @@ import java.util.UUID
 @Table(name = "outbox")
 class OutboxEventEntity() {
 
-    constructor(aggregateType: String, aggregateId: String, type: String, payload: String) : this() {
+    constructor(
+        aggregateType: String,
+        aggregateId: String,
+        type: String,
+        payload: String
+    ) : this() {
         this.aggregateType = aggregateType
         this.aggregateId = aggregateId
         this.type = type

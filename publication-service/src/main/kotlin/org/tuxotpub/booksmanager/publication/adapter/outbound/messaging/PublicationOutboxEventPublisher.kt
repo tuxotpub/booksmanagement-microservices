@@ -1,12 +1,12 @@
 package org.tuxotpub.booksmanager.publication.adapter.outbound.messaging
 
+import java.time.LocalDate
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
 import org.tuxotpub.booksmanager.publication.application.port.outbound.PublicationEventPublisherPort
 import org.tuxotpub.booksmanager.publication.domain.PublicationAuthorsChanged
 import tools.jackson.databind.json.JsonMapper
-import java.time.LocalDate
 
 /**
  * Outbound adapter: implements [PublicationEventPublisherPort] with the transactional outbox pattern.
@@ -18,11 +18,12 @@ import java.time.LocalDate
 @Transactional(propagation = Propagation.MANDATORY)
 class PublicationOutboxEventPublisher(
     private val outboxRepository: OutboxJpaRepository,
-    private val jsonMapper: JsonMapper,
+    private val jsonMapper: JsonMapper
 ) : PublicationEventPublisherPort {
 
     companion object {
         const val AGGREGATE_TYPE = "publication"
+
         /** Topic the Debezium Outbox Event Router routes [AGGREGATE_TYPE] events to. */
         const val TOPIC = "$AGGREGATE_TYPE.events"
         const val AUTHORS_CHANGED = "PublicationAuthorsChanged"
@@ -37,7 +38,7 @@ class PublicationOutboxEventPublisher(
             aggregateType = AGGREGATE_TYPE,
             aggregateId = aggregateId,
             type = type,
-            payload = jsonMapper.writeValueAsString(message),
+            payload = jsonMapper.writeValueAsString(message)
         )
         // flush: the INSERT must reach the database (and so the WAL); deleting a still unflushed new entity
         // would let Hibernate drop the insert altogether
@@ -60,7 +61,7 @@ data class PublicationAuthorsChangedMessage(
     val type: String?,
     val addedIsnis: List<String>,
     val removedIsnis: List<String>,
-    val keptIsnis: List<String>,
+    val keptIsnis: List<String>
 )
 
 fun PublicationAuthorsChanged.toMessage() = PublicationAuthorsChangedMessage(
@@ -71,5 +72,5 @@ fun PublicationAuthorsChanged.toMessage() = PublicationAuthorsChangedMessage(
     type = type,
     addedIsnis = addedAuthorIsnis.sorted(),
     removedIsnis = removedAuthorIsnis.sorted(),
-    keptIsnis = keptAuthorIsnis.sorted(),
+    keptIsnis = keptAuthorIsnis.sorted()
 )

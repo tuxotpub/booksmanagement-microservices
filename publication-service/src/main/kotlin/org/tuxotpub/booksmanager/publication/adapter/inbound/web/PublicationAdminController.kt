@@ -8,7 +8,8 @@ import org.tuxotpub.booksmanager.publication.application.port.inbound.Publicatio
  * Mappings, validation and OpenAPI description are in [PublicationAdminApi]. Reads are in [PublicationCatalogController].
  */
 @RestController
-class PublicationAdminController(private val publicationCommands: PublicationCommandUseCase) : PublicationAdminApi {
+class PublicationAdminController(private val publicationCommands: PublicationCommandUseCase) :
+    PublicationAdminApi {
 
     override fun save(publication: PublicationDto): PublicationDto =
         publicationCommands.save(publication.toDomain()).toDto()

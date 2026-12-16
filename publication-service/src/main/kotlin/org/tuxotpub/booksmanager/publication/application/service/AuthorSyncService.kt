@@ -18,15 +18,14 @@ import org.tuxotpub.booksmanager.publication.domain.Publication
  */
 @Service
 @Transactional
-class AuthorSyncService(
-    private val publicationRepository: PublicationRepositoryPort,
-) : AuthorSyncUseCase {
+class AuthorSyncService(private val publicationRepository: PublicationRepositoryPort) :
+    AuthorSyncUseCase {
 
     override fun onAuthorPublicationsChanged(
         author: Author,
         addedIsbns: Set<String>,
         removedIsbns: Set<String>,
-        keptIsbns: Set<String>,
+        keptIsbns: Set<String>
     ): AuthorPublicationsReply {
         val isni = author.isni
         val confirmed = ArrayList<Publication>()
@@ -46,15 +45,23 @@ class AuthorSyncService(
             }
             when {
                 synced == publication -> Unit
+
                 synced.authors.isEmpty() -> {
                     // no publication without authors: it was the last one
                     publicationRepository.deleteByIsbn(isbn)
                     log.info("Deleted publication {}: its last author {} was removed", isbn, isni)
                 }
+
                 else -> publicationRepository.save(synced)
             }
         }
-        if (rejected.isNotEmpty()) log.info("Rejecting unknown publications {} referenced by author {}", rejected, isni)
+        if (rejected.isNotEmpty()) {
+            log.info(
+                "Rejecting unknown publications {} referenced by author {}",
+                rejected,
+                isni
+            )
+        }
         return AuthorPublicationsReply(isni, confirmed, rejected)
     }
 
@@ -68,7 +75,11 @@ class AuthorSyncService(
         val publication = publicationRepository.findByIsbn(isbn) ?: return
         val compensated = publication.rejectAuthors(rejectedIsnis)
         if (compensated != publication) {
-            log.info("Compensating publication {}: removing rejected pending references {}", isbn, rejectedIsnis)
+            log.info(
+                "Compensating publication {}: removing rejected pending references {}",
+                isbn,
+                rejectedIsnis
+            )
             publicationRepository.save(compensated)
         }
     }

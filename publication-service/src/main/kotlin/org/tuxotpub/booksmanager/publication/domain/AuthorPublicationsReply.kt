@@ -10,7 +10,11 @@ package org.tuxotpub.booksmanager.publication.domain
 data class AuthorPublicationsReply(
     val authorIsni: String,
     val confirmedPublications: List<Publication> = emptyList(),
-    val rejectedPublicationIsbns: Set<String> = emptySet(),
+    val rejectedPublicationIsbns: Set<String> = emptySet()
 ) {
-    val confirmedPublicationIsbns: Set<String> get() = confirmedPublications.mapTo(LinkedHashSet()) { it.isbn }
+    val confirmedPublicationIsbns: Set<String> get() = confirmedPublications.mapTo(
+        LinkedHashSet()
+    ) {
+        it.isbn
+    }
 }

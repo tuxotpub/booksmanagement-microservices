@@ -12,8 +12,12 @@ fun PublicationEntity.toDomain(): Publication = Publication(
     description = description,
     releaseDate = releaseDate,
     type = type,
-    authors = authors.mapNotNullTo(LinkedHashSet()) { row -> row.authorIsni?.let { Author(it, row.name, row.surname, row.email) } },
-    pendingAuthorIsnis = authors.filter { it.status == ReferenceStatus.PENDING }.mapNotNullTo(LinkedHashSet()) { it.authorIsni },
+    authors = authors.mapNotNullTo(LinkedHashSet()) { row ->
+        row.authorIsni?.let { Author(it, row.name, row.surname, row.email) }
+    },
+    pendingAuthorIsnis = authors.filter {
+        it.status == ReferenceStatus.PENDING
+    }.mapNotNullTo(LinkedHashSet()) { it.authorIsni }
 )
 
 /** Projection -> domain; [references] are the publication's own reference rows. */
@@ -24,8 +28,12 @@ fun PublicationRow.toDomain(references: List<PublicationAuthorRow>): Publication
     description = description,
     releaseDate = releaseDate,
     type = type,
-    authors = references.mapTo(LinkedHashSet()) { Author(it.authorIsni, it.name, it.surname, it.email) },
-    pendingAuthorIsnis = references.filter { it.status == ReferenceStatus.PENDING }.mapTo(LinkedHashSet()) { it.authorIsni },
+    authors = references.mapTo(LinkedHashSet()) {
+        Author(it.authorIsni, it.name, it.surname, it.email)
+    },
+    pendingAuthorIsnis = references.filter {
+        it.status == ReferenceStatus.PENDING
+    }.mapTo(LinkedHashSet()) { it.authorIsni }
 )
 
 /**
@@ -51,7 +59,11 @@ fun PublicationEntity.updateFrom(publication: Publication): PublicationEntity {
     }
     val present = authors.mapNotNullTo(HashSet()) { it.authorIsni }
     wanted.values.filterNot { it.isni in present }.forEach { author ->
-        authors.add(PublicationAuthorEntity(this, author.isni, publication.statusOf(author.isni)).also { it.setDetails(author) })
+        authors.add(
+            PublicationAuthorEntity(this, author.isni, publication.statusOf(author.isni)).also {
+                it.setDetails(author)
+            }
+        )
     }
     return this
 }

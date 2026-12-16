@@ -22,7 +22,7 @@ import org.tuxotpub.booksmanager.publication.adapter.inbound.web.TestTokens.cont
  */
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-    properties = ["spring.grpc.server.port=0"],
+    properties = ["spring.grpc.server.port=0"]
 )
 @AutoConfigureRestTestClient
 @Import(TestTokens.Config::class)
@@ -99,8 +99,12 @@ class PublicationCatalogControllerTestIT {
             .jsonPath("$.page").isEqualTo(0)
             .jsonPath("$.size").isEqualTo(20)
             .jsonPath("$.totalElements").value(atLeast(5))
-            .jsonPath(SEED_ISBNS).value(containsExactly("isbn1", "isbn2", "isbn3", "isbn4", "isbn5"))
-            .jsonPath("$.content[?(@.isbn == 'isbn4')].authors[*].isni").value(containsExactly(SEED_1))
+            .jsonPath(
+                SEED_ISBNS
+            ).value(containsExactly("isbn1", "isbn2", "isbn3", "isbn4", "isbn5"))
+            .jsonPath(
+                "$.content[?(@.isbn == 'isbn4')].authors[*].isni"
+            ).value(containsExactly(SEED_1))
             .jsonPath("$.content[*].id").isEmpty()
     }
 
@@ -108,10 +112,14 @@ class PublicationCatalogControllerTestIT {
     fun findAll_isSortedByReleaseDate() {
         get("$CATALOG?sort=releaseDate,desc&size=100")
             .expectStatus().isOk
-            .expectBody().jsonPath(SEED_ISBNS).value(containsExactly("isbn1", "isbn5", "isbn2", "isbn3", "isbn4"))
+            .expectBody().jsonPath(
+                SEED_ISBNS
+            ).value(containsExactly("isbn1", "isbn5", "isbn2", "isbn3", "isbn4"))
         get("$CATALOG?sort=title,asc&size=100")
             .expectStatus().isOk
-            .expectBody().jsonPath(SEED_ISBNS).value(containsExactly("isbn1", "isbn2", "isbn3", "isbn4", "isbn5"))
+            .expectBody().jsonPath(
+                SEED_ISBNS
+            ).value(containsExactly("isbn1", "isbn2", "isbn3", "isbn4", "isbn5"))
     }
 
     @Test
@@ -168,7 +176,9 @@ class PublicationCatalogControllerTestIT {
     fun findByAuthorIsni_isSorted() {
         get("$CATALOG/author/$SEED_1?sort=releaseDate")
             .expectStatus().isOk
-            .expectBody().jsonPath("$.content[*].isbn").value(containsExactly("isbn4", "isbn3", "isbn1"))
+            .expectBody().jsonPath(
+                "$.content[*].isbn"
+            ).value(containsExactly("isbn4", "isbn3", "isbn1"))
     }
 
     @Test

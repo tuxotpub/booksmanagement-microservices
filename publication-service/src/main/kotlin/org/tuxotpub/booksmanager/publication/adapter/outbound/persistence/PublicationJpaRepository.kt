@@ -1,11 +1,11 @@
 package org.tuxotpub.booksmanager.publication.adapter.outbound.persistence
 
+import java.time.LocalDate
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.repository.Repository
 import org.tuxotpub.booksmanager.publication.domain.ReferenceStatus
-import java.time.LocalDate
 
 /**
  * Spring Data repository of the publications. Queries are derived from the method names and read projections
@@ -31,7 +31,9 @@ interface PublicationJpaRepository : JpaRepository<PublicationEntity, Long> {
 /** Spring Data repository of the author references of the publications; read-only, they are written through [PublicationEntity]. */
 interface PublicationAuthorJpaRepository : Repository<PublicationAuthorEntity, Long> {
 
-    fun findByPublicationIdInOrderByAuthorIsni(publicationIds: Collection<Long>): List<PublicationAuthorRow>
+    fun findByPublicationIdInOrderByAuthorIsni(
+        publicationIds: Collection<Long>
+    ): List<PublicationAuthorRow>
 }
 
 /** Projection of [PublicationEntity] without its references; the property names select the columns. */
@@ -41,7 +43,7 @@ data class PublicationRow(
     val title: String?,
     val description: String?,
     val releaseDate: LocalDate?,
-    val type: String?,
+    val type: String?
 )
 
 /** Projection of [PublicationAuthorEntity]; `publicationId` is the path `publication.id`. */
@@ -51,5 +53,5 @@ data class PublicationAuthorRow(
     val name: String?,
     val surname: String?,
     val email: String?,
-    val status: ReferenceStatus,
+    val status: ReferenceStatus
 )
