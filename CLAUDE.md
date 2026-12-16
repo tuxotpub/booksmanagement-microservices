@@ -137,8 +137,8 @@ config/                          OpenApiConfig, SecurityConfig, messaging config
 Per layer, mirroring the main packages: `domain/*Test` (plain), `application/service/*ServiceTest` (Mockito, ports
 mocked), `adapter/inbound/web/*ControllerTest` (standalone MockMvc), `*EntityMapperTest`, messaging/gRPC tests,
 `*ServiceIntegrationTest` (`@SpringBootTest` on seeded H2), `*ControllerTestIT` (failsafe, real HTTP + security
-chain). Mutating tests use their own keys so the seed data stays intact. Details, fixtures and pitfalls:
-`.claude/rules/testing.md`.
+chain), `HexagonalArchitectureTest` (ArchUnit, enforces the dependency rule). Mutating tests use their own keys so
+the seed data stays intact. Details, fixtures and pitfalls: `.claude/rules/testing.md`.
 
 ## Where the details live
 

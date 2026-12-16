@@ -44,6 +44,11 @@ Per layer, mirroring the main packages:
   publication-service's test starts an extra in-process gRPC server (`spring.grpc.server.inprocess.name`, network port 0)
   and calls it with a real stub. Assertions depend on the seed data. Mutating tests use fresh rows with their own
   ISNIs/ISBNs (`isni(n)` builds test ISNIs) so the seed data stays intact.
+- `HexagonalArchitectureTest` (root package of each service, ArchUnit on the main classes): onion rule (adapters never
+  depend on each other, `config` exempt as the composition root), adapters use ports and never `application.service`,
+  ports are interfaces, `domain` depends only on the JDK, `application` only on the domain, common's `paging`, Spring's
+  `@Service`/`@Transactional` and SLF4J. The Kotlin copy also allows `kotlin..`/`org.jetbrains.annotations..`. A new
+  adapter package needs its own `.adapter(...)` line in both tests.
 - Reference fixtures: `domain/TestPublications.publication(isbn)` (author-service) and `domain/TestAuthors.kt`
   `author(isni)` (publication-service) build references with details derived from the key. Seed authors 1–5 have the
   ISNIs `00000001210000{16,24,32,40,59}`.
