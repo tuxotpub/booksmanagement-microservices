@@ -75,6 +75,11 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /var/lib/postgresql/data
+      {{- if not $db.persistent }}
+      volumes:
+        - name: data
+          emptyDir: {}
+      {{- else }}
   volumeClaimTemplates:
     - metadata:
         name: data
@@ -86,5 +91,6 @@ spec:
         resources:
           requests:
             storage: {{ $.Values.postgres.size }}
+      {{- end }}
 ---
 {{- end }}

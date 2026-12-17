@@ -97,7 +97,7 @@ class PublicationEntityMapperTest {
                 "e@test.com",
                 ReferenceStatus.CONFIRMED
             ),
-            // stored before V4
+            // no copy yet
             PublicationAuthorRow(1L, "0000000121000024", null, null, null, ReferenceStatus.PENDING)
         )
 

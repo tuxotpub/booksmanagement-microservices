@@ -234,12 +234,13 @@ test creates uniquely named data and deletes it afterwards. Traces: `e2e-tests/t
 (`npx playwright show-trace <file>`). On a fresh Linux box the browser may need system libraries:
 `./mvnw -Pe2e -pl e2e-tests exec:java -e -Dexec.mainClass=com.microsoft.playwright.CLI -Dexec.args="install-deps chromium" -Dexec.classpathScope=test`.
 
-Data survives restarts: PostgreSQL (`author-db-data`, `publication-db-data`, `keycloak-db-data`) and Kafka (`kafka-data`: unconsumed
-events, Debezium's offsets, consumer offsets) use named volumes.
+Keycloak's PostgreSQL (`keycloak-db-data`) and Kafka (`kafka-data`: unconsumed events, Debezium's offsets, consumer offsets)
+use named volumes. `author-db` and `publication-db` don't (commented out in `docker-compose.yaml`; `persistent` in the Helm
+values): `docker compose down` or a deleted pod discards their data, and they start with the seed data again. Kafka then
+still holds Debezium's offsets of the old `publication-db`: reset `kafka-data` too (`docker compose down -v`).
 
 Schema changes are **Flyway** migrations in `<service>/src/main/resources/db/migration` (`V1__init_schema.sql`, then
 `V2__…`, `V3__…`), applied once per database on start-up (history: `bm.flyway_schema_history`). Never edit an applied
 migration; add a new one (in both services if the change is symmetric). `data.sql` (seed data, local evaluation only) is not a
 migration: Boot's SQL init runs it after Flyway on every start and it inserts only into empty tables (off:
-`SPRING_SQL_INIT_MODE=never`). A database created before Flyway is adopted as version 1 (`postgres` profile:
-`baseline-on-migrate`). `docker compose down -v` resets everything (deletes all data).
+`SPRING_SQL_INIT_MODE=never`). `docker compose down -v` resets everything (deletes all data).

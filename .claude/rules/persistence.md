@@ -17,8 +17,7 @@ paths:
   applied one:** checksum validation fails on start (a PreToolUse hook blocks it). Skill `flyway-migration`.
 - `spring.flyway.schemas=bm,bm_aud` (Flyway creates both; history table `bm.flyway_schema_history`). H2 runs with
   `DATABASE_TO_LOWER=TRUE` so unquoted names are lower case like PostgreSQL (Flyway quotes the schema names; without
-  it H2 would get both `"bm"` and `BM`). The `postgres` profile sets `baseline-on-migrate`/`baseline-version=1` to adopt
-  databases created by the former `schema.sql`. **Migrations must run on both H2 and PostgreSQL.**
+  it H2 would get both `"bm"` and `BM`). **Migrations must run on both H2 and PostgreSQL.**
 - Hibernate Envers is enabled. Audit tables live in `bm_aud` and must be created and altered by hand in a migration
   (`<table>_aud`, plus `revinfo`). The `bm.outbox` table is not audited.
 - Default profile = in-memory H2 (console at `/h2_console`). The `postgres` profile reads `DATASOURCE_URL`/`DATASOURCE_USERNAME`/`DATASOURCE_PASSWORD`.
@@ -32,8 +31,7 @@ paths:
 (`spring.sql.init.mode=always`, ordered after Flyway), so it must stay idempotent:
 `insert … select … where not exists (select 1 from <table>)`, child rows joined by natural key (email/ISBN), runnable
 on H2 and PostgreSQL (typed literals like `date '…'`). Turn it off with `SPRING_SQL_INIT_MODE=never`. Seed authors 1–5
-have the ISNIs `00000001210000{16,24,32,40,59}`. `data.sql` also backfills ISNIs and reference details into rows stored
-before those columns existed. Tested by `config/SeedDataScriptTest`.
+have the ISNIs `00000001210000{16,24,32,40,59}`. Tested by `config/SeedDataScriptTest`.
 
 ## Entities, projections, merge
 

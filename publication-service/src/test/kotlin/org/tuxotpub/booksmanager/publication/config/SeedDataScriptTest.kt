@@ -28,7 +28,7 @@ class SeedDataScriptTest {
 
     @Test
     fun seedsAnEmptyDatabaseOnlyOnce() {
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(4)
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(1)
         seed()
         assertThat(rows("bm.publication")).isEqualTo(5L)
         assertThat(rows("bm.publication_author")).isEqualTo(9L)
@@ -52,29 +52,5 @@ class SeedDataScriptTest {
         seed()
         assertThat(rows("bm.publication")).isEqualTo(5L)
         assertThat(rows("bm.publication_author")).isEqualTo(9L - 1)
-    }
-
-    @Test
-    fun givesSeedReferencesStoredBeforeV4TheirDetails() {
-        flyway.migrate()
-        seed()
-        jdbc.update("update bm.publication_author set name = null, surname = null, email = null")
-
-        seed()
-
-        assertThat(rows("bm.publication_author")).isEqualTo(9L)
-        assertThat(
-            jdbc.queryForObject(
-                "select count(*) from bm.publication_author where name is null",
-                Long::class.java
-            )
-        ).isZero()
-        assertThat(
-            jdbc.queryForList(
-                "select distinct name || '/' || surname || '/' || email " +
-                    "from bm.publication_author where author_isni = '0000000121000059'",
-                String::class.java
-            )
-        ).containsExactly("name5/surname5/surname5@test.com")
     }
 }

@@ -178,8 +178,9 @@ services:
       POSTGRES_PASSWORD: postgres
     ports:
       - ${DOCKER_IP:-127.0.0.1}:5432:5432
-    volumes:
-      - author-db-data:/var/lib/postgresql/data
+    # no named volume: `docker compose down` discards the data; uncomment (also under the top-level volumes) to keep it
+    # volumes:
+    #   - author-db-data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d author_db"]
       interval: 5s
@@ -201,8 +202,9 @@ services:
     command: ["postgres", "-c", "wal_level=logical"]
     ports:
       - ${DOCKER_IP:-127.0.0.1}:5433:5432
-    volumes:
-      - publication-db-data:/var/lib/postgresql/data
+    # no named volume (see author-db)
+    # volumes:
+    #   - publication-db-data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d publication_db"]
       interval: 5s
@@ -452,6 +454,6 @@ networks:
 
 volumes:
   keycloak-db-data:
-  author-db-data:
-  publication-db-data:
+  # author-db-data:
+  # publication-db-data:
   kafka-data:

@@ -11,7 +11,7 @@ Arguments: $ARGUMENTS
 1. Find the next version: `ls <service>/src/main/resources/db/migration/` → `V<max+1>__<snake_case_description>.sql`.
    **Never edit an existing migration** (checksum validation fails on start; a hook blocks it). The only exception is
    one you created in this same uncommitted change that has not run anywhere yet.
-2. Start with a comment that says why (see `V7__publication_details.sql`).
+2. Start with a comment that says why.
 3. Qualify every table with its schema: `bm.<table>`. For each audited table, apply the same column change to
    `bm_aud.<table>_aud` (all columns nullable there; no unique/FK constraints). A new audited table needs its `_aud`
    table (`id`, `rev integer not null`, `revtype smallint`, the audited columns, PK `(id, rev)`): copy the pattern

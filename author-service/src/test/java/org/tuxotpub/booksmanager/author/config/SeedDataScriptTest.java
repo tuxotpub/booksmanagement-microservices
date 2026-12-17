@@ -29,7 +29,7 @@ class SeedDataScriptTest {
 
     @Test
     void seedsAnEmptyDatabaseOnlyOnce() {
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(7);
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(1);
         seed();
         assertThat(rows("bm.author")).isEqualTo(5L);
         assertThat(rows("bm.author_publication")).isEqualTo(9L);
@@ -48,35 +48,5 @@ class SeedDataScriptTest {
         seed();
         assertThat(rows("bm.author")).isEqualTo(5L);
         assertThat(rows("bm.author_publication")).isEqualTo(9L - 1);
-    }
-
-    @Test
-    void givesSeedReferencesStoredBeforeV7TheirDetails() {
-        flyway.migrate();
-        seed();
-        jdbc.update("update bm.author_publication set title = null, description = null, release_date = null");
-
-        seed();
-
-        assertThat(rows("bm.author_publication")).isEqualTo(9L);
-        assertThat(jdbc.queryForObject("select count(*) from bm.author_publication where title is null", Long.class)).isZero();
-        assertThat(jdbc.queryForList("select distinct title || '/' || description || '/' || release_date "
-                        + "from bm.author_publication where publication_isbn = 'isbn4'", String.class))
-                .containsExactly("title4/desc4/2011-08-01");
-    }
-
-    @Test
-    void givesSeedAuthorsStoredBeforeV3TheirIsni() {
-        flyway.migrate();
-        seed();
-        jdbc.update("update bm.author set isni = null");
-        jdbc.update("insert into bm.author (name, email) values ('other', 'other@test.com')");
-
-        seed();
-
-        assertThat(jdbc.queryForObject("select isni from bm.author where email = 'surname5@test.com'", String.class))
-                .isEqualTo("0000000121000059");
-        assertThat(jdbc.queryForObject("select isni from bm.author where email = 'other@test.com'", String.class))
-                .isNull();
     }
 }

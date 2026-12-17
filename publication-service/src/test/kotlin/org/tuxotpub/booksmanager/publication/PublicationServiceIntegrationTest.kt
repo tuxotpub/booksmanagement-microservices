@@ -482,7 +482,7 @@ class PublicationServiceIntegrationTest {
                 "select version from bm.flyway_schema_history where type = 'SQL' and success order by installed_rank",
                 String::class.java
             )
-        ).containsExactly("1", "2", "3", "4")
+        ).containsExactly("1")
     }
 
     @Test

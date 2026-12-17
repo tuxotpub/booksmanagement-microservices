@@ -28,13 +28,3 @@ join (values ('0000000121000016', 'name1', 'surname1', 'surname1@test.com'),
              ('0000000121000059', 'name5', 'surname5', 'surname5@test.com')) as a (isni, name, surname, email)
      on a.isni = v.author_isni
 where not exists (select 1 from bm.publication_author);
-
--- seed references stored before the copy of the details existed (migration V4) get it (seed author n has the ISNI
--- 00000001210000<n><check digit>; its details are namen, surnamen, surnamen@test.com); matches nothing afterwards
-update bm.publication_author r
-set name    = 'name' || substring(r.author_isni, 15, 1),
-    surname = 'surname' || substring(r.author_isni, 15, 1),
-    email   = 'surname' || substring(r.author_isni, 15, 1) || '@test.com'
-where r.name is null
-  and r.author_isni in ('0000000121000016', '0000000121000024', '0000000121000032', '0000000121000040',
-                        '0000000121000059');

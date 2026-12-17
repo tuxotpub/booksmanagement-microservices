@@ -70,21 +70,26 @@ postgres:
   resources:
     requests: {cpu: 50m, memory: 128Mi}
     limits: {memory: 512Mi}
-  # one StatefulSet + Service per entry; the key is the host name
+  # one StatefulSet + Service per entry; the key is the host name. persistent: true = a volume claim of `size`;
+  # otherwise an emptyDir: the data is gone when the pod is deleted. Switching it on an installed release needs the
+  # StatefulSet deleted first (volumeClaimTemplates is immutable).
   instances:
     author-db:
       database: author_db
       username: postgres
       password: postgres
+      # persistent: true
     publication-db:
       database: publication_db
       username: postgres
       password: postgres
       logicalDecoding: true   # wal_level=logical for Debezium (it publishes publication-service's outbox)
+      # persistent: true
     keycloak-db:
       database: keycloak
       username: keycloak
       password: keycloak
+      persistent: true
 
 keycloak:
   image: quay.io/keycloak/keycloak:26.4.7

@@ -110,7 +110,7 @@ http://argocd.localhost:14200 (through the application's Traefik), user `admin`,
 
 | compose | chart |
 |---|---|
-| `author-db`, `publication-db`, `keycloak-db` | StatefulSets with a volume each (`postgres.instances`) |
+| `author-db`, `publication-db`, `keycloak-db` | StatefulSets (`postgres.instances`); only `keycloak-db` has a volume (`persistent: true`), the others start empty in a new pod |
 | `kafka` | StatefulSet (KRaft, fixed `CLUSTER_ID`, volume) |
 | `connect` | Deployment (offsets/configs in Kafka topics) |
 | `connect-init` | Job `connect-init-<revision>`. It waits for Connect and both services' readiness, deletes the obsolete `author-outbox-connector`, then `PUT`s publication-service's connector |

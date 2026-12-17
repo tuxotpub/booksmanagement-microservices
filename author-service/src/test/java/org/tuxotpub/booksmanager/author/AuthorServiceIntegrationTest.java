@@ -454,7 +454,7 @@ class AuthorServiceIntegrationTest {
         assertThat(jdbc.queryForList(
                 "select version from bm.flyway_schema_history where type = 'SQL' and success order by installed_rank",
                 String.class))
-                .containsExactly("1", "2", "3", "4", "5", "6", "7");
+                .containsExactly("1");
     }
 
     @Test

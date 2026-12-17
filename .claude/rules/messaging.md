@@ -62,7 +62,7 @@ downloads `protoc` + `protoc-gen-grpc-java` (native, glibc) and generates the Ja
   `eventType` = `type`, and the value is `payload` as-is (StringConverter). It uses `publication.autocreate.mode=all_tables`,
   so the publication keeps covering `bm.outbox` even if a migration drops and recreates it. publication-db runs with
   `wal_level=logical`. author-db doesn't need it.
-- **author-service keeps the row until `OutboxRelay` has delivered it** (`seq` identity column = order, V5). The relay
+- **author-service keeps the row until `OutboxRelay` has delivered it** (`seq` identity column = order). The relay
   (`config/OutboxRelayConfig`, `@Scheduled` every `booksmanager.outbox.relay.interval`, only if
   `booksmanager.outbox.relay.enabled`, i.e. the `postgres` profile) takes the oldest 100 rows by `seq`. It calls
   publication-service once per row (`x-request-id` = `outbox-<row id>`, also the MDC `correlationId` on both sides) and
@@ -123,8 +123,8 @@ the same trust model as the Kafka topics: no Traefik route, no host port.
 ## References are copies of the other side's details
 
 - A reference is the public key plus a local, read-only copy of the referenced aggregate's details: author-service's
-  `domain/Publication` (isbn, title, description, releaseDate, type; columns on `author_publication`, V7),
-  publication-service's `domain/Author` (isni, name, surname, email; columns on `publication_author`, V4). References
+  `domain/Publication` (isbn, title, description, releaseDate, type; columns on `author_publication`),
+  publication-service's `domain/Author` (isni, name, surname, email; columns on `publication_author`). References
   are unique by key in the aggregate (the first one wins).
 - The client's details are taken only for a **new** (pending) reference. A kept one keeps the stored copy (`requestedOver`).
 - The owner's details replace the copy when it confirms (`confirm…`) and whenever it changes them. Every `*Changed`

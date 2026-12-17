@@ -104,7 +104,7 @@ class AuthorEntityMapperTest {
         List<AuthorPublicationRow> references = List.of(
                 new AuthorPublicationRow(1L, "isbn-1", "title isbn-1", "description isbn-1", LocalDate.of(2020, 1, 2), "book",
                         ReferenceStatus.CONFIRMED),
-                new AuthorPublicationRow(1L, "isbn-2", null, null, null, null, ReferenceStatus.PENDING)); // stored before V7
+                new AuthorPublicationRow(1L, "isbn-2", null, null, null, null, ReferenceStatus.PENDING)); // no copy yet
 
         Author author = toDomain(new AuthorRow(1L, ISNI, "name", "surname", "a@b.c"), references);
 
