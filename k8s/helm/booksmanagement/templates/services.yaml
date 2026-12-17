@@ -1,4 +1,4 @@
-{{- /* author-service and publication-service (postgres profile), reached through the ingress only (and
+{{- /* author-service and publication-service (Spring profile = services.environment), reached through the ingress only (and
 publication-service's gRPC port by author-service, see networkpolicies.yaml). */}}
 {{- range $name, $svc := .Values.services.instances }}
 {{- $db := index $.Values.postgres.instances $svc.database }}
@@ -47,7 +47,7 @@ spec:
           imagePullPolicy: {{ $.Values.imagePullPolicy }}
           env:
             - name: SPRING_PROFILES_ACTIVE
-              value: postgres
+              value: {{ $.Values.services.environment | quote }}
             - name: JAVA_OPTS
               value: {{ $.Values.services.javaOpts | quote }}
             - name: DATASOURCE_URL

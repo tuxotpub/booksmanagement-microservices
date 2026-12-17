@@ -20,10 +20,13 @@ paths:
   it H2 would get both `"bm"` and `BM`). **Migrations must run on both H2 and PostgreSQL.**
 - Hibernate Envers is enabled. Audit tables live in `bm_aud` and must be created and altered by hand in a migration
   (`<table>_aud`, plus `revinfo`). The `bm.outbox` table is not audited.
-- Default profile = in-memory H2 (console at `/h2_console`). The `postgres` profile reads `DATASOURCE_URL`/`DATASOURCE_USERNAME`/`DATASOURCE_PASSWORD`.
+- Environments `dev`, `stage`, `prod` (Spring profiles) all use PostgreSQL from `DATASOURCE_URL`/`DATASOURCE_USERNAME`/
+  `DATASOURCE_PASSWORD` (defaults for localhost in `dev` only). In-memory H2 only in tests: profile `test`
+  (`src/test/resources/application-test.properties`, activated by `src/test/resources/config/application.properties`).
+  No H2 console.
 - `spring.jackson.deserialization.fail-on-unknown-properties=true`: unknown JSON fields are rejected with 400.
-- `spring.kafka.listener.auto-startup=false` and `booksmanager.outbox.relay.enabled=false` in the default (H2) profile
-  and tests. The `postgres` profile enables both (and `spring.kafka.admin.auto-create=true`).
+- Kafka listeners, `spring.kafka.admin.auto-create`, the outbox relay and OTLP export are on in `application.properties`
+  (every environment) and off in the `test` profile. Seed data (`spring.sql.init.mode=always`) only in `dev` and `test`.
 
 ## Seed data
 

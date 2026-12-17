@@ -128,6 +128,9 @@ connect:
 
 # The Spring Boot services. The key is the Service name.
 services:
+  # environment = Spring profile of both services: dev (demo data, every request traced), stage (no demo data) or
+  # prod (no demo data, 10 % of the requests traced); all three on PostgreSQL (application-<profile>.properties)
+  environment: dev
   # G1 explicitly: the images' JDK AOT cache (Dockerfile training run) is recorded with G1, which the JVM picks on a
   # big machine. Under a memory limit below ~1.8 GB it would pick SerialGC, can't map the cache's archived heap and
   # exits ("Unable to use AOT cache").

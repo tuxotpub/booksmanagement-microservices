@@ -161,8 +161,8 @@ docker compose -f docker-compose.mfe.yaml down   # stop the second website
 
 ### Option B: run one service alone (fast, for backend work)
 
-This starts the author-service with a small database that lives in memory (it's empty again after every restart,
-then filled with sample data). No Docker needed.
+This starts the author-service in the `dev` environment: it starts the containers it needs (PostgreSQL, Kafka,
+Keycloak) from `docker-compose.yaml` itself and fills an empty database with sample data. Docker needed.
 
 ```bash
 ./mvnw install -pl booksmanagement-common        # once: build the shared code
@@ -171,13 +171,13 @@ then filled with sample data). No Docker needed.
 
 Then try: http://localhost:8081/api/authors
 
-You can look inside the in-memory database at http://localhost:8081/h2_console.
-
-To run it against the real PostgreSQL, Kafka and Keycloak instead, add the `postgres` profile: the service then
-starts the containers it needs from `docker-compose.yaml` itself (Docker needed) and uses them.
+There are three environments (Spring profiles), all on PostgreSQL: `dev` (the default of `spring-boot:run`, the
+compose stack and the Helm chart; sample data), `stage` and `prod` (no sample data, database connection only from
+`DATASOURCE_URL`/`DATASOURCE_USERNAME`/`DATASOURCE_PASSWORD`; `prod` traces 10 % of the requests). Only the tests use
+an in-memory H2 database.
 
 ```bash
-./mvnw -pl author-service spring-boot:run -Dspring-boot.run.profiles=postgres
+./mvnw -pl author-service spring-boot:run -Dspring-boot.run.profiles=stage
 ```
 
 ### Option C: work on the website

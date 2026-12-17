@@ -238,8 +238,8 @@ services:
     container_name: author-db
     image: postgres:17-alpine
     restart: always
-    # services started locally with spring-boot-docker-compose (postgres profile) use the configured URLs, not
-    # service connections derived from this container (see application-postgres.properties)
+    # services started locally with spring-boot-docker-compose (dev profile) use the configured URLs, not
+    # service connections derived from this container (see application-dev.properties)
     labels:
       org.springframework.boot.ignore: "true"
     environment:
@@ -378,7 +378,7 @@ services:
     image: bm/author-service:1.0
     restart: always
     environment:
-      SPRING_PROFILES_ACTIVE: postgres
+      SPRING_PROFILES_ACTIVE: dev   # environment: dev (demo data), stage or prod
       DATASOURCE_URL: jdbc:postgresql://author-db:5432/author_db
       DATASOURCE_USERNAME: postgres
       DATASOURCE_PASSWORD: postgres
@@ -429,7 +429,7 @@ services:
     image: bm/publication-service:1.0
     restart: always
     environment:
-      SPRING_PROFILES_ACTIVE: postgres
+      SPRING_PROFILES_ACTIVE: dev
       DATASOURCE_URL: jdbc:postgresql://publication-db:5432/publication_db
       DATASOURCE_USERNAME: postgres
       DATASOURCE_PASSWORD: postgres

@@ -83,14 +83,11 @@
 			<scope>runtime</scope>
 		</dependency>
 
+		<!-- in-memory database of the tests only (profile test); every environment runs on PostgreSQL -->
 		<dependency>
 			<groupId>com.h2database</groupId>
 			<artifactId>h2</artifactId>
-			<scope>runtime</scope>
-		</dependency>
-		<dependency>
-			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-h2console</artifactId>
+			<scope>test</scope>
 		</dependency>
 		<dependency>
 			<groupId>org.postgresql</groupId>
@@ -104,8 +101,8 @@
 			<scope>runtime</scope>
 			<optional>true</optional>
 		</dependency>
-		<!-- local runs with the postgres profile start the infrastructure of ../docker-compose.yaml (see
-		     application-postgres.properties); development only: the boot jar and the images leave it out -->
+		<!-- local runs with the dev profile start the infrastructure of ../docker-compose.yaml (see
+		     application-dev.properties); development only: the boot jar and the images leave it out -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-docker-compose</artifactId>

@@ -150,13 +150,24 @@ consumer is idempotent. Watch the DLT (e.g. alert when it is not empty).
 ## Run
 
 ```bash
-./mvnw clean verify                       # build + tests (H2)
-./mvnw -pl author-service spring-boot:run # in-memory H2, console at /h2_console
-./mvnw -pl author-service spring-boot:run -Dspring-boot.run.profiles=postgres   # PostgreSQL etc. from docker-compose.yaml, see below
+./mvnw clean verify                       # build + tests (profile test: in-memory H2)
+./mvnw -pl author-service spring-boot:run # profile dev: PostgreSQL etc. from docker-compose.yaml, see below
 docker compose up -d --build              # both services (built from source) + one PostgreSQL per service + Kafka + Debezium + Keycloak + Mailpit + UI
 ```
 
-**A service run locally against the real infrastructure** (IDE or `spring-boot:run`, profile `postgres`):
+**Environments** (Spring profiles, `application-<profile>.properties`; `application.properties` holds the shared,
+prod-like settings): all three on PostgreSQL. Only the tests use in-memory H2 (profile `test`, test classpath only;
+H2 is a test-scope dependency, the images' AOT training run gets a PostgreSQL URL it never connects to).
+
+| | `dev` | `stage` | `prod` |
+|---|---|---|---|
+| used by | `spring-boot:run` (default), compose, Helm (`services.environment`) | stage cluster | production |
+| database connection | env vars, defaults = compose's loopback ports | env vars, required | env vars, required |
+| seed data (`data.sql`) | yes | no | no |
+| compose support | yes | no | no |
+| trace sampling (`TRACING_SAMPLING_PROBABILITY`) | 1.0 | 1.0 | 0.1 |
+
+**A service run locally against the real infrastructure** (IDE or `spring-boot:run`, profile `dev`):
 `spring-boot-docker-compose` starts the containers that service needs from `docker-compose.yaml` before the context
 starts, and waits until they are healthy: author-service `author-db`, `kafka`, `keycloak`; publication-service
 `publication-db`, `connect` (+ Kafka), `keycloak`; both `fluent-bit` (OTLP on localhost:4318) with `lgtm` (Grafana on :3000). It is the same compose project as `docker compose up`, so running
@@ -165,7 +176,7 @@ service's own container first (`docker compose stop author-service`), or both wo
 relay the same outbox. The compose file is found relative to the working directory (`../docker-compose.yaml`, i.e.
 the module directory as with `spring-boot:run`); from another working directory set `BM_COMPOSE_FILE`. The containers
 are labelled `org.springframework.boot.ignore` (no service connections: both databases are in one file, the
-properties already point to their loopback ports). The default H2 profile, tests and the images don't use it (the
+properties already point to their loopback ports). Stage, prod, tests and the images don't use it (the
 dependency is optional and left out of the boot jar). Two things compose doesn't do for a local publication-service:
 the author → publication gRPC calls need publication-service on localhost:9090 (run both locally), and Debezium's
 connector is registered by `connect-init` only together with the publication-service container; once its Flyway

@@ -49,9 +49,18 @@ COPY --from=extract /extract/extracted/spring-boot-loader/ ./
 COPY --from=extract /extract/extracted/snapshot-dependencies/ ./
 COPY --from=extract /extract/extracted/application/ ./
 
-# JDK 25 AOT cache (JEP 514): a training run that starts the context (default profile = in-memory H2) and exits,
-# recording loaded/linked classes so the real start-up is faster. A mismatch at run time only disables the cache.
-RUN java -XX:AOTCacheOutput=app.aot -Dspring.context.exit=onRefresh -jar application.jar
+# JDK 25 AOT cache (JEP 514): a training run that starts the context and exits, recording loaded/linked classes so
+# the real start-up is faster. A mismatch at run time only disables the cache. There is no database at build time
+# (H2 is test-only): the training run gets a PostgreSQL URL it never connects to (Hikari connects lazily, Hibernate
+# skips JDBC metadata, no Flyway, no SQL init) and no Kafka, gRPC relay or OTLP export.
+RUN java -XX:AOTCacheOutput=app.aot -Dspring.context.exit=onRefresh \
+        -Dspring.datasource.url=jdbc:postgresql://localhost:5432/aot -Dspring.datasource.username=aot \
+        -Dspring.datasource.password=aot -Dspring.flyway.enabled=false -Dspring.sql.init.mode=never \
+        -Dspring.jpa.database-platform=org.hibernate.dialect.PostgreSQLDialect \
+        -Dspring.jpa.properties.hibernate.boot.allow_jdbc_metadata_access=false \
+        -Dspring.kafka.listener.auto-startup=false -Dspring.kafka.admin.auto-create=false \
+        -Dbooksmanager.outbox.relay.enabled=false -Dbooksmanager.otlp.enabled=false \
+        -jar application.jar
 
 USER spring
 EXPOSE 8081

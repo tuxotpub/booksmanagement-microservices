@@ -9,8 +9,8 @@ import org.tuxotpub.booksmanager.author.adapter.outbound.messaging.OutboxRelay;
 
 /**
  * Runs the {@link OutboxRelay} every {@code booksmanager.outbox.relay.interval} (pause between the end of one run and
- * the start of the next), if {@code booksmanager.outbox.relay.enabled}: off in the default (H2) profile, which has no
- * publication-service, and in tests (they call the relay directly); the postgres profile turns it on.
+ * the start of the next), if {@code booksmanager.outbox.relay.enabled}: on in every environment (dev, stage, prod), off
+ * in the test profile (no publication-service; the tests call the relay directly).
  */
 @Configuration
 @EnableScheduling

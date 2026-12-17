@@ -10,12 +10,11 @@ Maven multi-module project (Spring Boot 4, Java 25 target). Use the wrapper from
 fails with "release version 25 not supported", set `JAVA_HOME` yourself (e.g. `~/.jdks/zulu25.38.201-ca-jdk25.0.5.1-linux_x64`).
 
 ```bash
-./mvnw clean verify                                    # all modules + all tests (H2, no external DB needed)
+./mvnw clean verify                                    # all modules + all tests (profile test = H2, no external DB needed)
 ./mvnw -pl author-service -am test                     # one service (-am also builds booksmanagement-common)
 ./mvnw -pl author-service -am test -Dtest='AuthorAdminControllerTest#save_mapsDtoToDomainAndBack' -Dsurefire.failIfNoSpecifiedTests=false
 ./mvnw -pl author-service -am verify -Dtest=NONE -Dsurefire.failIfNoSpecifiedTests=false -Dit.test=AuthorAdminControllerTestIT   # one *IT (failsafe)
-./mvnw -pl author-service spring-boot:run              # in-memory H2 (needs common installed: ./mvnw install -pl booksmanagement-common)
-./mvnw -pl author-service spring-boot:run -Dspring-boot.run.profiles=postgres   # PostgreSQL/Kafka/Keycloak started from docker-compose.yaml (spring-boot-docker-compose)
+./mvnw -pl author-service spring-boot:run              # profile dev: PostgreSQL/Kafka/Keycloak started from docker-compose.yaml (spring-boot-docker-compose; needs common installed: ./mvnw install -pl booksmanagement-common)
 docker compose up -d --build                           # services + one PostgreSQL each + Keycloak + Kafka/Debezium + SPA (:4200)
 docker compose -f docker-compose.mfe.yaml up -d --build # micro-frontends with their own Traefik (:4300)
 ./mvnw -Pe2e -pl e2e-tests verify                      # Playwright E2E against the running compose stack
@@ -112,6 +111,10 @@ config/                          OpenApiConfig, SecurityConfig, messaging config
   Never throw a plain `IllegalArgumentException`/`IllegalStateException` for client input: it becomes a 500.
 - **Security:** Keycloak realm role `librarian` for everything under `/api/admin/**`. Reading is public. URL-based
   rules only, with no ownership logic in the domain.
+- **Environments = Spring profiles `dev`, `stage`, `prod`**, all on PostgreSQL (`application-<profile>.properties`;
+  `application.properties` = shared, prod-like settings). **Only the tests use H2** (profile `test`, activated by
+  `src/test/resources/config/application.properties`; H2 is a test-scope dependency). Compose and the Helm chart
+  (`services.environment`) run `dev`.
 - **Schema = Flyway** (`ddl-auto=none`). Never edit an applied migration (a hook blocks it). Every table change also
   alters its `bm_aud.<table>_aud`. Migrations must run on both H2 and PostgreSQL. Details: `.claude/rules/persistence.md`.
 
