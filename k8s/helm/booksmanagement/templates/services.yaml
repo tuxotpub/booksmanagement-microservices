@@ -73,6 +73,17 @@ spec:
               value: http://keycloak:8080
             - name: KEYCLOAK_ISSUER_URI
               value: {{ include "bm.keycloakIssuer" $ | quote }}
+            # traces and metrics over OTLP/HTTP to Fluent Bit, which also tails the JSON log lines on stdout
+            # (observability.yaml); HOSTNAME (the pod name) = service.instance.id
+            {{- if $.Values.observability.enabled }}
+            - name: OTLP_ENDPOINT
+              value: http://fluent-bit:4318
+            - name: LOGGING_STRUCTURED_FORMAT_CONSOLE
+              value: ecs
+            {{- else }}
+            - name: BOOKSMANAGER_OTLP_ENABLED
+              value: "false"
+            {{- end }}
             {{- range $key, $value := merge (dict) ($svc.env | default dict) $.Values.services.env }}
             - name: {{ $key }}
               value: {{ $value | quote }}

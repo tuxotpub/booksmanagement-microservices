@@ -11,7 +11,7 @@
 
 	<artifactId>booksmanagement-common</artifactId>
 	<name>booksmanagement-common</name>
-	<description>Shared base classes (entity, error handling, logging aspect, resource-server security)</description>
+	<description>Shared base classes (entity, error handling, logging aspect, resource-server security, OpenTelemetry)</description>
 
 	<dependencies>
 		<dependency>
@@ -43,6 +43,12 @@
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>
+		</dependency>
+		<!-- observability: traces and metrics over OTLP (OpenTelemetry SDK + Micrometer tracing bridge + OTLP
+		     exporters); logs go to stdout as JSON and are collected by Fluent Bit, no Logback appender needed -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-opentelemetry</artifactId>
 		</dependency>
 	</dependencies>
 </project>

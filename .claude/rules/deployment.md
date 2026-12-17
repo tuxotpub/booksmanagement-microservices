@@ -6,6 +6,7 @@ paths:
   - "traefik/**"
   - "keycloak/**"
   - "debezium/**"
+  - "observability/**"
   - "docker/**"
   - "Jenkinsfile"
 ---
@@ -93,11 +94,32 @@ label `traefik.docker.network` (the services: `bm-backend`). That's why these ne
 - author-service gets `KAFKA_BOOTSTRAP_SERVERS=kafka:9092` and `PUBLICATION_GRPC_TARGET=static://publication-service:9090`.
   publication-db runs with `wal_level=logical` (compose `command`).
 
+## Observability (fluent-bit, lgtm)
+
+`fluent-bit` (`fluent/fluent-bit`, pinned, config `observability/fluent-bit/`, shared with the chart) is the services' only
+telemetry endpoint, network `bm-observability`:
+- traces + metrics: `OTLP_ENDPOINT=http://fluent-bit:4318` → `lgtm:4318`. OTLP/HTTP on loopback `${OTLP_HTTP_PORT:-4318}`
+  for services run with `spring-boot:run` (whose compose support starts `fluent-bit` and `lgtm`).
+- logs: the services log ECS JSON to stdout (`LOGGING_STRUCTURED_FORMAT_CONSOLE`); fluent-bit tails
+  `${DOCKER_CONTAINERS_DIR:-/var/lib/docker/containers}` (json-file driver) and keeps the containers whose logging tag is
+  `bm.<service>` (`x-service-logging`: a new service needs `logging: *service-logging`) → Loki `lgtm:3100`. Labels `job`,
+  `service_name`, `service_namespace`; `level`, `trace_id`, `span_id`, `correlationId` are structured metadata (Grafana's
+  trace ↔ log links need `trace_id` there). Read positions: volume `fluent-bit-state`.
+- Its OTLP input rejects a whole metrics push (400) if one histogram has no bucket bounds: `HistogramBucketsMeterFilter`.
+
+`lgtm` (`grafana/otel-lgtm`, pinned): Grafana on 127.0.0.1:`${GRAFANA_HTTP_PORT:-3000}`, volume `lgtm-data` = `/data`.
+Traefik exports to it directly (`tracing`/`metrics` in `traefik/traefik.yml`; `dashboard` entry point excluded).
+Dashboards: `observability/grafana/dashboards/*.json`, provider `observability/grafana/dashboards.yaml`, mounted below
+`/otel-lgtm/grafana/conf/provisioning/dashboards/`; the chart takes the same files through the symlink `files/grafana`.
+Data sources (uids `prometheus`, `tempo`, `loki`) come with the image. Metric names follow the OpenTelemetry semantic
+conventions as Prometheus translates them (`http_server_request_duration_seconds_bucket`, labels `service_name`,
+`http_route`, `job`, `instance`).
+
 ## Jenkins (staging over ssh)
 
 The `Jenkinsfile` builds (`./mvnw package`, optionally `verify`) and builds the images of both compose files on the
 agent. After an approval (`approvers`) it deploys to a staging server over ssh: it copies the compose files and what
-they mount (`traefik/`, `keycloak/`, `debezium/`) to `deploy_dir`, transfers the `bm/*` images (`docker save | ssh …
+they mount (`traefik/`, `keycloak/`, `debezium/`, `observability/`) to `deploy_dir`, transfers the `bm/*` images (`docker save | ssh …
 docker load`; the others are pulled there) and runs `docker compose up -d --no-build` for the application, then for
 `docker-compose.mfe.yaml` (`deploy_mfe`). There is no source tree or registry on the server.
 

@@ -53,7 +53,7 @@ Android Kotlin style). `./mvnw -pl publication-service ktlint:format` fixes the 
 | `e2e-tests/` | Java Playwright E2E, only in the `e2e` profile | `.claude/rules/testing.md` |
 | `frontend-spa/` | Angular 22 single-page app (not in the Maven build) | `frontend-spa/CLAUDE.md` |
 | `frontend-mfe/` | the same UI as Angular 22 micro-frontends (Native Federation) | `frontend-mfe/CLAUDE.md` |
-| compose files, `traefik/`, `keycloak/`, `debezium/`, Dockerfiles, `Jenkinsfile` | Docker stack | `.claude/rules/deployment.md` |
+| compose files, `traefik/`, `keycloak/`, `debezium/`, `observability/`, Dockerfiles, `Jenkinsfile` | Docker stack | `.claude/rules/deployment.md` |
 | `k8s/`, `ci/`, CI pipelines | kind + Helm, Argo CD, GitHub/GitLab CI | `.claude/rules/kubernetes-ci.md` |
 
 ## Change symmetry (the most common miss)
@@ -129,6 +129,14 @@ config/                          OpenApiConfig, SecurityConfig, messaging config
   (`topic-partition@offset`), `OutboxRelay` (`outbox-<row id>`, sent as gRPC metadata `x-request-id`) and
   publication-service's `CorrelationIdServerInterceptor` (set around each listener callback: gRPC switches threads).
   Shown by `logging.pattern.correlation`. JSON logs: `LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs`.
+- Logback setup of both services: common's `logback-spring.xml` (console only: readable pattern or JSON). Levels stay in
+  `application.properties`. A `logback-spring.xml` in a service would replace the shared one: don't add one.
+- **Observability** (common: `spring-boot-starter-opentelemetry`): traces and metrics over OTLP, logs as ECS JSON on stdout
+  (`LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs` in compose/Helm); Fluent Bit (`observability/fluent-bit/`) receives/tails all
+  three and forwards them to `lgtm` (grafana/otel-lgtm, Grafana :3000). No Logback OTLP appender. OTLP is on in the
+  `postgres` profile only (`booksmanager.otlp.enabled`). Never register a Micrometer `FunctionTimer`: Fluent Bit rejects
+  bucketless histograms and with them the whole metrics push (`HistogramBucketsMeterFilter` covers all other timers).
+  Console pattern of local runs: `[correlationId] [traceId-spanId]`. Details: `docs/technical-reference.md#observability-opentelemetry`.
 - No `spring.jpa.show-sql`: use `logging.level.org.hibernate.SQL=DEBUG` (+ `org.hibernate.orm.jdbc.bind=TRACE`).
   Don't log whole aggregates or DTOs at INFO (they contain emails etc.): log ids only.
 

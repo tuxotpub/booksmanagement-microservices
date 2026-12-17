@@ -35,6 +35,12 @@ CORS headers, the realm's origins). Agent `deployment-parity-checker`.
 - Pods set `enableServiceLinks: false` (the Kafka/Debezium images turn `KAFKA_*`/`CONNECT_*` env vars into config).
   `connect-init` is a Job per release revision. The shell and the remotes accept only the MFE's Traefik
   (`networkPolicies.mfeIngressControllerNamespace`). The remotes need the `mfe-strip-prefix` middleware (`ingress.traefikMiddlewares`).
+- Observability: `templates/observability.yaml` (`observability.*`): DaemonSet + Service `fluent-bit` (ConfigMap from
+  `files/fluent-bit` → `observability/fluent-bit/`, the same files as compose; tails `/var/log/containers` of the services,
+  no API access), StatefulSet + Service `lgtm`, Ingress `grafana.localhost`, ConfigMap `lgtm-dashboards` from
+  `files/grafana` → `observability/grafana/`. NetworkPolicies: services → `fluent-bit` → `lgtm` ← ingress controller. The
+  ingress Traefik exports to `lgtm.<namespace>.svc` (`kind/traefik-values.yaml` default; `up.py` and the bootstrap's
+  `traefik` Application set it per namespace).
 - Dashboards: Headlamp for Kubernetes (the Kubernetes Dashboard project is archived), Portainer CE for Docker
   (`docker-compose.tools.yaml`, separate compose project `bm-tools`).
 

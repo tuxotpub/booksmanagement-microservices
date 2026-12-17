@@ -1,14 +1,20 @@
 package org.tuxotpub.booksmanager.common.autoconfigure;
 
+import io.micrometer.core.instrument.config.MeterFilter;
+import io.micrometer.observation.ObservationPredicate;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.Ordered;
+import org.springframework.core.env.Environment;
 import org.tuxotpub.booksmanager.common.aop.LogAop;
 import org.tuxotpub.booksmanager.common.exceptions.RestResponseExceptionHandler;
 import org.tuxotpub.booksmanager.common.logging.CorrelationIdFilter;
+import org.tuxotpub.booksmanager.common.observability.ActuatorObservationPredicate;
+import org.tuxotpub.booksmanager.common.observability.HistogramBucketsMeterFilter;
 
 /**
  * Registers the shared beans of {@code booksmanagement-common} in every service that has it on the classpath
@@ -43,5 +49,22 @@ public class BooksManagementAutoConfiguration {
         FilterRegistrationBean<CorrelationIdFilter> registration = new FilterRegistrationBean<>(new CorrelationIdFilter());
         registration.setOrder(Ordered.HIGHEST_PRECEDENCE);
         return registration;
+    }
+
+    /** Buckets for every timer and summary: needed for percentiles and by Fluent Bit's OTLP input, see the filter. */
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnClass(MeterFilter.class)
+    public HistogramBucketsMeterFilter histogramBucketsMeterFilter() {
+        return new HistogramBucketsMeterFilter();
+    }
+
+    /** No spans/request metrics for the actuator's requests (health checks, probes). */
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnClass(ObservationPredicate.class)
+    @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
+    public ActuatorObservationPredicate actuatorObservationPredicate(Environment environment) {
+        return new ActuatorObservationPredicate(environment.getProperty("management.endpoints.web.base-path", "/actuator"));
     }
 }

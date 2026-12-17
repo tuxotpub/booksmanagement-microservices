@@ -163,7 +163,16 @@ Argo CD deploys the stack from {repo} ({branch}, k8s/argocd/envs/{env_name}.yaml
   Keycloak                http://localhost:18180        demo login: librarian@bm.local / librarian
   Mailpit                 http://localhost:18025
   Traefik dashboard       http://localhost:18080/dashboard/
+  Grafana                 http://grafana.localhost:14200 (logs, metrics, traces), admin / admin
   Headlamp (k8s UI)       http://localhost:18090        token: kubectl --context {CONTEXT} create token headlamp -n headlamp""")
+
+
+def traefik_otlp_endpoints() -> list[str]:
+    """--set arguments: Traefik exports its spans and metrics to the chart's lgtm in the application's namespace
+    (traefik-values.yaml has the default namespace booksmanagement)."""
+    otlp = f"http://lgtm.{NS}.svc.cluster.local:4318"
+    return ["--set", f"tracing.otlp.http.endpoint={otlp}/v1/traces",
+            "--set", f"metrics.otlp.http.endpoint={otlp}/v1/metrics"]
 
 
 def main() -> None:
@@ -198,7 +207,8 @@ def main() -> None:
 
     step("Traefik (ingress controller)")
     h("upgrade", "--install", "traefik", "traefik/traefik", "--version", TRAEFIK_CHART_VERSION,
-      "-n", "traefik", "--create-namespace", "-f", KIND_DIR / "traefik-values.yaml", "--wait", "--timeout", "5m")
+      "-n", "traefik", "--create-namespace", "-f", KIND_DIR / "traefik-values.yaml", *traefik_otlp_endpoints(),
+      "--wait", "--timeout", "5m")
 
     install_headlamp()
 
@@ -244,6 +254,7 @@ Books management on kind ({CONTEXT}, namespace {NS}):
   Keycloak                http://localhost:18180        demo login: librarian@bm.local / librarian
   Mailpit                 http://localhost:18025
   Traefik dashboard       http://localhost:18080/dashboard/
+  Grafana                 http://grafana.localhost:14200 (logs, metrics, traces), admin / admin
   Headlamp (k8s UI)       http://localhost:18090        token: kubectl --context {CONTEXT} create token headlamp -n headlamp""")
 
 

@@ -159,7 +159,7 @@ docker compose up -d --build              # both services (built from source) + 
 **A service run locally against the real infrastructure** (IDE or `spring-boot:run`, profile `postgres`):
 `spring-boot-docker-compose` starts the containers that service needs from `docker-compose.yaml` before the context
 starts, and waits until they are healthy: author-service `author-db`, `kafka`, `keycloak`; publication-service
-`publication-db`, `connect` (+ Kafka), `keycloak`. It is the same compose project as `docker compose up`, so running
+`publication-db`, `connect` (+ Kafka), `keycloak`; both `fluent-bit` (OTLP on localhost:4318) with `lgtm` (Grafana on :3000). It is the same compose project as `docker compose up`, so running
 containers are reused, and they keep running when the service stops (`lifecycle-management=start-only`). Stop the
 service's own container first (`docker compose stop author-service`), or both would consume the same Kafka group and
 relay the same outbox. The compose file is found relative to the working directory (`../docker-compose.yaml`, i.e.
@@ -188,6 +188,48 @@ the shell on `/`, the remotes under `/mfe/<name>/`); the browser calls the APIs 
 CORS answered by the application's Traefik. For
 development: `cd frontend-spa && npm install && npm start`, or `cd frontend-mfe && npm install && npm run start:all`
 (both on :4200, proxying the APIs to the services on :8081/:8082). See each folder's `README.md`.
+
+## Observability (OpenTelemetry)
+
+Centralised logs, metrics and traces with one agent, **Fluent Bit** (`observability/fluent-bit/`, used by compose and the
+Helm chart alike):
+
+```
+author-service      ── traces, metrics: OTLP/HTTP :4318 ──▶ fluent-bit ── OTLP ──▶ lgtm: Tempo, Prometheus ─┐
+publication-service ── logs: JSON on stdout ▶ log file ──▶ (tail)      ── push ──▶ lgtm: Loki ─────────────┴▶ Grafana
+Traefik             ── traces, metrics: OTLP/HTTP ───────────────────────────────▶ lgtm
+```
+
+`lgtm` (`grafana/otel-lgtm`) is a development/demo backend with **Grafana** and the three linked data sources
+(http://localhost:3000, kind http://grafana.localhost:14200, `admin`/`admin`). In production Fluent Bit's outputs point at
+Tempo/Mimir/Loki (or a vendor); the services don't change.
+
+| What | Where |
+|---|---|
+| dependency | `booksmanagement-common`: `spring-boot-starter-opentelemetry` (traces and metrics; no Logback appender) |
+| logs | `logback-spring.xml` (common, console only) with Spring Boot's structured logging, `LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs` in compose and the chart: one JSON object per event with `traceId`, `spanId` and `correlationId`. Fluent Bit tails the container log files (Docker's json-file / `/var/log/containers`), so the last lines of a crashed JVM arrive too, also those that aren't JSON. It resumes after a restart and waits while Loki is down. **A service run locally** (`spring-boot:run`) keeps the readable console, and its logs are not in Loki (its traces and metrics are) |
+| Loki | labels `service_name`, `service_namespace`, `job`; structured metadata `level`, `trace_id`, `span_id`, `correlationId` (no label per id: cardinality); the line is the JSON as logged |
+| histogram buckets | `HistogramBucketsMeterFilter` (common) gives every timer explicit buckets (5 ms to 10 s). Without them percentiles can't be computed and Fluent Bit's OTLP input answers the whole metrics push with 400. Micrometer's `FunctionTimer`s can't have buckets: don't register any. Symptom: `Failed to publish metrics to OTLP receiver` in the service's log, `non-success cmetrics opentelemetry decode result` in Fluent Bit's |
+| Docker access | `fluent-bit` mounts Docker's container directory read-only (`DOCKER_CONTAINERS_DIR`, default `/var/lib/docker/containers`). It holds the logs and configuration (environment variables) of all containers on the host; only lines of containers with the logging tag `bm.<service>` are forwarded |
+| configuration | the "Observability" block of both `application.properties`: endpoints `${booksmanager.otlp.endpoint}/v1/{traces,metrics}`, sampling 100 % (`TRACING_SAMPLING_PROBABILITY`), OpenTelemetry semantic conventions (`management.observations.conventions=opentelemetry`: `http.server.request.duration`, `jvm.memory.used`, …), resource `service.namespace=booksmanagement`, `service.instance.id=$HOSTNAME` (Prometheus `job="booksmanagement/<service>"`, `instance`) |
+| on / off | `booksmanager.otlp.enabled`: off in the default H2 profile (tests, the image's AOT training run), on in `postgres`. Override with `BOOKSMANAGER_OTLP_ENABLED`; endpoint `OTLP_ENDPOINT` (default `http://localhost:4318`) |
+| left out | the actuator's requests (health checks, probes: `ActuatorObservationPredicate`), Spring Security's filter-chain spans, author-service's scheduled relay runs (each gRPC delivery is a trace of its own) |
+| gateway | Traefik exports its spans and metrics (`traefik/traefik.yml`, kind: `k8s/kind/traefik-values.yaml`): a trace starts at the gateway and continues in the service (W3C `traceparent`) |
+| dashboards | `observability/grafana/dashboards/*.json` (provisioned into the folder "Books management"), plus the image's "JVM Overview (OpenTelemetry)" and "RED Metrics" |
+
+What is traced: incoming HTTP requests, outgoing HTTP calls, author-service's gRPC calls and publication-service's gRPC
+server (one trace across both services), author-service's Kafka listener and its dead-letter publishing. Not linked:
+the Debezium path (publication-service's outbox row → Kafka → author-service) starts a new trace in the listener,
+because the outbox carries no trace context (Debezium's outbox router could propagate a `tracingspancontext`
+column), and author-service's relay delivers outbox rows in a trace of its own. No JDBC spans (that would need
+`datasource-micrometer`).
+
+The JSON lines of `docker logs` carry `traceId`, a local run's console shows `[correlationId] [traceId-spanId]`: both lead
+to the trace in Tempo. Readable `docker logs`: `docker logs author-service | jq -r '"\(.["@timestamp"]) \(.log.level) \(.message)"'`.
+In Grafana: a trace → "Logs for this span" (Loki by `trace_id`), a log line → its trace (derived field `trace_id`).
+Useful queries: Loki `{service_name="author-service"} | correlationId="<X-Request-Id>"`, TraceQL
+`{resource.service.namespace="booksmanagement" && status=error}`, PromQL
+`histogram_quantile(0.95, sum by (le, http_route) (rate(http_server_request_duration_seconds_bucket{service_name="author-service"}[5m])))`.
 
 ## Sign-in (Keycloak, OpenID Connect)
 

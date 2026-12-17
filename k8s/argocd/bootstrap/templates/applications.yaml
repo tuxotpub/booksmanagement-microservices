@@ -24,6 +24,14 @@ spec:
         releaseName: {{ $name }}
         valueFiles:
           - $values/k8s/kind/{{ $name }}-values.yaml
+        {{- if eq $name "traefik" }}
+        # spans and metrics to the application's lgtm (traefik-values.yaml assumes the namespace booksmanagement)
+        parameters:
+          - name: tracing.otlp.http.endpoint
+            value: http://lgtm.{{ $.Values.namespace }}.svc.cluster.local:4318/v1/traces
+          - name: metrics.otlp.http.endpoint
+            value: http://lgtm.{{ $.Values.namespace }}.svc.cluster.local:4318/v1/metrics
+        {{- end }}
         {{- if eq $name "traefik-mfe" }}
         # the CRDs belong to the traefik Application (one owner per resource)
         skipCrds: true

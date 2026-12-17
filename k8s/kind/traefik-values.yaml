@@ -22,6 +22,10 @@ ports:
     expose:
       default: true
     nodePort: 30088
+    # no spans/metrics for the dashboard and the probes (as traefik/traefik.yml in compose)
+    observability:
+      tracing: false
+      metrics: false
 
 ingressRoute:
   dashboard:
@@ -40,3 +44,24 @@ providers:
 
 accessLog:
   enabled: true
+
+# Observability: spans and metrics over OTLP/HTTP to the booksmanagement chart's lgtm, like traefik/traefik.yml in
+# compose. The endpoints name the default namespace booksmanagement; up.py (BM_NAMESPACE) and the Argo CD bootstrap
+# (value namespace) set them for the actual one. Traefik
+# starts the trace of every request and passes it on (W3C traceparent) to the services.
+tracing:
+  serviceName: traefik
+  sampleRate: 1.0
+  otlp:
+    enabled: true
+    http:
+      enabled: true
+      endpoint: http://lgtm.booksmanagement.svc.cluster.local:4318/v1/traces
+
+metrics:
+  otlp:
+    enabled: true
+    addRoutersLabels: true
+    http:
+      enabled: true
+      endpoint: http://lgtm.booksmanagement.svc.cluster.local:4318/v1/metrics

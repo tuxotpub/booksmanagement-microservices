@@ -134,6 +134,7 @@ somewhere else. The first time takes several minutes (it downloads and builds a 
 | API documentation (author-service) | http://author-service.localhost:4200/swagger-ui.html |
 | API documentation (publication-service) | http://publication-service.localhost:4200/swagger-ui.html |
 | Traefik dashboard | http://localhost:8080/dashboard/ (second website's Traefik: http://localhost:8088/dashboard/) |
+| Grafana: logs, metrics and traces of both services (user `admin`, password `admin`) | http://localhost:3000 |
 
 The API documentation shows the reading part ("Catalog", open to everyone). The description of the changing part is
 for librarians only, so the API documentation page cannot load it ("Administration" in the list at the top right
@@ -209,6 +210,22 @@ It also installs **Headlamp**, a web dashboard for Kubernetes: http://localhost:
 instead. Argo CD installs the app from the Git repository, with the images that the GitHub pipeline built, and
 updates it by itself after every pipeline run on `master` (`GITOPS=gitlab`: the GitLab pipeline). See
 [k8s/README.md](k8s/README.md#gitops-with-argo-cd).
+
+### See what the services do: logs, metrics, traces (Grafana)
+
+The **logs, metrics and traces** of both services (and the traces and metrics of the Traefik gateway) end up in one
+place. With Docker, open Grafana at http://localhost:3000 (`admin`/`admin`; on Kubernetes http://grafana.localhost:14200):
+
+- **Dashboards → Books management → services overview**: requests per second, errors and response times per API
+  endpoint, the messaging between the services, memory and CPU, and the latest logs and traces of both services.
+- **Explore → Tempo**: one request as a timeline (a "trace"), from Traefik through author-service to publication-service.
+  From a trace you can jump to its log lines, and from a log line (its `trace_id`) to its trace.
+- **Explore → Loki**: search all logs, for example `{service_name="author-service"} |= "NotFound"` or by the
+  `correlationId` the API returned in `X-Request-Id`.
+
+A small agent, `fluent-bit`, collects everything from the services and passes it to one container, `lgtm`
+(grafana/otel-lgtm), which stores and shows it.
+Details: [docs/technical-reference.md](docs/technical-reference.md#observability-opentelemetry).
 
 ### A dashboard for your Docker containers
 

@@ -1,0 +1,6 @@
+# The services' log lines: one JSON object per event (LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs)
+parsers:
+  - name: json_log
+    format: json
+    time_key: "@timestamp"
+    time_format: "%Y-%m-%dT%H:%M:%S.%L%z"

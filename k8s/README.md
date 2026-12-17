@@ -40,6 +40,7 @@ so only rebuilt images roll their pods.
 | Mailpit | http://localhost:18025 | http://localhost:8025 |
 | Traefik dashboard | http://localhost:18080/dashboard/ | http://localhost:8080/dashboard/ |
 | Kubernetes dashboard (Headlamp) | http://localhost:18090 | – |
+| Grafana (logs, metrics, traces; `admin`/`admin`) | http://grafana.localhost:14200 | http://localhost:3000 |
 | Docker dashboard (Portainer) | – | https://localhost:9443 (`docker-compose.tools.yaml`) |
 
 Same demo login as compose: `librarian@bm.local` / `librarian`.
@@ -121,6 +122,8 @@ http://argocd.localhost:14200 (through the application's Traefik), user `admin`,
 | `mfe-traefik` | a second Traefik release `traefik-mfe` (namespace `traefik-mfe`, `kind/traefik-mfe-values.yaml`, ingress class `traefik-mfe`, NodePort 30300) |
 | `traefik` + labels | Traefik from its own chart; `Ingress` resources + Traefik `Middleware`s (`api-cors`, `security-headers`, `compress`, `mfe-strip-prefix`) |
 | `socket-proxy` | not needed (Traefik reads the Kubernetes API) |
+| `fluent-bit` | DaemonSet `fluent-bit` (`observability.fluentBit.*`) with the same configuration (symlink `files/fluent-bit` → `observability/fluent-bit/`) as ConfigMap; tails the services' files in the node's `/var/log/containers`, keeps its read positions in the node's `/var/lib/fluent-bit-<namespace>`. The services get `OTLP_ENDPOINT=http://fluent-bit:4318` and JSON logs. `observability.enabled=false` turns all of it off |
+| `lgtm` (grafana/otel-lgtm) | StatefulSet `lgtm` with a volume (`observability.*`), Ingress `grafana.localhost`, dashboards from `observability/grafana/` (symlink `files/grafana`) as ConfigMap `lgtm-dashboards`; the ingress Traefik exports to it (`kind/traefik-values.yaml`; `up.py` and the Argo CD bootstrap point it at `lgtm.<namespace>.svc`) |
 | tier networks | `NetworkPolicy`s (`networkPolicies.enabled`): default deny ingress plus one allow rule per component (`publication-service-grpc-ingress`: port 9090 from author-service only). kind's CNI enforces them |
 
 Notes:

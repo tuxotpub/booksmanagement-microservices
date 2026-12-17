@@ -1,0 +1,215 @@
+{{- /* The counterpart of compose's fluent-bit and lgtm containers.
+Fluent Bit: one pod per node. Receives the services' traces and metrics (OTLP_ENDPOINT=http://fluent-bit:4318,
+services.yaml), tails their log files on the node, and forwards everything to lgtm. Same configuration as in compose:
+files/fluent-bit (a symlink to observability/fluent-bit/) as a ConfigMap.
+lgtm (grafana/otel-lgtm): OTLP receiver (Collector, 4318) -> Tempo (traces), Prometheus (metrics); Loki (logs, 3100);
+Grafana on http://grafana.localhost:14200 (admin/admin). The ingress controller exports its spans and metrics to it
+(k8s/kind/traefik-values.yaml). The project's dashboards come from files/grafana (a symlink to observability/grafana/)
+as a ConfigMap. Development/demo backend: in production Fluent Bit's outputs point at Tempo/Mimir/Loki or a vendor. */}}
+{{- if .Values.observability.enabled }}
+{{- $o := .Values.observability }}
+{{- $dashboards := .Files.Glob "files/grafana/dashboards/*.json" }}
+{{- $provider := .Files.Get "files/grafana/dashboards.yaml" }}
+{{- $fluentBit := .Files.Glob "files/fluent-bit/*" }}
+{{- /* only the services' containers: /var/log/containers/<pod>_<namespace>_<container>-<id>.log */}}
+{{- $logPaths := list }}
+{{- range $name := keys .Values.services.instances | sortAlpha }}
+{{- $logPaths = append $logPaths (printf "/var/log/containers/*_%s_%s-*.log" $.Release.Namespace $name) }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "fluent-bit") | nindent 2 }}
+data:
+  {{- $fluentBit.AsConfig | nindent 2 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "fluent-bit") | nindent 2 }}
+spec:
+  selector:
+    {{- include "bm.selector" "fluent-bit" | nindent 4 }}
+  ports:
+    - name: otlp-http
+      port: 4318
+      targetPort: otlp-http
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "fluent-bit") | nindent 2 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "bm.selector" "fluent-bit" | nindent 6 }}
+  template:
+    metadata:
+      {{- include "bm.podMetadata" (dict "ctx" $ "name" "fluent-bit" "image" $o.fluentBit.image "checksum" ($fluentBit.AsConfig | sha256sum)) | nindent 6 }}
+    spec:
+      {{- include "bm.podDefaults" $ | nindent 6 }}
+      containers:
+        - name: fluent-bit
+          image: {{ $o.fluentBit.image }}
+          imagePullPolicy: {{ $.Values.imagePullPolicy }}
+          args: ["-c", "/fluent-bit/etc/bm/fluent-bit.yaml"]
+          env:
+            - name: LOG_PATH
+              value: {{ join "," $logPaths | quote }}
+            # the services' pods may start before this one
+            - name: LOG_READ_FROM_HEAD
+              value: "true"
+          ports:
+            - name: otlp-http
+              containerPort: 4318
+            - name: http
+              containerPort: 2020
+          readinessProbe:
+            httpGet: {path: /, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /, port: http}
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          # root (the image's default): the log files on the node are readable by root only
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            {{- toYaml $o.fluentBit.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /fluent-bit/etc/bm
+            # /var/log/containers/*.log are links into /var/log/pods
+            - name: varlog
+              mountPath: /var/log
+              readOnly: true
+            - name: state
+              mountPath: /state
+      volumes:
+        - name: config
+          configMap:
+            name: fluent-bit
+        - name: varlog
+          hostPath: {path: /var/log, type: Directory}
+        # read positions in the log files: on the node, like the files, so a new pod continues where the old one stopped
+        - name: state
+          hostPath: {path: /var/lib/fluent-bit-{{ .Release.Namespace }}, type: DirectoryOrCreate}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "lgtm-dashboards") | nindent 2 }}
+data:
+  dashboards.yaml: |
+    {{- $provider | nindent 4 }}
+  {{- range $path, $_ := $dashboards }}
+  {{ base $path }}: |
+    {{- $.Files.Get $path | nindent 4 }}
+  {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "lgtm") | nindent 2 }}
+spec:
+  selector:
+    {{- include "bm.selector" "lgtm" | nindent 4 }}
+  ports:
+    - name: grafana
+      port: 3000
+      targetPort: grafana
+    - name: otlp-http
+      port: 4318
+      targetPort: otlp-http
+    - name: loki
+      port: 3100
+      targetPort: loki
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "lgtm") | nindent 2 }}
+spec:
+  serviceName: lgtm
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "bm.selector" "lgtm" | nindent 6 }}
+  template:
+    metadata:
+      {{- include "bm.podMetadata" (dict "ctx" $ "name" "lgtm" "image" $o.image "checksum" (cat $provider ($dashboards.AsConfig) | sha256sum)) | nindent 6 }}
+    spec:
+      {{- include "bm.podDefaults" $ | nindent 6 }}
+      containers:
+        - name: lgtm
+          image: {{ $o.image }}
+          imagePullPolicy: {{ $.Values.imagePullPolicy }}
+          ports:
+            - name: grafana
+              containerPort: 3000
+            - name: otlp-http
+              containerPort: 4318
+            - name: loki
+              containerPort: 3100
+          # the image's own check (Grafana, Loki, Tempo, Prometheus and the Collector ready), as its Docker HEALTHCHECK
+          readinessProbe:
+            exec:
+              command: ["/otel-lgtm/docker/healthcheck.sh"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: {path: /api/health, port: grafana}
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          # the image runs as root (its default, like in compose) and writes below /otel-lgtm and /data
+          securityContext:
+            allowPrivilegeEscalation: false
+          resources:
+            {{- toYaml $o.resources | nindent 12 }}
+          volumeMounts:
+            # Prometheus/Tempo/Loki data and Grafana's database
+            - name: data
+              mountPath: /data
+            - name: dashboards
+              mountPath: /otel-lgtm/grafana/conf/provisioning/dashboards/booksmanagement.yaml
+              subPath: dashboards.yaml
+            - name: dashboards
+              mountPath: /otel-lgtm/grafana/conf/provisioning/dashboards/booksmanagement
+      volumes:
+        - name: dashboards
+          configMap:
+            name: lgtm-dashboards
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- with $.Values.persistence.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $o.size }}
+---
+# Grafana on its own host name through the ingress controller, e.g. http://grafana.localhost:14200
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "grafana") | nindent 2 }}
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  rules:
+    - host: {{ $o.grafanaHost }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: lgtm
+                port: {name: grafana}
+{{- end }}

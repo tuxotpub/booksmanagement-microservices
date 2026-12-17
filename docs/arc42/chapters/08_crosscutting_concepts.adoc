@@ -127,8 +127,15 @@ errors are domain exceptions mapped by the service's `*WebExceptionHandler`:
   Ids only at INFO, never whole aggregates (personal data).
 * MDC `correlationId`: from `X-Request-Id` (HTTP), `topic-partition@offset` (Kafka) or `outbox-<row id>` (relay; sent
   as gRPC metadata `x-request-id`, so both services log the call under the same id); echoed in the response and
-  in every problem. Structured JSON logs on demand (`LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs`).
-* Actuator health for Docker health checks; Traefik dashboard; DLTs as the signal for broken events.
+  in every problem. Structured JSON logs in compose and Kubernetes (`LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs`).
+* Telemetry: one agent, Fluent Bit (`observability/fluent-bit/`), between the services and the backend. The services push
+  traces and metrics (`spring-boot-starter-opentelemetry`, OpenTelemetry semantic conventions) to it over OTLP/HTTP and
+  write their logs as JSON (with `traceId`, `spanId`, `correlationId`) to stdout, which it tails: the last lines of a
+  crashed JVM are not lost in an exporter's buffer. Traefik exports the gateway span, so a trace runs gateway →
+  author-service → (gRPC) publication-service. Backend for development: `grafana/otel-lgtm` (Collector, Tempo,
+  Prometheus, Loki, Grafana with linked data sources and the project's dashboard). OTLP export is off in the default
+  H2 profile and tests.
+* Actuator health for Docker health checks (not traced); Traefik dashboard; DLTs as the signal for broken events.
 
 == Testing
 

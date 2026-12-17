@@ -157,6 +157,24 @@ services:
   # extra environment for both (per service: instances.<name>.env), e.g. LOGGING_LEVEL_ORG_TUXOTPUB_BOOKSMANAGER: DEBUG
   env: {}
 
+# Observability (templates/observability.yaml, compose: fluent-bit and lgtm): Fluent Bit (DaemonSet) receives the
+# services' traces and metrics over OTLP and tails their JSON logs, the ingress controller (k8s/kind/traefik-values.yaml)
+# exports to lgtm directly; Grafana (admin/admin) at http://<grafanaHost>:14200 with the dashboards of
+# observability/grafana/. Disabled: the services export nothing (BOOKSMANAGER_OTLP_ENABLED=false) and log plain text.
+observability:
+  enabled: true
+  image: grafana/otel-lgtm:0.43.0
+  grafanaHost: grafana.localhost
+  size: 2Gi
+  resources:
+    requests: {cpu: 100m, memory: 768Mi}
+    limits: {memory: 2Gi}
+  fluentBit:
+    image: fluent/fluent-bit:5.2.2
+    resources:
+      requests: {cpu: 20m, memory: 32Mi}
+      limits: {memory: 128Mi}
+
 frontends:
   resources:
     requests: {cpu: 10m, memory: 16Mi}

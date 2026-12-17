@@ -17,7 +17,20 @@
 # tokens' issuer, the UIs' API/Keycloak URLs, the CORS origin, the realm's redirect URIs on Keycloak's first start),
 # BM_PUBLIC_IP = the address the browser-facing ports bind to (4200, 8180; e.g. 0.0.0.0). The tooling ports
 # (databases, Kafka, Connect, Mailpit) stay on DOCKER_IP (default loopback).
+# Observability: both services push traces and metrics over OTLP to fluent-bit and log JSON to stdout, which fluent-bit
+# tails; it forwards all three to lgtm (grafana/otel-lgtm: OpenTelemetry Collector, Tempo, Prometheus, Loki, Grafana in
+# one container). Traefik exports its spans and metrics to lgtm directly. Grafana on http://localhost:3000
+# (admin/admin), dashboards provisioned from observability/grafana/.
 # Networks are split by tier (see networks: at the end).
+
+# Logging of the two services: fluent-bit finds their lines by the tag bm.<container name> = bm.<service>
+x-service-logging: &service-logging
+  driver: "json-file"
+  options:
+    max-file: "5"
+    max-size: "10m"
+    tag: "bm.{{.Name}}"
+
 services:
   # Read-only, filtered access to the Docker API for Traefik (the Docker socket is never mounted into Traefik).
   socket-proxy:
@@ -59,6 +72,7 @@ services:
       retries: 5
     depends_on:
       - socket-proxy
+      - lgtm
     labels:
       traefik.enable: "true"
       # dashboard + API, only on the loopback-bound "dashboard" entry point
@@ -90,6 +104,7 @@ services:
       - edge
       - backend
       - socket-proxy
+      - observability   # OTLP export of its spans and metrics (traefik/traefik.yml)
 
   # ---- Identity provider -------------------------------------------------------------------------------------------
   keycloak-db:
@@ -163,6 +178,61 @@ services:
       - ${DOCKER_IP:-127.0.0.1}:${MAILPIT_HTTP_PORT:-8025}:8025
     networks:
       - identity
+
+  # ---- Observability ---------------------------------------------------------------------------------------------
+  # The one agent between the services and the backend (observability/fluent-bit/): receives their traces and metrics
+  # (OTLP/HTTP, http://fluent-bit:4318; services run locally use the loopback port 4318) and tails the log files Docker
+  # writes of their stdout, so the last lines of a crashed JVM arrive too. It keeps only containers whose logging tag
+  # is bm.<service> (x-service-logging below). Needs Docker's json-file driver and, read-only, its container directory
+  # (which also holds the other containers' logs and configuration); DOCKER_CONTAINERS_DIR if the data root was moved.
+  # No healthcheck: the image has no shell.
+  fluent-bit:
+    container_name: fluent-bit
+    image: fluent/fluent-bit:5.2.2
+    restart: always
+    command: ["-c", "/fluent-bit/etc/bm/fluent-bit.yaml"]
+    environment:
+      LOG_PATH: /var/lib/docker/containers/*/*-json.log
+      # the services start after it: their files are new and read completely, older files of the host are not
+      LOG_READ_FROM_HEAD: "false"
+    volumes:
+      - ./observability/fluent-bit:/fluent-bit/etc/bm:ro
+      - ${DOCKER_CONTAINERS_DIR:-/var/lib/docker/containers}:/var/lib/docker/containers:ro
+      - fluent-bit-state:/state   # read positions in the log files
+    ports:
+      - ${DOCKER_IP:-127.0.0.1}:${OTLP_HTTP_PORT:-4318}:4318
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL   # root without capabilities: enough to read the root-owned log files
+    depends_on:
+      - lgtm
+    logging: *logging
+    networks:
+      - observability
+
+  # Observability backend for development/demo (one container): OTLP receiver (Collector, 4318 HTTP) -> Tempo (traces),
+  # Prometheus (metrics); Loki (logs, 3100); Grafana with the three as linked data sources (trace -> logs, log ->
+  # trace, exemplars). In production: Tempo/Mimir/Loki (or a vendor) as outputs of fluent-bit; the services don't change.
+  lgtm:
+    container_name: lgtm
+    image: grafana/otel-lgtm:0.43.0
+    restart: always
+    labels:
+      org.springframework.boot.ignore: "true"   # no Spring Boot service connection (see author-db)
+    volumes:
+      # Prometheus/Tempo/Loki data and Grafana's database survive restarts
+      - lgtm-data:/data
+      # the project's dashboards (next to the image's own JVM and RED dashboards)
+      - ./observability/grafana/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/booksmanagement.yaml:ro
+      - ./observability/grafana/dashboards:/otel-lgtm/grafana/conf/provisioning/dashboards/booksmanagement:ro
+    ports:
+      - ${DOCKER_IP:-127.0.0.1}:${GRAFANA_HTTP_PORT:-3000}:3000
+    # health: the image's HEALTHCHECK (Grafana, Loki, Tempo, Prometheus, Collector ready)
+    logging: *logging
+    networks:
+      - observability
 
   author-db:
     container_name: author-db
@@ -320,6 +390,9 @@ services:
       # access tokens: keys from Keycloak (internal URL), issuer = Keycloak as the browser reaches it
       KEYCLOAK_URL: http://keycloak:8080
       KEYCLOAK_ISSUER_URI: http://${BM_PUBLIC_HOST:-localhost}:${KEYCLOAK_HTTP_PORT:-8180}/realms/booksmanagement
+      # traces and metrics (OTLP/HTTP), logs as JSON on stdout: see the observability section of application.properties
+      OTLP_ENDPOINT: http://fluent-bit:4318
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
     # No host port: reached through Traefik (Traefik only routes to it while its HEALTHCHECK reports healthy).
     labels:
       traefik.enable: "true"
@@ -338,12 +411,15 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
-    logging: *logging
+      fluent-bit:
+        condition: service_started
+    logging: *service-logging
     networks:
       - backend
       - author-data
       - messaging
       - identity
+      - observability
 
   publication-service:
     container_name: publication-service
@@ -360,6 +436,8 @@ services:
       SERVER_FORWARD_HEADERS_STRATEGY: framework
       KEYCLOAK_URL: http://keycloak:8080
       KEYCLOAK_ISSUER_URI: http://${BM_PUBLIC_HOST:-localhost}:${KEYCLOAK_HTTP_PORT:-8180}/realms/booksmanagement
+      OTLP_ENDPOINT: http://fluent-bit:4318
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
     labels:
       traefik.enable: "true"
       traefik.docker.network: bm-backend
@@ -376,11 +454,14 @@ services:
     depends_on:
       publication-db:
         condition: service_healthy
-    logging: *logging
+      fluent-bit:
+        condition: service_started
+    logging: *service-logging
     networks:
       - backend
       - publication-data
       - identity
+      - observability
 
   # Two variants of the same UI, side by side for comparison, hosted in the two usual ways:
   #   SPA (frontend-spa/):             http://localhost:4200  here, behind the API gateway (Traefik): same origin as
@@ -421,6 +502,7 @@ networks:
   #   messaging:        kafka, connect, connect-init, author-service (the only Kafka client)
   #   identity:         keycloak, mailpit, both services (token keys)
   #   keycloak-data:    keycloak, keycloak-db
+  #   observability:    fluent-bit, lgtm, both services (OTLP to fluent-bit), traefik (OTLP to lgtm)
   # Fixed names: Traefik refers to them (providers.docker.network in traefik/traefik.yml = bm-edge, and the
   # traefik.docker.network label on the services = bm-backend).
   edge:
@@ -448,6 +530,10 @@ networks:
   keycloak-data:
     name: bm-keycloak-data
     internal: true
+  # Not internal: lgtm (Grafana) and fluent-bit (OTLP for services run locally) publish loopback ports.
+  observability:
+    name: bm-observability
+    driver: bridge
   # only Traefik <-> socket-proxy; no outside access
   socket-proxy:
     internal: true
@@ -457,3 +543,5 @@ volumes:
   # author-db-data:
   # publication-db-data:
   kafka-data:
+  lgtm-data:
+  fluent-bit-state:

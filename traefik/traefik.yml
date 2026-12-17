@@ -13,6 +13,10 @@ entryPoints:
   # Dashboard, API and /ping (healthcheck): published on the host's loopback only.
   dashboard:
     address: ":8080"
+    # no spans/metrics for the dashboard and the /ping healthcheck (every 10 s)
+    observability:
+      tracing: false
+      metrics: false
 
 providers:
   docker:
@@ -36,3 +40,19 @@ log:
   level: INFO
 
 accessLog: {}
+
+# Observability: spans and metrics over OTLP/HTTP to lgtm (docker-compose.yaml). Traefik starts the trace of every
+# request on the web entry point and passes it on (W3C traceparent) to the services, whose spans join it.
+tracing:
+  serviceName: traefik
+  sampleRate: 1.0
+  otlp:
+    http:
+      endpoint: http://lgtm:4318/v1/traces
+
+metrics:
+  otlp:
+    serviceName: traefik
+    addRoutersLabels: true
+    http:
+      endpoint: http://lgtm:4318/v1/metrics

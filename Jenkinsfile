@@ -2,7 +2,7 @@
 // application (docker-compose.yaml) and, optionally, the micro-frontends (docker-compose.mfe.yaml, their own
 // compose project with their own Traefik). The images travel over ssh (docker save | docker load), so the staging
 // server needs Docker with the compose plugin, but no source tree and no build tools; it only gets the compose files
-// and the configuration they mount (traefik/, keycloak/, debezium/).
+// and the configuration they mount (traefik/, keycloak/, debezium/, observability/).
 //
 // The shell steps read the parameters as environment variables (single-quoted Groovy strings: no Groovy
 // interpolation into the shell).
@@ -85,7 +85,7 @@ pipeline {
                 echo "Copying the configuration to ${params.staging_server}:${params.deploy_dir}"
                 sh '''
                     ssh "$user@$staging_server" "mkdir -p '$deploy_dir'"
-                    scp -r docker-compose.yaml docker-compose.mfe.yaml debezium traefik keycloak "$user@$staging_server:$deploy_dir/"
+                    scp -r docker-compose.yaml docker-compose.mfe.yaml debezium traefik keycloak observability "$user@$staging_server:$deploy_dir/"
                 '''
                 echo 'Transferring the images built by this run'
                 script {

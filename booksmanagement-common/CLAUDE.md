@@ -8,6 +8,11 @@ Shared by both services. Deliberately **no** generic base repositories, services
   JDK (no Spring Data types in the application layer). `web/PageDto` + `web/SortParameter`: the HTTP side.
 - `LogAop`: DEBUG trace of the application services.
 - `CorrelationIdFilter`: `X-Request-Id`, MDC `correlationId`.
+- `src/main/resources/logback-spring.xml`: console appender of both services, readable pattern or JSON
+  (`logging.structured.format.console`).
+- `observability/ActuatorObservationPredicate` (no spans/metrics for `/actuator/**`) and `HistogramBucketsMeterFilter`
+  (explicit buckets for every timer/summary: p95 panels, and Fluent Bit rejects histograms without). Brings
+  `spring-boot-starter-opentelemetry` (traces, metrics; logs go to stdout).
 - `security/ApiSecurity` + `KeycloakJwtAuthenticationConverter`: resource server (`.claude/rules/web-api.md`).
 
 **Registration:** nothing scans this module. Don't annotate classes here with `@Component`. Shared beans are declared

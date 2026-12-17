@@ -1,0 +1,13 @@
+# Grafana dashboard provider of the project's dashboards (observability/grafana/dashboards/*.json), next to the
+# JVM and RED dashboards bundled with grafana/otel-lgtm. Mounted into the lgtm container by docker-compose.yaml; the
+# Helm chart provisions the same files from a ConfigMap (k8s/helm/booksmanagement/templates/observability.yaml).
+apiVersion: 1
+providers:
+  - name: booksmanagement
+    folder: Books management
+    type: file
+    disableDeletion: true
+    allowUiUpdates: true
+    options:
+      path: /otel-lgtm/grafana/conf/provisioning/dashboards/booksmanagement
+      foldersFromFilesStructure: false
