@@ -1,11 +1,9 @@
 package org.tuxotpub.booksmanager.author.config;
 
-import java.time.Duration;
-
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.TopicPartition;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.config.TopicBuilder;
@@ -29,26 +27,24 @@ import tools.jackson.core.JacksonException;
  * shrinks an existing topic).
  */
 @Configuration
+@EnableConfigurationProperties(MessagingProperties.class)
 public class KafkaErrorHandlingConfig {
 
     public static final String DEAD_LETTER_TOPIC_SUFFIX = ".DLT";
 
     @Bean
     public DefaultErrorHandler kafkaErrorHandler(
-            KafkaOperations<?, ?> kafkaTemplate,
-            @Value("${booksmanager.messaging.retry-interval:1s}") Duration retryInterval,
-            @Value("${booksmanager.messaging.max-retries:2}") long maxRetries) {
-        return deadLetterErrorHandler(kafkaTemplate, new FixedBackOff(retryInterval.toMillis(), maxRetries));
+            KafkaOperations<?, ?> kafkaTemplate, MessagingProperties properties) {
+        return deadLetterErrorHandler(kafkaTemplate,
+                new FixedBackOff(properties.retryInterval().toMillis(), properties.maxRetries()));
     }
 
     /** {@code publication.events.DLT}; same partition count as the source topic, so a key keeps the same partition number. */
     @Bean
-    public NewTopic publicationEventsDeadLetterTopic(
-            @Value("${booksmanager.messaging.dead-letter.partitions:3}") int partitions,
-            @Value("${booksmanager.messaging.dead-letter.replicas:1}") int replicas) {
+    public NewTopic publicationEventsDeadLetterTopic(MessagingProperties properties) {
         return TopicBuilder.name(PublicationEventListener.TOPIC + DEAD_LETTER_TOPIC_SUFFIX)
-                .partitions(partitions)
-                .replicas(replicas)
+                .partitions(properties.deadLetter().partitions())
+                .replicas(properties.deadLetter().replicas())
                 .build();
     }
 

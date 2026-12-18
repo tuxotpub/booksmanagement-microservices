@@ -2,14 +2,16 @@ package org.tuxotpub.booksmanager.common.autoconfigure;
 
 import io.micrometer.core.instrument.config.MeterFilter;
 import io.micrometer.observation.ObservationPredicate;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.actuate.autoconfigure.endpoint.web.WebEndpointProperties;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
-import org.springframework.core.env.Environment;
 import org.tuxotpub.booksmanager.common.aop.LogAop;
 import org.tuxotpub.booksmanager.common.exceptions.RestResponseExceptionHandler;
 import org.tuxotpub.booksmanager.common.logging.CorrelationIdFilter;
@@ -59,12 +61,19 @@ public class BooksManagementAutoConfiguration {
         return new HistogramBucketsMeterFilter();
     }
 
-    /** No spans/request metrics for the actuator's requests (health checks, probes). */
-    @Bean
-    @ConditionalOnMissingBean
-    @ConditionalOnClass(ObservationPredicate.class)
+    /**
+     * No spans/request metrics for the actuator's requests (health checks, probes). Only with the actuator on the
+     * classpath (both services); the base path is the actuator's own {@code management.endpoints.web.base-path}.
+     */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass({ObservationPredicate.class, WebEndpointProperties.class})
     @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
-    public ActuatorObservationPredicate actuatorObservationPredicate(Environment environment) {
-        return new ActuatorObservationPredicate(environment.getProperty("management.endpoints.web.base-path", "/actuator"));
+    static class ActuatorObservationConfiguration {
+
+        @Bean
+        @ConditionalOnMissingBean
+        ActuatorObservationPredicate actuatorObservationPredicate(ObjectProvider<WebEndpointProperties> properties) {
+            return new ActuatorObservationPredicate(properties.getIfAvailable(WebEndpointProperties::new).getBasePath());
+        }
     }
 }

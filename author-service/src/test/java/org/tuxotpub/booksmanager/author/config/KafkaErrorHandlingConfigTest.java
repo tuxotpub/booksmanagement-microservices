@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 
 import org.apache.kafka.clients.admin.NewTopic;
@@ -72,7 +73,8 @@ class KafkaErrorHandlingConfigTest {
 
     @Test
     void deadLetterTopicIsDeclaredForThePublicationEvents() {
-        NewTopic topic = new KafkaErrorHandlingConfig().publicationEventsDeadLetterTopic(3, 1);
+        NewTopic topic = new KafkaErrorHandlingConfig().publicationEventsDeadLetterTopic(
+                new MessagingProperties(Duration.ZERO, 2, new MessagingProperties.DeadLetter(3, 1)));
         assertThat(topic.name()).isEqualTo("publication.events.DLT");
         assertThat(topic.numPartitions()).isEqualTo(3);
         assertThat(topic.replicationFactor()).isEqualTo((short) 1);

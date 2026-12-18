@@ -32,7 +32,7 @@ application/service/             PublicationSyncService
 adapter/outbound/messaging/      OutboxEventEntity/OutboxJpaRepository, AuthorOutboxEventPublisher (+ outbox payloads),
                                  OutboxRelay (delivers the outbox, applies the replies), PublicationGrpcClient
 adapter/inbound/messaging/       PublicationEventListener (@KafkaListener, dispatches by eventType; wire messages of the other side)
-config/                          PublicationGrpcClientConfig (stub, client, circuit breaker logging), OutboxRelayConfig (@Scheduled),
+config/                          PublicationGrpcClientConfig (stub, client, circuit breaker logging), OutboxRelayConfig (SchedulingConfigurer),
                                  KafkaErrorHandlingConfig
 
 publication-service
@@ -63,7 +63,7 @@ downloads `protoc` + `protoc-gen-grpc-java` (native, glibc) and generates the Ja
   so the publication keeps covering `bm.outbox` even if a migration drops and recreates it. publication-db runs with
   `wal_level=logical`. author-db doesn't need it.
 - **author-service keeps the row until `OutboxRelay` has delivered it** (`seq` identity column = order). The relay
-  (`config/OutboxRelayConfig`, `@Scheduled` every `booksmanager.outbox.relay.interval`, only if
+  (`config/OutboxRelayConfig`, scheduled (`SchedulingConfigurer`) every `booksmanager.outbox.relay.interval` (`OutboxRelayProperties`), only if
   `booksmanager.outbox.relay.enabled`, i.e. the `postgres` profile) takes the oldest 100 rows by `seq`. It calls
   publication-service once per row (`x-request-id` = `outbox-<row id>`, also the MDC `correlationId` on both sides) and
   deletes the row. For an `AuthorPublicationsChanged` it applies the answer (`onAuthorPublicationsConfirmed`/`onAuthorPublicationsRejected`)

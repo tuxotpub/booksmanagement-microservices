@@ -18,8 +18,8 @@ import io.swagger.v3.oas.models.security.SecurityScheme
 import org.springdoc.core.customizers.GlobalOperationCustomizer
 import org.springdoc.core.models.GroupedOpenApi
 import org.springframework.beans.factory.ObjectProvider
-import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.info.BuildProperties
+import org.springframework.boot.security.oauth2.server.resource.autoconfigure.OAuth2ResourceServerProperties
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.core.annotation.AnnotatedElementUtils
@@ -54,7 +54,7 @@ class OpenApiConfig {
 
     @Bean
     fun api(
-        @Value("\${spring.security.oauth2.resourceserver.jwt.issuer-uri}") issuerUri: String,
+        resourceServer: OAuth2ResourceServerProperties,
         buildProperties: ObjectProvider<BuildProperties>
     ): OpenAPI = OpenAPI()
         .info(
@@ -80,7 +80,7 @@ class OpenApiConfig {
                         .scheme("bearer")
                         .bearerFormat("JWT")
                         .description(
-                            "Keycloak access token of realm `booksmanagement` (issuer `$issuerUri`)."
+                            "Keycloak access token of realm `booksmanagement` (issuer `${resourceServer.jwt.issuerUri}`)."
                         )
                 )
                 .addSchemas(PROBLEM, problemSchema())

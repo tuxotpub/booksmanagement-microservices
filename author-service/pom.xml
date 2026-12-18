@@ -146,11 +146,16 @@
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-compiler-plugin</artifactId>
 				<configuration>
-					<!-- after Lombok (from the parent); version from the root dependencyManagement -->
+					<!-- after Lombok (from the parent); versions from the root dependencyManagement / Boot BOM -->
 					<annotationProcessorPaths combine.children="append">
 						<path>
 							<groupId>org.mapstruct</groupId>
 							<artifactId>mapstruct-processor</artifactId>
+						</path>
+						<!-- META-INF/spring-configuration-metadata.json for the booksmanager.* @ConfigurationProperties -->
+						<path>
+							<groupId>org.springframework.boot</groupId>
+							<artifactId>spring-boot-configuration-processor</artifactId>
 						</path>
 					</annotationProcessorPaths>
 					<compilerArgs combine.children="append">
