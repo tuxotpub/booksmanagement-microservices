@@ -65,6 +65,11 @@ frontend-spa:
   variables:
     APP: frontend-spa
 
+frontend-spa-react:
+  extends: .frontend
+  variables:
+    APP: frontend-spa-react
+
 frontend-mfe:
   extends: .frontend
   variables:

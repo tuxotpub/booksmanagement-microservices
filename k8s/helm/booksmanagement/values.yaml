@@ -6,7 +6,7 @@
 # "mailpit") refer to those host names.
 #
 # The defaults fit the kind cluster of k8s/kind/ (host ports = compose ports + 10000, so both stacks can run side by
-# side). Keycloak gets publicUrls.app and publicUrls.mfe as BM_SPA_ORIGIN/BM_MFE_ORIGIN, which the realm file
+# side). Keycloak gets publicUrls.app, .mfe and .react as BM_SPA_ORIGIN/BM_MFE_ORIGIN/BM_REACT_ORIGIN, which the realm file
 # (keycloak/realm-booksmanagement.json) uses as bm-ui's redirect URIs / web origins: other origins need no realm edit,
 # but Keycloak imports the realm on its first start only.
 
@@ -17,6 +17,8 @@ publicUrls:
   app: http://localhost:14200
   # the micro-frontends, behind their own ingress controller (compose: http://localhost:4300)
   mfe: http://localhost:14300
+  # the React SPA, behind the same ingress controller on its own host name (compose: http://react.localhost:4200)
+  react: http://react.localhost:14200
   # Keycloak, its own origin = the tokens' issuer (compose: http://localhost:8180)
   keycloak: http://localhost:18180
 
@@ -188,6 +190,8 @@ frontends:
     limits: {memory: 64Mi}
   spa:
     image: bm/frontend-spa:1.0
+  spaReact:
+    image: bm/frontend-spa-react:1.0
   shell:
     image: bm/shell:1.0
   authorsMfe:

@@ -1,6 +1,7 @@
 {{- /*
-Two variants of the same UI, hosted in the two usual ways (as in compose):
+Three variants of the same UI, hosted in the two usual ways (as in compose):
   SPA (frontend-spa):       behind the ingress (publicUrls.app): same origin as /api, no CORS.
+  React SPA (frontend-spa-react): the same, on its own host name (publicUrls.react).
   micro-frontends (shell):  NOT behind the application's ingress: their own ingress controller (a second Traefik,
                             class ingress.mfeClassName, publicUrls.mfe) routes /mfe/<name>/ to the remotes (prefix
                             stripped) and / to the shell; the browser calls the APIs cross-origin at
@@ -10,6 +11,7 @@ The remotes only serve their files (GET / is a 404 there): their probes use /rem
 {{- $fe := .Values.frontends }}
 {{- $nginx := list
       (dict "name" "frontend-spa" "image" $fe.spa.image "env" (dict "BM_AUTH_URL" .Values.publicUrls.keycloak))
+      (dict "name" "frontend-spa-react" "image" $fe.spaReact.image "env" (dict "BM_AUTH_URL" .Values.publicUrls.keycloak))
       (dict "name" "shell" "image" $fe.shell.image "env" (dict
           "BM_API_URL" (printf "%s/api" .Values.publicUrls.app)
           "BM_AUTH_URL" .Values.publicUrls.keycloak))

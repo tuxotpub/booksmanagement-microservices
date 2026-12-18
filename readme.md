@@ -66,6 +66,7 @@ What each part is:
 | **booksmanagement-common** | Shared code that both programs use (error messages, logging, security). |
 | **publication-grpc-api** | The description (a `.proto` file) of the direct calls the author-service makes to the publication-service. |
 | **frontend-spa** | The website you click on. |
+| **frontend-spa-react** | The *same* website, written with React and Material UI instead of Angular. In Docker: http://react.localhost:4200. |
 | **frontend-mfe** | The *same* website, built in a different way (split into small pieces). Kept for comparison. |
 | **PostgreSQL** | The databases. Each service has its own. |
 | **Kafka** | A message system. The publication-service uses it to tell the author-service about changes. |
@@ -190,7 +191,8 @@ npm start          # http://localhost:4200
 
 The website needs the two services running on ports 8081 and 8082 (Option B, once per service). Port 4200 is also
 the Docker setup's (Option A): stop that first (`docker compose down`), or start with `npx ng serve --port 4201`.
-More details: [frontend-spa/README.md](frontend-spa/README.md) and [frontend-mfe/README.md](frontend-mfe/README.md).
+More details: [frontend-spa/README.md](frontend-spa/README.md), [frontend-spa-react/README.md](frontend-spa-react/README.md)
+(the React version: same commands, `npm start` also on :4200) and [frontend-mfe/README.md](frontend-mfe/README.md).
 
 ### Option D: run everything on Kubernetes (kind)
 
@@ -275,6 +277,7 @@ booksmanagement/
 ├── booksmanagement-common/  Shared backend code (Java)
 ├── publication-grpc-api/    Description of the gRPC calls between the services (.proto)
 ├── frontend-spa/            Website, version 1 (Angular)
+├── frontend-spa-react/      Website, version 1 again (React + Material UI)
 ├── frontend-mfe/            Website, version 2 (Angular, split into pieces)
 ├── e2e-tests/               Browser tests (Java + Playwright)
 ├── keycloak/                Login server setup (users, roles)
@@ -341,7 +344,7 @@ You need to touch several places. Use an existing field (for example `surname`) 
    the same name by itself.
 4. **Database table**: add a new file `src/main/resources/db/migration/V<next number>__add_birth_date.sql`.
    Change both the table **and** its history table in `bm_aud`.
-5. **Website**: update the data files in `frontend-spa` and `frontend-mfe`.
+5. **Website**: update the data files in `frontend-spa`, `frontend-spa-react` and `frontend-mfe`.
 6. **Tests**: add or update tests.
 
 > ⚠️ **Never edit an old migration file** (`V1__...`, `V2__...`). The app checks them at start-up and refuses
@@ -354,7 +357,7 @@ The two services mirror each other. A change in `author-service` usually needs t
 
 ### Something changed in the website?
 
-There are two versions of the website. A change usually goes into **both** `frontend-spa` and `frontend-mfe`.
+There are three versions of the website. A change usually goes into **all of them**: `frontend-spa`, `frontend-spa-react` and `frontend-mfe`.
 
 ---
 
@@ -389,7 +392,7 @@ When you're ready for the details:
 - [docs/technical-reference.md](docs/technical-reference.md): how the services sync (Kafka and gRPC), login and roles in
   detail, error handling, database migrations.
 - [CLAUDE.md](CLAUDE.md): the full list of rules and conventions of the project.
-- [frontend-spa/README.md](frontend-spa/README.md) and [frontend-mfe/README.md](frontend-mfe/README.md): the website.
+- [frontend-spa/README.md](frontend-spa/README.md), [frontend-spa-react/README.md](frontend-spa-react/README.md) and [frontend-mfe/README.md](frontend-mfe/README.md): the website.
 
 ### Words you'll hear
 

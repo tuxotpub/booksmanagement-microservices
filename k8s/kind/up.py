@@ -54,11 +54,12 @@ IMAGES = [
     "bm/author-service:1.0",
     "bm/publication-service:1.0",
     "bm/frontend-spa:1.0",
+    "bm/frontend-spa-react:1.0",
     "bm/shell:1.0",
     "bm/authors-mfe:1.0",
     "bm/publications-mfe:1.0",
 ]
-COMPOSE_SERVICES = ["author-service", "publication-service", "frontend-spa"]
+COMPOSE_SERVICES = ["author-service", "publication-service", "frontend-spa", "frontend-spa-react"]
 MFE_COMPOSE_SERVICES = ["shell", "authors-mfe", "publications-mfe"]
 
 
@@ -159,6 +160,7 @@ Argo CD deploys the stack from {repo} ({branch}, k8s/argocd/envs/{env_name}.yaml
   Argo CD                 http://argocd.localhost:14200 (once Traefik runs), user admin, password:
                           kubectl --context {CONTEXT} -n argocd get secret argocd-initial-admin-secret -o jsonpath='{{.data.password}}' | base64 -d
   SPA + APIs (Traefik)    http://localhost:14200
+  React SPA               http://react.localhost:14200
   micro-frontends         http://localhost:14300 (own Traefik)
   Keycloak                http://localhost:18180        demo login: librarian@bm.local / librarian
   Mailpit                 http://localhost:18025
@@ -250,6 +252,7 @@ def main() -> None:
     print(f"""
 Books management on kind ({CONTEXT}, namespace {NS}):
   SPA + APIs (Traefik)    http://localhost:14200        Swagger UI: http://author-service.localhost:14200/swagger-ui.html
+  React SPA               http://react.localhost:14200
   micro-frontends         http://localhost:14300 (own Traefik)
   Keycloak                http://localhost:18180        demo login: librarian@bm.local / librarian
   Mailpit                 http://localhost:18025

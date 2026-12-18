@@ -80,6 +80,8 @@ spec:
               value: {{ .Values.publicUrls.app | quote }}
             - name: BM_MFE_ORIGIN
               value: {{ .Values.publicUrls.mfe | quote }}
+            - name: BM_REACT_ORIGIN
+              value: {{ .Values.publicUrls.react | quote }}
             - name: KC_HTTP_ENABLED
               value: "true"
             - name: KC_HEALTH_ENABLED

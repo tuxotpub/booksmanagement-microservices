@@ -150,6 +150,7 @@ services:
       # the UIs' origins: placeholders in the realm file (bm-ui's redirect URIs/web origins), resolved on import
       BM_SPA_ORIGIN: http://${BM_PUBLIC_HOST:-localhost}:${BM_HTTP_PORT:-4200}
       BM_MFE_ORIGIN: ${BM_MFE_ORIGIN:-http://${BM_PUBLIC_HOST:-localhost}:${BM_MFE_HTTP_PORT:-4300}}
+      BM_REACT_ORIGIN: http://${BM_REACT_HOST:-react.localhost}:${BM_HTTP_PORT:-4200}
     volumes:
       - ./keycloak/realm-booksmanagement.json:/opt/keycloak/data/import/realm-booksmanagement.json:ro
     ports:
@@ -466,10 +467,13 @@ services:
       - identity
       - observability
 
-  # Two variants of the same UI, side by side for comparison, hosted in the two usual ways:
+  # Three variants of the same UI, side by side for comparison, hosted in the two usual ways:
   #   SPA (frontend-spa/):             http://localhost:4200  here, behind the API gateway (Traefik): same origin as
   #                                    /api, no CORS. Traefik routes any path but /api to it (explicit low priority:
   #                                    the /api routers win).
+  #   React SPA (frontend-spa-react/): http://react.localhost:4200  the same, on its own host name (BM_REACT_HOST;
+  #                                    *.localhost resolves to the loopback in browsers): /api on that host still goes
+  #                                    to the services (their routers outrank priority 2), anything else to it.
   #   micro-frontends (frontend-mfe/): http://localhost:4300  NOT behind this gateway, as if from another host: their
   #                                    own compose project (docker-compose.mfe.yaml) with their own Traefik; the
   #                                    browser calls the APIs cross-origin, this Traefik answers CORS (api-cors).
@@ -494,10 +498,31 @@ services:
     networks:
       - edge
 
+  frontend-spa-react:
+    container_name: frontend-spa-react
+    build:
+      context: frontend-spa-react
+    image: bm/frontend-spa-react:1.0
+    restart: always
+    environment:
+      # Keycloak as the browser reaches it; written into config.js at start (APIs: /api, same origin)
+      BM_AUTH_URL: ${BM_AUTH_URL:-http://${BM_PUBLIC_HOST:-localhost}:${KEYCLOAK_HTTP_PORT:-8180}}
+    # no host port: reached only through Traefik, on its own host name
+    labels:
+      traefik.enable: "true"
+      traefik.http.services.frontend-spa-react.loadbalancer.server.port: "80"
+      traefik.http.routers.frontend-spa-react.entrypoints: web
+      traefik.http.routers.frontend-spa-react.rule: Host(`${BM_REACT_HOST:-react.localhost}`)
+      traefik.http.routers.frontend-spa-react.priority: "2"
+      traefik.http.routers.frontend-spa-react.middlewares: security-headers@docker,compress@docker
+    logging: *logging
+    networks:
+      - edge
+
 networks:
   # Segmented by tier: a container joins only the networks it talks on. Traefik is the only bridge between the
   # UI tier and the services; the UI containers can't reach the services, databases, Kafka or Kafka Connect.
-  #   edge:             traefik + frontend-spa (static files only, the browser calls /api through Traefik)
+  #   edge:             traefik + frontend-spa, frontend-spa-react (static files only, the browser calls /api through Traefik)
   # (The micro-frontends have their own network bm-mfe in docker-compose.mfe.yaml: no route to this stack.)
   #   backend:          traefik + author-service, publication-service (also author-service -> publication-service gRPC)
   #   author-data:      author-service, author-db

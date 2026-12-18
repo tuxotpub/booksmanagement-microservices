@@ -48,7 +48,7 @@ jobs:
     timeout-minutes: 20
     strategy:
       matrix:
-        app: [frontend-spa, frontend-mfe]
+        app: [frontend-spa, frontend-spa-react, frontend-mfe]
     defaults:
       run:
         working-directory: ${{ matrix.app }}

@@ -1,6 +1,6 @@
 {{- /*
 Who may connect to whom, the counterpart of compose's tier networks (ingress side; egress stays open, e.g. DNS):
-  ingress controller -> frontend-spa, author-service, publication-service (the only way in to the services)
+  ingress controller -> frontend-spa, frontend-spa-react, author-service, publication-service (the only way in to the services)
                         (the UI pods can't reach the services, DBs, Kafka, Connect)
   MFE ingress controller -> shell, authors-mfe, publications-mfe (the micro-frontends' own Traefik)
   <service>          -> its database, keycloak; kafka (author-service only)
@@ -21,6 +21,7 @@ Probes come from the kubelet on the node and are not subject to these policies.
        application's / the micro-frontends' ingress controller */}}
 {{- $rules := dict
       "frontend-spa" (dict "ports" (list 80) "from" (list "ingress"))
+      "frontend-spa-react" (dict "ports" (list 80) "from" (list "ingress"))
       "shell" (dict "ports" (list 80) "from" (list "mfe-ingress"))
       "authors-mfe" (dict "ports" (list 80) "from" (list "mfe-ingress"))
       "publications-mfe" (dict "ports" (list 80) "from" (list "mfe-ingress"))

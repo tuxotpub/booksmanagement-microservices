@@ -14,14 +14,14 @@ RULES = [
      "author-service (Java) and publication-service (Kotlin) are structural mirrors: check whether this change needs "
      "its counterpart in the other service (skill mirror-change, agent service-parity-checker)."),
     ("dto", r"/adapter/inbound/web/[^/]*(Dto|Api)\.(java|kt)$",
-     "The REST API is the UI contract: a DTO/API change also goes into frontend-spa/src/app/features/*/data/ and "
-     "frontend-mfe/projects/*/src/app/features/*/data/ (and maybe the E2E selectors)."),
+     "The REST API is the UI contract: a DTO/API change also goes into frontend-spa/src/app/features/*/data/, "
+     "frontend-spa-react/src/features/*/data/ and frontend-mfe/projects/*/src/app/features/*/data/ (and maybe the E2E selectors)."),
     ("migration", r"/db/migration/V\d+__.*\.sql$",
      "Migration: also alter bm_aud.<table>_aud, keep it H2 + PostgreSQL portable, update the entity and its *Row projection."),
     ("proto", r"^publication-grpc-api/.*\.proto$",
      "Proto: backwards compatible only (new field numbers, never reuse/renumber); update the client (author-service) and server (publication-service)."),
-    ("frontend", r"^frontend-(spa|mfe)/",
-     "UI changes usually go into both frontend-spa and frontend-mfe; labels/headings are E2E selectors (e2e-tests)."),
+    ("frontend", r"^frontend-(spa|spa-react|mfe)/",
+     "UI changes usually go into frontend-spa, frontend-spa-react and frontend-mfe; labels/headings are E2E selectors (e2e-tests)."),
     ("compose", r"^(docker-compose[^/]*\.ya?ml|traefik/|keycloak/|debezium/)",
      "Compose-stack change: the Helm chart in k8s/ usually needs the symmetric change (agent deployment-parity-checker)."),
     ("ci", r"^(\.github/workflows/|\.gitlab-ci\.yml)",

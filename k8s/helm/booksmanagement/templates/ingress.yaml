@@ -1,7 +1,8 @@
 {{- /*
 The API gateway and the SPA's entry point (Traefik, see k8s/kind/traefik-values.yaml), as the traefik.* labels in
 compose: /api/authors, /api/admin/authors -> author-service, /api/books, /api/admin/books -> publication-service, any
-other path -> frontend-spa (Traefik ranks routers by rule length, so the /api paths win). The micro-frontends have
+other path -> frontend-spa (Traefik ranks routers by rule length, so the /api paths win); the host of publicUrls.react
+(any path but /api) -> frontend-spa-react. The micro-frontends have
 their own ingress controller (class ingress.mfeClassName, a second Traefik): /mfe/authors/, /mfe/publications/ -> the
 remotes (prefix stripped), any other path -> shell. The middlewares are this chart's Traefik Middleware
 resources, referenced as <namespace>-<name>@kubernetescrd.
@@ -101,6 +102,29 @@ spec:
             backend:
               service:
                 name: frontend-spa
+                port: {name: http}
+---
+# the React SPA on its own host name; /api on that host still matches the api Ingress (longer rule: Host + path)
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "frontend-spa-react") | nindent 2 }}
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+    {{- with $mw.ui }}
+    traefik.ingress.kubernetes.io/router.middlewares: {{ . }}
+    {{- end }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  rules:
+    - host: {{ (urlParse .Values.publicUrls.react).hostname | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend-spa-react
                 port: {name: http}
 ---
 # the micro-frontends' own ingress controller: the shell ...

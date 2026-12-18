@@ -15,7 +15,7 @@ fails with "release version 25 not supported", set `JAVA_HOME` yourself (e.g. `~
 ./mvnw -pl author-service -am test -Dtest='AuthorAdminControllerTest#save_mapsDtoToDomainAndBack' -Dsurefire.failIfNoSpecifiedTests=false
 ./mvnw -pl author-service -am verify -Dtest=NONE -Dsurefire.failIfNoSpecifiedTests=false -Dit.test=AuthorAdminControllerTestIT   # one *IT (failsafe)
 ./mvnw -pl author-service spring-boot:run              # profile dev: PostgreSQL/Kafka/Keycloak started from docker-compose.yaml (spring-boot-docker-compose; needs common installed: ./mvnw install -pl booksmanagement-common)
-docker compose up -d --build                           # services + one PostgreSQL each + Keycloak + Kafka/Debezium + SPA (:4200)
+docker compose up -d --build                           # services + one PostgreSQL each + Keycloak + Kafka/Debezium + SPA (:4200) + React SPA (react.localhost:4200)
 docker compose -f docker-compose.mfe.yaml up -d --build # micro-frontends with their own Traefik (:4300)
 ./mvnw -Pe2e -pl e2e-tests verify                      # Playwright E2E against the running compose stack
 k8s/kind/up.py                                         # same stack on a local kind cluster (Helm), see k8s/README.md
@@ -51,6 +51,7 @@ Android Kotlin style). `./mvnw -pl publication-service ktlint:format` fixes the 
 | `publication-service/` | **Kotlin**, port 8082, `/api/books` + `/api/admin/books`, DB `publication_db`, gRPC server :9090 | `publication-service/CLAUDE.md` |
 | `e2e-tests/` | Java Playwright E2E, only in the `e2e` profile | `.claude/rules/testing.md` |
 | `frontend-spa/` | Angular 22 single-page app (not in the Maven build) | `frontend-spa/CLAUDE.md` |
+| `frontend-spa-react/` | the same UI as a React 19 + MUI 9 single-page app (Vite), compose: http://react.localhost:4200 | `frontend-spa-react/CLAUDE.md` |
 | `frontend-mfe/` | the same UI as Angular 22 micro-frontends (Native Federation) | `frontend-mfe/CLAUDE.md` |
 | compose files, `traefik/`, `keycloak/`, `debezium/`, `observability/`, Dockerfiles, `Jenkinsfile` | Docker stack | `.claude/rules/deployment.md` |
 | `k8s/`, `ci/`, CI pipelines | kind + Helm, Argo CD, GitHub/GitLab CI | `.claude/rules/kubernetes-ci.md` |
@@ -59,8 +60,9 @@ Android Kotlin style). `./mvnw -pl publication-service ktlint:format` fixes the 
 
 - **The two services are structural mirrors** (same packages, class and function names; only Java vs Kotlin idioms
   differ). A change in one usually needs the symmetric change in the other. Skill `mirror-change`, agent `service-parity-checker`.
-- **A UI change goes into both frontends.** The REST API is the UI's contract: a DTO change means changing
-  `frontend-spa/src/app/features/*/data/` and `frontend-mfe/projects/*/src/app/features/*/data/` (and possibly the E2E selectors).
+- **A UI change goes into all three frontends.** The REST API is the UI's contract: a DTO change means changing
+  `frontend-spa/src/app/features/*/data/`, `frontend-spa-react/src/features/*/data/` and
+  `frontend-mfe/projects/*/src/app/features/*/data/` (and possibly the E2E selectors).
 - **A compose change usually needs the symmetric change in the Helm chart** (env vars, images, ports, CORS headers,
   realm origins). Agent `deployment-parity-checker`.
 - **The pipelines `.github/workflows/ci.yml` and `.gitlab-ci.yml` stay in step**; their logic lives in `ci/*.py`.

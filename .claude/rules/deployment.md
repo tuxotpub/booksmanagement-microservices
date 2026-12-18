@@ -31,13 +31,17 @@ No local `./mvnw package` is needed before `docker compose build`. Tests are ski
    used at start-up via `-XX:AOTCache` (~3.3 s instead of ~8.7 s container start, at the cost of ~150 MB of image).
    `spring.context.exit` only works as a `-D` system property, not as an env var.
 
-The root `.dockerignore` keeps `frontend-spa/`, `frontend-mfe/`, the compose files, `debezium/`, `target/`, `.git`, IDE
+The root `.dockerignore` keeps `frontend-spa/`, `frontend-spa-react/`, `frontend-mfe/`, the compose files, `debezium/`, `target/`, `.git`, IDE
 files etc. out of the context. **If you add a module, add its pom/src `COPY` lines to both Dockerfiles.**
 
 ## The two UIs
 
 - `frontend-spa` (from `frontend-spa/Dockerfile`) is part of `docker-compose.yaml`, **behind** the API gateway (same
   origin as `/api`, no CORS): Traefik routes any path but `/api` to it.
+- `frontend-spa-react` (from `frontend-spa-react/Dockerfile`, React + MUI) is in `docker-compose.yaml` the same way, on its
+  own host name `${BM_REACT_HOST:-react.localhost}` (router priority 2, so the `/api` routers still win there): 
+  http://react.localhost:4200. Keycloak gets its origin as `BM_REACT_ORIGIN` (realm placeholder); the chart's
+  counterpart is `publicUrls.react` + Ingress `frontend-spa-react` with a host rule.
 - The micro-frontends `shell`, `authors-mfe`, `publications-mfe` (from `frontend-mfe/Dockerfile`, one target each) are a
   **separate compose project**, `docker-compose.mfe.yaml` (`name: bm-mfe`), as if hosted elsewhere. They have their own
   Traefik `mfe-traefik` (`traefik:v3.6`, config `traefik/mfe/`: static `traefik.yml` + routes `routes.yml`, **file

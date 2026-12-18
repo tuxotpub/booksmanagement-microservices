@@ -59,7 +59,7 @@
     {
       "clientId": "bm-ui",
       "name": "Books Manager UI",
-      "description": "The SPA and the micro-frontends (origins: BM_SPA_ORIGIN/BM_MFE_ORIGIN of the Keycloak container, plus the compose and kind defaults): public client, authorization code + PKCE",
+      "description": "The SPAs (Angular, React) and the micro-frontends (origins: BM_SPA_ORIGIN/BM_REACT_ORIGIN/BM_MFE_ORIGIN of the Keycloak container, plus the compose and kind defaults): public client, authorization code + PKCE",
       "enabled": true,
       "publicClient": true,
       "standardFlowEnabled": true,
@@ -70,22 +70,28 @@
       "redirectUris": [
         "${BM_SPA_ORIGIN:http://localhost:4200}/*",
         "${BM_MFE_ORIGIN:http://localhost:4300}/*",
+        "${BM_REACT_ORIGIN:http://react.localhost:4200}/*",
         "http://localhost:4200/*",
         "http://localhost:4300/*",
+        "http://react.localhost:4200/*",
         "http://localhost:14200/*",
-        "http://localhost:14300/*"
+        "http://localhost:14300/*",
+        "http://react.localhost:14200/*"
       ],
       "webOrigins": [
         "${BM_SPA_ORIGIN:http://localhost:4200}",
         "${BM_MFE_ORIGIN:http://localhost:4300}",
+        "${BM_REACT_ORIGIN:http://react.localhost:4200}",
         "http://localhost:4200",
         "http://localhost:4300",
+        "http://react.localhost:4200",
         "http://localhost:14200",
-        "http://localhost:14300"
+        "http://localhost:14300",
+        "http://react.localhost:14200"
       ],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "${BM_SPA_ORIGIN:http://localhost:4200}/*##${BM_MFE_ORIGIN:http://localhost:4300}/*##http://localhost:4200/*##http://localhost:4300/*##http://localhost:14200/*##http://localhost:14300/*"
+        "post.logout.redirect.uris": "${BM_SPA_ORIGIN:http://localhost:4200}/*##${BM_MFE_ORIGIN:http://localhost:4300}/*##${BM_REACT_ORIGIN:http://react.localhost:4200}/*##http://localhost:4200/*##http://localhost:4300/*##http://react.localhost:4200/*##http://localhost:14200/*##http://localhost:14300/*##http://react.localhost:14200/*"
       },
       "protocolMappers": [
         {

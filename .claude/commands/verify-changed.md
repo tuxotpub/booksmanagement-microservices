@@ -7,7 +7,7 @@ allowed-tools: Bash(git status:*), Bash(git diff:*), Bash(./mvnw:*), Bash(npm:*)
 2. Choose the checks:
    - `booksmanagement-common/` or `publication-grpc-api/` or the root `pom.xml` → `./mvnw verify` (everything).
    - otherwise for each changed service → `./mvnw -pl <services comma-separated> -am verify`.
-   - `frontend-spa/` → `npm run lint && npm test && npm run build` there; `frontend-mfe/` → the same there
+   - `frontend-spa/` → `npm run lint && npm test && npm run build` there; `frontend-spa-react/`, `frontend-mfe/` → the same there
      (ESLint fails on errors: report them as failures).
    - `k8s/` → `python3 ci/check-charts.py` (needs helm; skip with a note if it is missing).
    - Only docs/`.claude`/compose files changed → say so and run nothing.

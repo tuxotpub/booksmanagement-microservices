@@ -187,8 +187,9 @@ curl -X PUT -H 'Content-Type: application/json' --data @debezium/publication-out
   http://localhost:8083/connectors/publication-outbox-connector/config
 ```
 
-The web UI exists in two variants, kept side by side for comparison: `frontend-spa/` (one Angular 22 single-page app)
-at http://localhost:4200 and `frontend-mfe/` (Angular 22 micro-frontends: a shell plus an authors and a publications
+The web UI exists in three variants, kept side by side for comparison: `frontend-spa/` (one Angular 22 single-page app)
+at http://localhost:4200, `frontend-spa-react/` (the same single-page app in React 19 + MUI 9, built with Vite) behind the
+same Traefik on its own host name http://react.localhost:4200, and `frontend-mfe/` (Angular 22 micro-frontends: a shell plus an authors and a publications
 remote, loaded with Native Federation) at http://localhost:4300. With docker compose the SPA runs behind
 **Traefik** (the API gateway: `/api/authors`, `/api/books`, `/api/admin/…`, the SPA on `/`; dashboard at
 http://localhost:8080/dashboard/; Swagger UI at http://author-service.localhost:4200/swagger-ui.html and

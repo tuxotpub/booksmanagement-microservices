@@ -19,7 +19,7 @@ CORS headers, the realm's origins). Agent `deployment-parity-checker`.
   ids as the `imageIds` value (a pod annotation, so rebuilt images roll the pods; tags stay `1.0`).
 - kind host ports = compose ports + 10000 (SPA/API 14200, MFE 14300, Keycloak 18180, Mailpit 18025, Traefik dashboard
   18080, Headlamp 18090), so both stacks can run at once. `publicUrls` in `values.yaml` must match `kind/cluster.yaml`. The
-  chart passes `publicUrls.app`/`.mfe` to Keycloak as `BM_SPA_ORIGIN`/`BM_MFE_ORIGIN` (the realm's `bm-ui` origin placeholders, as in compose).
+  chart passes `publicUrls.app`/`.mfe`/`.react` to Keycloak as `BM_SPA_ORIGIN`/`BM_MFE_ORIGIN`/`BM_REACT_ORIGIN` (the realm's `bm-ui` origin placeholders, as in compose). The React SPA has its own Ingress with a host rule (`react.localhost`).
 - Per-service values in `services.instances.<name>`: `kafka: true` (gets `KAFKA_BOOTSTRAP_SERVERS`, may reach Kafka),
   `env` (author-service: `PUBLICATION_GRPC_TARGET`), `grpc: {port, clients}` (publication-service: Service port `grpc` +
   a NetworkPolicy `<name>-grpc-ingress` from the clients only). `logicalDecoding` on a database lets `connect` reach it.
@@ -49,7 +49,7 @@ CORS headers, the realm's origins). Agent `deployment-parity-checker`.
 `.github/workflows/ci.yml` and `.gitlab-ci.yml` do the same thing: **keep the two pipeline files in step.** Their logic
 lives in `ci/*.py` (Python 3, stdlib only, shared).
 
-- test: `./mvnw verify`, both frontends' `npm test` + build, `ci/check-charts.py` (lints the charts and renders them with
+- test: `./mvnw verify`, the frontends' (`frontend-spa`, `frontend-spa-react`, `frontend-mfe`) lint + `npm test` + build, `ci/check-charts.py` (lints the charts and renders them with
   every `k8s/argocd/envs/*.yaml`).
 - On master (GitLab: the default branch), `ci/publish-images.py` builds the compose images and pushes the `bm/*` ones as
   `<registry>/<name>:<12-char commit>` (GHCR `ghcr.io/<owner>/<repo>`, `$CI_REGISTRY_IMAGE`). Then `ci/gitops-deploy.py`

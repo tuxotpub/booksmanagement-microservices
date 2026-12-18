@@ -10,7 +10,7 @@ Scope: `$ARGUMENTS` (default: uncommitted changes, `git diff HEAD` + untracked f
    - `service-parity-checker`, if a service, common or the proto changed;
    - `deployment-parity-checker`, if compose/traefik/keycloak/debezium/Dockerfiles or `k8s/` changed;
    - `conventions-reviewer`, if Java/Kotlin/SQL main code changed.
-   Check for SPA ⇄ MFE gaps yourself: a changed file under `frontend-spa/src/app/features/<f>/` without the counterpart under
-   `frontend-mfe/projects/*/src/app/features/<f>/`, or the other way round.
+   Check for SPA ⇄ React ⇄ MFE gaps yourself: a changed file under `frontend-spa/src/app/features/<f>/` without the
+   counterpart under `frontend-spa-react/src/features/<f>/` and `frontend-mfe/projects/*/src/app/features/<f>/`, or the other way round.
 3. Merge their findings into one list, most important first: file:line, what's missing or wrong, the suggested fix.
    Drop duplicates. Don't apply fixes unless the user asks.
