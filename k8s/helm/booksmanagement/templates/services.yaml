@@ -38,6 +38,8 @@ spec:
         runAsNonRoot: true
         runAsUser: 100    # spring (see the service's Dockerfile)
         runAsGroup: 101
+      # graceful shutdown: preStop sleep + Spring's shutdown phases (20s each) must end before SIGKILL
+      terminationGracePeriodSeconds: {{ $.Values.services.terminationGracePeriodSeconds }}
       # like compose's depends_on: Flyway needs the database at start-up
       initContainers:
         {{- include "bm.waitForDb" (dict "ctx" $ "host" $svc.database) | nindent 8 }}
@@ -95,6 +97,10 @@ spec:
             - name: grpc
               containerPort: {{ .port }}
             {{- end }}
+          # keeps serving while the ingress and kube-proxy drop the terminating pod's endpoint, then SIGTERM
+          lifecycle:
+            preStop:
+              sleep: {seconds: {{ $.Values.services.preStopSleepSeconds }}}
           startupProbe:
             httpGet: {path: /actuator/health/liveness, port: http}
             periodSeconds: 5

@@ -377,6 +377,8 @@ services:
       dockerfile: author-service/Dockerfile
     image: bm/author-service:1.0
     restart: always
+    # graceful shutdown: docker stop waits 10s by default before SIGKILL, Spring up to 20s per phase
+    stop_grace_period: 30s
     environment:
       SPRING_PROFILES_ACTIVE: dev   # environment: dev (demo data), stage or prod
       DATASOURCE_URL: jdbc:postgresql://author-db:5432/author_db
@@ -428,6 +430,7 @@ services:
       dockerfile: publication-service/Dockerfile
     image: bm/publication-service:1.0
     restart: always
+    stop_grace_period: 30s
     environment:
       SPRING_PROFILES_ACTIVE: dev
       DATASOURCE_URL: jdbc:postgresql://publication-db:5432/publication_db

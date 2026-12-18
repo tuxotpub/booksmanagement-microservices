@@ -116,7 +116,7 @@ http://argocd.localhost:14200 (through the application's Traefik), user `admin`,
 | `connect` | Deployment (offsets/configs in Kafka topics) |
 | `connect-init` | Job `connect-init-<revision>`. It waits for Connect and both services' readiness, deletes the obsolete `author-outbox-connector`, then `PUT`s publication-service's connector |
 | `keycloak`, `mailpit` | Deployments, NodePort Services (own origins, not behind the ingress, as in compose) |
-| `author-service`, `publication-service` | Deployments; probes on `/actuator/health/liveness` and `/readiness`. publication-service's Service also has the port `grpc` (9090, author-service's calls; no ingress route) |
+| `author-service`, `publication-service` | Deployments; probes on `/actuator/health/liveness` and `/readiness`. Graceful shutdown: a 5s `preStop` sleep, then SIGTERM, `terminationGracePeriodSeconds: 45` (values `services.preStopSleepSeconds`/`terminationGracePeriodSeconds`). publication-service's Service also has the port `grpc` (9090, author-service's calls; no ingress route) |
 | `frontend-spa` | Deployment, behind the ingress (`/`) |
 | `shell`, `authors-mfe`, `publications-mfe` (`docker-compose.mfe.yaml`) | Deployments behind the MFE's own ingress controller (`/`, `/mfe/authors/`, `/mfe/publications/`) |
 | `mfe-traefik` | a second Traefik release `traefik-mfe` (namespace `traefik-mfe`, `kind/traefik-mfe-values.yaml`, ingress class `traefik-mfe`, NodePort 30300) |
