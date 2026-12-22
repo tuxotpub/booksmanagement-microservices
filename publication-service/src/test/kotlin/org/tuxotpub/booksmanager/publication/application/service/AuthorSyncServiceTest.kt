@@ -1,6 +1,5 @@
 package org.tuxotpub.booksmanager.publication.application.service
 
-import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.InjectMocks
@@ -9,10 +8,13 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.any
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
+import org.tuxotpub.booksmanager.publication.application.port.outbound.PublicationEventPublisherPort
 import org.tuxotpub.booksmanager.publication.application.port.outbound.PublicationRepositoryPort
 import org.tuxotpub.booksmanager.publication.domain.Author
-import org.tuxotpub.booksmanager.publication.domain.AuthorPublicationsReply
+import org.tuxotpub.booksmanager.publication.domain.AuthorPublicationsConfirmed
+import org.tuxotpub.booksmanager.publication.domain.AuthorPublicationsRejected
 import org.tuxotpub.booksmanager.publication.domain.Publication
 import org.tuxotpub.booksmanager.publication.domain.author
 import org.tuxotpub.booksmanager.publication.domain.authors
@@ -22,6 +24,9 @@ class AuthorSyncServiceTest {
 
     @Mock
     private lateinit var publicationRepository: PublicationRepositoryPort
+
+    @Mock
+    private lateinit var eventPublisher: PublicationEventPublisherPort
 
     @InjectMocks
     private lateinit var syncService: AuthorSyncService
@@ -53,7 +58,7 @@ class AuthorSyncServiceTest {
         whenever(publicationRepository.findByIsbn("p1")).thenReturn(publication(1, 3))
         whenever(publicationRepository.findByIsbn("p2")).thenReturn(publication(2, 3, 9))
 
-        val reply = syncService.onAuthorPublicationsChanged(
+        syncService.onAuthorPublicationsChanged(
             i9,
             addedIsbns = isbns(1),
             removedIsbns = isbns(2)
@@ -62,11 +67,8 @@ class AuthorSyncServiceTest {
         verify(publicationRepository).save(publication(1, 3, 9)) // linked as confirmed
         verify(publicationRepository).save(publication(2, 3))
         // removals need no reply; the confirmed publications come with their details
-        assertThat(
-            reply
-        ).isEqualTo(
-            AuthorPublicationsReply("i9", confirmedPublications = listOf(publication(1, 3)))
-        )
+        verify(eventPublisher).publish(AuthorPublicationsConfirmed("i9", setOf(publication(1, 3))))
+        verify(eventPublisher, never()).publish(any<AuthorPublicationsRejected>())
     }
 
     @Test
@@ -97,18 +99,15 @@ class AuthorSyncServiceTest {
         whenever(publicationRepository.findByIsbn("p1")).thenReturn(publication(1, 9))
         whenever(publicationRepository.findByIsbn("p2")).thenReturn(publication(2))
 
-        val reply = syncService.onAuthorPublicationsChanged(
+        syncService.onAuthorPublicationsChanged(
             i9,
             addedIsbns = isbns(1),
             removedIsbns = isbns(2)
         )
 
         verify(publicationRepository, never()).save(any())
-        assertThat(
-            reply
-        ).isEqualTo(
-            AuthorPublicationsReply("i9", confirmedPublications = listOf(publication(1, 9)))
-        ) // retry: same reply
+        // retry: same reply
+        verify(eventPublisher).publish(AuthorPublicationsConfirmed("i9", setOf(publication(1, 9))))
     }
 
     @Test
@@ -132,7 +131,7 @@ class AuthorSyncServiceTest {
         whenever(publicationRepository.findByIsbn("p404")).thenReturn(null)
         whenever(publicationRepository.findByIsbn("p405")).thenReturn(null)
 
-        val reply = syncService.onAuthorPublicationsChanged(
+        syncService.onAuthorPublicationsChanged(
             i9,
             addedIsbns = isbns(1, 404),
             removedIsbns = isbns(405)
@@ -140,16 +139,9 @@ class AuthorSyncServiceTest {
 
         // the known publication is still linked
         verify(publicationRepository).save(publication(1, 9))
+        verify(eventPublisher).publish(AuthorPublicationsConfirmed("i9", setOf(publication(1))))
         // unknown removal: nothing to reject
-        assertThat(
-            reply
-        ).isEqualTo(
-            AuthorPublicationsReply(
-                "i9",
-                listOf(publication(1)),
-                rejectedPublicationIsbns = isbns(404)
-            )
-        )
+        verify(eventPublisher).publish(AuthorPublicationsRejected("i9", isbns(404)))
     }
 
     @Test
@@ -162,7 +154,7 @@ class AuthorSyncServiceTest {
         whenever(publicationRepository.findByIsbn("p2")).thenReturn(publication(2, 3))
         whenever(publicationRepository.findByIsbn("p404")).thenReturn(null)
 
-        val reply = syncService.onAuthorPublicationsChanged(
+        syncService.onAuthorPublicationsChanged(
             renamed,
             emptySet(),
             emptySet(),
@@ -173,7 +165,7 @@ class AuthorSyncServiceTest {
             .copy(authors = linkedSetOf(author("i3"), renamed), pendingAuthorIsnis = isnis(9))
         verify(publicationRepository).save(stillPending)
         verify(publicationRepository, never()).save(publication(2, 3))
-        assertThat(reply).isEqualTo(AuthorPublicationsReply("i9"))
+        verifyNoInteractions(eventPublisher) // nothing added: no reply
     }
 
     @Test

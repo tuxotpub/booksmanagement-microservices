@@ -10,13 +10,14 @@ read-only commands (`git diff`, `git status`, `git log`, `ls`).
 Context (read the root `CLAUDE.md`, `author-service/CLAUDE.md`, `publication-service/CLAUDE.md` first):
 - author-service = Java (records, Lombok, MapStruct, `Optional`), publication-service = Kotlin (data classes, extension
   functions, nullable types). Same package layout under `org.tuxotpub.booksmanager.{author,publication}`.
-- Name mapping: `Author*` ⇄ `Publication*` (aggregate), reference `Publication` ⇄ reference `Author`, `isni` ⇄ `isbn`,
+- Name mapping: `Author*` ⇄ `Publication*` (aggregate; also the saga replies `PublicationAuthorsConfirmed/Rejected` ⇄
+  `AuthorPublicationsConfirmed/Rejected`), reference `Publication` ⇄ reference `Author`, `isni` ⇄ `isbn`,
   `PublicationSync*` ⇄ `AuthorSync*`, `/api/authors` ⇄ `/api/books`, `TestPublications` ⇄ `TestAuthors`.
-- **Intentional asymmetries, not gaps:** author-service has the Kafka listener, `KafkaErrorHandlingConfig`/DLT,
-  `OutboxRelay`, `OutboxRelayConfig`, `PublicationGrpcClient(+Config)`, `adapter/mapping/IgnoreAuthorMethods`,
-  `PublicationAuthorsConfirmed/Rejected`, outbox rows kept until relayed. publication-service has `AuthorSyncGrpcService`,
-  `CorrelationIdServerInterceptor`, `AuthorPublicationsReply`, outbox rows deleted at once (Debezium),
-  `grpcAuthorization`. Migration version numbers differ. Aggregate-specific fields (an author's name vs a publication's title) differ.
+- Messaging is symmetric: both have `bm.outbox` (Debezium, row deleted at once) + `bm.reply_outbox` (`OutboxRelay`),
+  two Kafka listeners (`PublicationEventListener` ⇄ `AuthorEventListener`, `PublicationReplyListener` ⇄ `AuthorReplyListener`), `KafkaErrorHandlingConfig`/DLT beans,
+  `OutboxRelayConfig`/`OutboxRelayProperties`, `MessagingProperties`.
+- **Intentional asymmetries, not gaps:** author-service has `adapter/mapping/IgnoreAuthorMethods` (MapStruct); its
+  inbound wire messages are separate records, publication-service's are data classes in `AuthorEventListener.kt`/`AuthorReplyListener.kt`. Aggregate-specific fields (an author's name vs a publication's title) differ.
 
 Procedure:
 1. Get the change: the scope you were given, else `git diff HEAD --stat` + `git status --porcelain`.

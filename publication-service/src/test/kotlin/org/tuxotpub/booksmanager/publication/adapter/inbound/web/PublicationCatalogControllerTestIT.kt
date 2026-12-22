@@ -17,12 +17,10 @@ import org.tuxotpub.booksmanager.publication.adapter.inbound.web.TestTokens.cont
  * [PublicationCatalogController] on a running server (random port) with the full application: security filter chain,
  * correlation filter, exception handlers, Jackson settings, Flyway-migrated H2 seeded by data.sql. Called over HTTP
  * with [RestTestClient]. Read only: relies on the seed publications isbn1–isbn5 only, so publications created by
- * other tests don't matter. Every request is anonymous unless stated otherwise: the catalog is public. The gRPC
- * server binds a random port (not 9090).
+ * other tests don't matter. Every request is anonymous unless stated otherwise: the catalog is public.
  */
 @SpringBootTest(
-    webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-    properties = ["spring.grpc.server.port=0"]
+    webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT
 )
 @AutoConfigureRestTestClient
 @Import(TestTokens.Config::class)
@@ -72,7 +70,7 @@ class PublicationCatalogControllerTestIT {
     }
 
     @Test
-    fun findByIsbn_unknown_isANotFoundProblem() {
+    fun findByIsbn_unknown_isNotFoundProblem() {
         client.get().uri("$CATALOG/no-such-isbn").header("X-Request-Id", "catalog-it-1").exchange()
             .expectStatus().isNotFound
             .expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
@@ -85,7 +83,7 @@ class PublicationCatalogControllerTestIT {
     }
 
     @Test
-    fun findByIsbn_tooLong_isABadRequest() {
+    fun findByIsbn_tooLong_isBadRequest() {
         get("$CATALOG/${"x".repeat(MAX_LENGTH + 1)}")
             .expectStatus().isBadRequest
             .expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
@@ -130,7 +128,7 @@ class PublicationCatalogControllerTestIT {
     }
 
     @Test
-    fun findAll_unknownSort_isABadRequest() {
+    fun findAll_unknownSort_isBadRequest() {
         get("$CATALOG?sort=id")
             .expectStatus().isBadRequest
             .expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
@@ -138,7 +136,7 @@ class PublicationCatalogControllerTestIT {
     }
 
     @Test
-    fun findAll_pageParametersOutOfRange_areABadRequest() {
+    fun findAll_pageParametersOutOfRange_areBadRequest() {
         get("$CATALOG?size=101")
             .expectStatus().isBadRequest
             .expectBody().jsonPath("$.errors[0].field").isEqualTo("size")
@@ -151,7 +149,7 @@ class PublicationCatalogControllerTestIT {
     }
 
     @Test
-    fun findAll_nonNumericPage_isABadRequestWithoutTheValue() {
+    fun findAll_nonNumericPage_isBadRequestWithoutTheValue() {
         get("$CATALOG?page=abc")
             .expectStatus().isBadRequest
             .assertBodyLacks("abc")
@@ -191,7 +189,7 @@ class PublicationCatalogControllerTestIT {
     }
 
     @Test
-    fun findByAuthorIsni_invalidParameters_areABadRequest() {
+    fun findByAuthorIsni_invalidParameters_areBadRequest() {
         get("$CATALOG/author/$SEED_1?sort=authors")
             .expectStatus().isBadRequest
             .expectBody().jsonPath("$.errors[0].field").isEqualTo("sort")

@@ -1,5 +1,5 @@
 @startuml
-title Event processing fails: retries and dead-letter topic (author-service, the only Kafka consumer)
+title Record processing fails: retries and dead-letter topic (author-service shown; publication-service mirrors it on author.events/author.replies)
 autonumber
 queue "publication.events" as T
 participant "PublicationEventListener" as L

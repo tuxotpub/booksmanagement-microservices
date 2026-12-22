@@ -77,10 +77,13 @@ package "publication-service :: domain (Kotlin data classes)" {
     removedAuthorIsnis : Set<String>
     keptAuthorIsnis : Set<String>
   }
-  class AuthorPublicationsReply <<reply>> {
+  class AuthorPublicationsConfirmed <<reply>> {
     authorIsni : String
-    confirmedPublications : List<Publication>
-    rejectedPublicationIsbns : Set<String>
+    publications : Set<Publication details>
+  }
+  class AuthorPublicationsRejected <<reply>> {
+    authorIsni : String
+    publicationIsbns : Set<String>
   }
 }
 
@@ -96,9 +99,10 @@ Publication ..> ReferenceStatus
 APub .. Publication : "copy of, by ISBN\n(no foreign key)"
 PAuth .. Author : "copy of, by ISNI\n(no foreign key)"
 AuthorPublicationsChanged ..> PublicationAuthorsChanged : "mirror"
-AuthorPublicationsChanged ..> AuthorPublicationsReply : "answered by (gRPC)"
-PublicationAuthorsChanged ..> PublicationAuthorsConfirmed : "answered by"
-PublicationAuthorsChanged ..> PublicationAuthorsRejected : "answered by"
+AuthorPublicationsChanged ..> AuthorPublicationsConfirmed : "answered by (publication.replies)"
+AuthorPublicationsChanged ..> AuthorPublicationsRejected : "answered by (publication.replies)"
+PublicationAuthorsChanged ..> PublicationAuthorsConfirmed : "answered by (author.replies)"
+PublicationAuthorsChanged ..> PublicationAuthorsRejected : "answered by (author.replies)"
 
 note bottom of ReferenceStatus
   Each service has its own copy of ReferenceStatus.

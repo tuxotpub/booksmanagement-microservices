@@ -15,18 +15,14 @@ Per layer, mirroring the main packages:
   responses (no internals leaked). Standalone MockMvc doesn't apply `application.properties` (e.g.
   `fail-on-unknown-properties`) or the correlation filter: test those in `*ServiceIntegrationTest`.
 - `adapter/outbound/persistence/*EntityMapperTest`: plain unit tests of the merge logic (kept rows, back references).
-- `adapter/inbound/messaging/PublicationEventListenerTest` (author-service): the listener with a real `JsonMapper`, use case mocked.
+- `adapter/inbound/messaging/PublicationEventListenerTest`, `PublicationReplyListenerTest` / `AuthorEventListenerTest`,
+  `AuthorReplyListenerTest`: the listener with a real `JsonMapper`, use case mocked.
   Tests call the listener bean with a `ConsumerRecord` directly (listeners don't auto-start in tests).
-- `config/KafkaErrorHandlingConfigTest` (author-service): retries, then dead-letters; unparsable payloads are dead-lettered at
+- `config/KafkaErrorHandlingConfigTest` (both): retries, then dead-letters; unparsable payloads are dead-lettered at
   once. Uses a mocked `KafkaOperations` (`handleOne`).
-- `adapter/outbound/messaging/PublicationGrpcClientTest` (author-service): the client against a fake `AuthorSyncImplBase`
-  on an in-process server (`grpc-inprocess`), in a small Spring context (`@SpringJUnitConfig`, `@EnableAspectJAutoProxy`,
-  Resilience4j's retry/circuit breaker auto-configurations) so the annotations' aspects proxy the client; it loads
-  `application.properties` with shorter delays and a smaller window, and a fresh context per test (`@DirtiesContext`):
-  retries, deadline, circuit opening and closing. `OutboxRelayTest`: order, stop at the first failure, poison rows dropped.
-  Tests call `OutboxRelay.relayPending()` directly.
-- `adapter/inbound/grpc/AuthorSyncGrpcServiceTest` (publication-service): the service + interceptor on an in-process
-  server, use case mocked (status mapping, correlation id).
+- `adapter/outbound/messaging/OutboxRelayTest` (both): mocked `KafkaOperations` (completed/failed futures): topic, key,
+  `eventType` header, order, stop at the first unacknowledged send, poison rows dropped. Tests call
+  `OutboxRelay.relayPending()` directly.
 - `config/SeedDataScriptTest`: Flyway + `data.sql`, then a restart (the script inserts nothing) against a fresh in-memory H2.
 - `adapter/inbound/web/*ControllerTestIT`: one per controller, `@SpringBootTest(webEnvironment = RANDOM_PORT)` +
   `@AutoConfigureRestTestClient`, called over HTTP with `RestTestClient` (not MockMvc) against the seeded H2, with the real
@@ -36,14 +32,13 @@ Per layer, mirroring the main packages:
   (`@ConditionalOnMissingBean`). A `@MockitoBean JwtDecoder` fails because there are three candidate beans. `TestTokens`
   also has the JSON path assertion helpers. Run by **failsafe** (`integration-test`/`verify`, not `test`; the root
   `pluginManagement` sets `classesDirectory` so it tests the classes, not the repackaged jar). They use their own keys
-  (author ISNIs `991…`, ISBNs `admin-it-…`) and delete them again. publication-service sets `spring.grpc.server.port=0`.
+  (author ISNIs `991…`, ISBNs `admin-it-…`) and delete them again.
   Run one: `./mvnw -pl author-service -am verify -Dtest=NONE -Dsurefire.failIfNoSpecifiedTests=false -Dit.test=AuthorAdminControllerTestIT`.
 - `*ServiceIntegrationTest`: `@SpringBootTest` + `MockMvc` against H2 seeded by `data.sql`, including Envers audit row
-  counts. Outbox payloads are captured with `@MockitoSpyBean OutboxJpaRepository` (`saveAndFlush` calls), because the
-  rows are deleted (publication-service: in the same transaction; author-service: by the relay). author-service mocks
-  `PublicationGrpcClient` (`@MockitoBean`, knows every ISBN except `unknown*`) and runs the relay explicitly.
-  publication-service's test starts an extra in-process gRPC server (`spring.grpc.server.inprocess.name`, network port 0)
-  and calls it with a real stub. Assertions depend on the seed data. Mutating tests use fresh rows with their own
+  counts. Outbox payloads are captured with `@MockitoSpyBean OutboxJpaRepository`/`ReplyOutboxJpaRepository`
+  (`saveAndFlush` calls), because the rows are deleted (changes: in the same transaction; replies: by the relay). The
+  other side's events and replies are handed to the listener bean directly (`ConsumerRecord` with the `eventType`
+  header); `KafkaTemplate` is a `@MockitoBean` (sends acknowledged, or failed futures) and the relay runs explicitly. Assertions depend on the seed data. Mutating tests use fresh rows with their own
   ISNIs/ISBNs (`isni(n)` builds test ISNIs) so the seed data stays intact.
 - `HexagonalArchitectureTest` (root package of each service, ArchUnit on the main classes): onion rule (adapters never
   depend on each other, `config` exempt as the composition root), adapters use ports and never `application.service`,
@@ -62,7 +57,7 @@ Per layer, mirroring the main packages:
   no application, only `Playwright`/`Browser` beans, `E2eProperties` (`e2e.*`) and `BooksApi` = a `RestClient` on
   `e2e.api-url` (default `http://localhost:4200/api`) for set-up, checks and clean-up. `e2e.base-url` = the UI under
   test, default the SPA on `http://localhost:4200`.
-- It needs the compose stack (Kafka/Debezium and the gRPC call for the saga test). Each test gets its own
+- It needs the compose stack (Kafka, Debezium and both outbox relays for the saga test). Each test gets its own
   `BrowserContext`, uses a random suffix for names/emails/ISBNs, deletes what it created, and writes a trace to
   `target/playwright-traces`.
 - Selectors are roles, labels and texts of the Angular templates (`getByLabel(..., exact)`: "Name" would also match

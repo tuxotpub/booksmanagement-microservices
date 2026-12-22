@@ -1,11 +1,10 @@
-# Build from the repository root (the service needs the parent pom, booksmanagement-common and publication-grpc-api):
+# Build from the repository root (the service needs the parent pom and booksmanagement-common):
 #   docker build -f publication-service/Dockerfile -t bm/publication-service .
 
 ARG JAVA_VERSION=25
 
 # ---- 1. build: compile the service and the modules it depends on --------------------------------------------
-# Not Alpine: publication-grpc-api runs protoc and protoc-gen-grpc-java, native binaries from Maven Central built
-# for glibc. Only this stage; the runtime image stays Alpine.
+# The full (glibc) JDK image for the build only; the runtime image stays Alpine.
 FROM eclipse-temurin:${JAVA_VERSION}-jdk AS build
 WORKDIR /workspace
 
@@ -14,12 +13,10 @@ WORKDIR /workspace
 COPY mvnw pom.xml ./
 COPY .mvn .mvn
 COPY booksmanagement-common/pom.xml booksmanagement-common/
-COPY publication-grpc-api/pom.xml publication-grpc-api/
 COPY author-service/pom.xml author-service/
 COPY publication-service/pom.xml publication-service/
 
 COPY booksmanagement-common/src booksmanagement-common/src
-COPY publication-grpc-api/src publication-grpc-api/src
 COPY publication-service/src publication-service/src
 
 # ~/.m2 (Maven distribution + dependencies) is a BuildKit cache mount: kept across builds, not in the image.
@@ -43,7 +40,7 @@ WORKDIR /application
 
 # Least to most frequently changing, so a code change only rebuilds the last small layer:
 # third-party libs, Boot loader, SNAPSHOT libs, then the application layer (this service's classes plus the
-# reactor modules booksmanagement-common and publication-grpc-api, which Spring Boot layers as application code).
+# reactor module booksmanagement-common, which Spring Boot layers as application code).
 COPY --from=extract /extract/extracted/dependencies/ ./
 COPY --from=extract /extract/extracted/spring-boot-loader/ ./
 COPY --from=extract /extract/extracted/snapshot-dependencies/ ./
@@ -52,18 +49,18 @@ COPY --from=extract /extract/extracted/application/ ./
 # JDK 25 AOT cache (JEP 514): a training run that starts the context and exits, recording loaded/linked classes so
 # the real start-up is faster. A mismatch at run time only disables the cache. There is no database at build time
 # (H2 is test-only): the training run gets a PostgreSQL URL it never connects to (Hikari connects lazily, Hibernate
-# skips JDBC metadata, no Flyway, no SQL init) and no OTLP export.
+# skips JDBC metadata, no Flyway, no SQL init) and no Kafka, outbox relay or OTLP export.
 RUN java -XX:AOTCacheOutput=app.aot -Dspring.context.exit=onRefresh \
         -Dspring.datasource.url=jdbc:postgresql://localhost:5432/aot -Dspring.datasource.username=aot \
         -Dspring.datasource.password=aot -Dspring.flyway.enabled=false -Dspring.sql.init.mode=never \
         -Dspring.jpa.database-platform=org.hibernate.dialect.PostgreSQLDialect \
         -Dspring.jpa.properties.hibernate.boot.allow_jdbc_metadata_access=false \
-        -Dbooksmanager.otlp.enabled=false \
+        -Dspring.kafka.listener.auto-startup=false -Dspring.kafka.admin.auto-create=false \
+        -Dbooksmanager.outbox.relay.enabled=false -Dbooksmanager.otlp.enabled=false \
         -jar application.jar
 
 USER spring
-# 8082 HTTP, 9090 gRPC (author-service's saga calls; internal network only)
-EXPOSE 8082 9090
+EXPOSE 8082
 ENV JAVA_OPTS="-Xmx256m"
 HEALTHCHECK --interval=15s --timeout=3s --start-period=30s --retries=5 \
     CMD wget -qO- http://localhost:8082/actuator/health | grep -q '"status":"UP"' || exit 1

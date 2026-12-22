@@ -13,7 +13,7 @@ import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator
 class SeedDataScriptTest {
 
     private val dataSource = DriverManagerDataSource(
-        "jdbc:h2:mem:seed-${UUID.randomUUID()};DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE",
+        "jdbc:h2:mem:seed-${UUID.randomUUID()};DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE;MODE=PostgreSQL",
         "sa",
         ""
     )

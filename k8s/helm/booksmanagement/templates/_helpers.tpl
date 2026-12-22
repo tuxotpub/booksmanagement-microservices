@@ -68,6 +68,11 @@ once images.registry is set (other images unchanged). Call with (dict "ctx" $ "i
 {{ .Values.publicUrls.keycloak }}/realms/booksmanagement
 {{- end }}
 
+{{/* Kafka's bootstrap address: every broker, so a client starts while one of them is down. */}}
+{{- define "bm.kafkaBootstrap" -}}
+{{- range $i := until (int .Values.kafka.replicas) }}{{ if $i }},{{ end }}kafka-broker-{{ $i }}.kafka-headless:9092{{ end }}
+{{- end }}
+
 {{/* NetworkPolicy peers: one podSelector per component name of the list. */}}
 {{- define "bm.from" -}}
 {{- range . }}

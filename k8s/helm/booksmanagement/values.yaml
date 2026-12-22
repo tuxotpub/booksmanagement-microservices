@@ -80,6 +80,7 @@ postgres:
       database: author_db
       username: postgres
       password: postgres
+      logicalDecoding: true   # wal_level=logical for Debezium (it publishes author-service's outbox)
       # persistent: true
     publication-db:
       database: publication_db
@@ -108,13 +109,17 @@ mailpit:
     requests: {cpu: 10m, memory: 32Mi}
     limits: {memory: 128Mi}
 
+# KRaft cluster, every node broker and controller. Topics have 3 replicas, a write needs 2 of them.
 kafka:
   image: apache/kafka:4.1.1
-  # fixed: the KRaft storage on the volume is formatted for it once and reused
+  # at least 3 (the replication factor); odd, for the controller quorum. Choose it before the first start: the quorum's
+  # voters are static, and existing partitions are not moved to added brokers.
+  replicas: 3
+  # fixed: the KRaft storage on the volumes is formatted for it once and reused
   clusterId: 3kmMA2JXSw-RM6LVTQc7PQ
   heapOpts: -Xms256m -Xmx512m
-  size: 2Gi
-  resources:
+  size: 2Gi   # per node
+  resources:   # per node
     requests: {cpu: 100m, memory: 512Mi}
     limits: {memory: 1Gi}
 
@@ -124,7 +129,7 @@ connect:
   resources:
     requests: {cpu: 100m, memory: 512Mi}
     limits: {memory: 1Gi}
-  # registers the connector (files/debezium = debezium/*.json, database password from postgres.instances)
+  # registers the connectors (files/debezium = debezium/*.json, database password from postgres.instances)
   init:
     image: curlimages/curl:8.17.0
 
@@ -133,6 +138,9 @@ services:
   # environment = Spring profile of both services: dev (demo data, every request traced), stage (no demo data) or
   # prod (no demo data, 10 % of the requests traced); all three on PostgreSQL (application-<profile>.properties)
   environment: dev
+  # pods per service, at least 3 (else the chart fails). The topics have 6 partitions: pods beyond 6 serve requests
+  # but consume no messages.
+  replicas: 3
   # G1 explicitly: the images' JDK AOT cache (Dockerfile training run) is recorded with G1, which the JVM picks on a
   # big machine. Under a memory limit below ~1.8 GB it would pick SerialGC, can't map the cache's archived heap and
   # exits ("Unable to use AOT cache").
@@ -150,19 +158,13 @@ services:
       port: 8081
       database: author-db
       apiPaths: [/api/authors, /api/admin/authors]
-      kafka: true   # consumes publication.events
-      env:
-        # delivers its outbox to publication-service's gRPC server
-        PUBLICATION_GRPC_TARGET: static://publication-service:9090
+      kafka: true   # consumes publication.events/.replies, sends author.replies
     publication-service:
       image: bm/publication-service:1.0
       port: 8082
       database: publication-db
       apiPaths: [/api/books, /api/admin/books]
-      # gRPC server (internal only: no ingress route); clients = who may connect (NetworkPolicy)
-      grpc:
-        port: 9090
-        clients: [author-service]
+      kafka: true   # consumes author.events/.replies, sends publication.replies
   # extra environment for both (per service: instances.<name>.env), e.g. LOGGING_LEVEL_ORG_TUXOTPUB_BOOKSMANAGER: DEBUG
   env: {}
 

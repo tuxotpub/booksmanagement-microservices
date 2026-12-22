@@ -32,7 +32,7 @@ class HexagonalArchitectureTest {
             .domainServices("..publication.application.port..")
             .applicationServices("..publication.application.service..")
             .adapter("inbound web", "..publication.adapter.inbound.web..")
-            .adapter("inbound grpc", "..publication.adapter.inbound.grpc..")
+            .adapter("inbound messaging", "..publication.adapter.inbound.messaging..")
             .adapter("outbound persistence", "..publication.adapter.outbound.persistence..")
             .adapter("outbound messaging", "..publication.adapter.outbound.messaging..")
             .ignoreDependency(resideInAPackage("..publication.config.."), alwaysTrue())

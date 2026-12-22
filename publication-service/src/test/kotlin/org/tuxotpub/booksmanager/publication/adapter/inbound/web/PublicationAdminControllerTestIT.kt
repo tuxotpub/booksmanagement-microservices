@@ -24,11 +24,10 @@ import org.tuxotpub.booksmanager.publication.adapter.inbound.web.TestTokens.cont
  * with [RestTestClient]; the bearer tokens are decoded by the test `JwtDecoder` of [TestTokens.Config] (no Keycloak needed).
  * Mutating tests use their own publications (ISBNs `admin-it-…`) and delete them again, so the seed data stays
  * intact. The outbox rows are deleted in the same transaction (Debezium reads the WAL), so the outbox isn't checked
- * here (see PublicationServiceIntegrationTest). The gRPC server binds a random port (not 9090).
+ * here (see PublicationServiceIntegrationTest).
  */
 @SpringBootTest(
-    webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-    properties = ["spring.grpc.server.port=0"]
+    webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT
 )
 @AutoConfigureRestTestClient
 @Import(TestTokens.Config::class)
@@ -127,7 +126,7 @@ class PublicationAdminControllerTestIT {
     }
 
     @Test
-    fun save_existingIsbn_isAConflict() {
+    fun save_existingIsbn_isConflict() {
         post(LIBRARIAN, publication("isbn1"))
             .expectStatus().isEqualTo(409)
             .expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
@@ -137,7 +136,7 @@ class PublicationAdminControllerTestIT {
     }
 
     @Test
-    fun save_withoutIsbn_isABadRequest() {
+    fun save_withoutIsbn_isBadRequest() {
         post(LIBRARIAN, """{"title":"t","authors":[${ref(SEED_1)}]}""")
             .expectStatus().isBadRequest
             .expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
@@ -147,14 +146,18 @@ class PublicationAdminControllerTestIT {
     }
 
     @Test
-    fun save_withoutAuthors_isABadRequest() {
-        post(LIBRARIAN, """{"isbn":"admin-it-no-authors","title":"t","authors":[]}""")
-            .expectStatus().isBadRequest
-            .expectBody().jsonPath("$.detail").isEqualTo("authors: must not be empty")
+    fun save_withoutAuthors_createsThePublication() {
+        val isbn = "admin-it-no-authors"
+        post(LIBRARIAN, """{"isbn":"$isbn","title":"t","authors":[]}""")
+            .expectStatus().isOk
+            .expectBody().jsonPath("$.authors.length()").isEqualTo(0)
+        getPublication(isbn).expectStatus().isOk
+
+        deletePublication(isbn)
     }
 
     @Test
-    fun save_blankAuthorReference_isABadRequest() {
+    fun save_blankAuthorReference_isBadRequest() {
         post(
             LIBRARIAN,
             """{"isbn":"admin-it-blank-ref","title":"t","authors":[{"isni":" ","name":"n","surname":"s","email":"e@admin-it.test"}]}"""
@@ -164,7 +167,7 @@ class PublicationAdminControllerTestIT {
     }
 
     @Test
-    fun save_tooLongField_isABadRequestWithoutTheValue() {
+    fun save_tooLongField_isBadRequestWithoutTheValue() {
         val longTitle = "x".repeat(MAX_LENGTH + 1)
         val response = post(
             LIBRARIAN,
@@ -175,7 +178,7 @@ class PublicationAdminControllerTestIT {
     }
 
     @Test
-    fun save_invalidReleaseDate_isABadRequest() {
+    fun save_invalidReleaseDate_isBadRequest() {
         post(
             LIBRARIAN,
             """{"isbn":"admin-it-date","title":"t","releaseDate":"2020-12-24","authors":[${ref(
@@ -187,7 +190,7 @@ class PublicationAdminControllerTestIT {
     }
 
     @Test
-    fun save_unknownProperty_isABadRequestWithoutParserInternals() {
+    fun save_unknownProperty_isBadRequestWithoutParserInternals() {
         val response = post(
             LIBRARIAN,
             """{"id":1,"isbn":"admin-it-id","title":"t","authors":[${ref(SEED_1)}]}"""
@@ -242,7 +245,7 @@ class PublicationAdminControllerTestIT {
     }
 
     @Test
-    fun update_invalidBody_isABadRequest() {
+    fun update_invalidBody_isBadRequest() {
         put(LIBRARIAN, """{"isbn":"isbn1","title":"","authors":[${ref(SEED_1)}]}""")
             .expectStatus().isBadRequest
             .expectBody().jsonPath("$.errors[0].field").isEqualTo("title")

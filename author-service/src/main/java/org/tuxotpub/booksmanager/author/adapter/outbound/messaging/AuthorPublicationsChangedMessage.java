@@ -1,38 +1,40 @@
 package org.tuxotpub.booksmanager.author.adapter.outbound.messaging;
 
 import java.util.List;
-
 import org.tuxotpub.booksmanager.author.domain.AuthorPublicationsChanged;
 
 /**
- * Outbox payload (JSON) of {@link AuthorPublicationsChanged}, read back by {@link OutboxRelay} and sent as the gRPC
- * request of publication-grpc-api. Keep the outbox payloads readable by the relay of the next version: rows may wait
- * in the table across a deployment (rows of the version before the author's details have none: null, lists empty).
- * They carry public keys (author ISNI, publication ISBN) and the author's details, never database ids.
+ * Wire format (JSON) of {@link AuthorPublicationsChanged} on topic {@code author.events}: the
+ * outbox payload, which Debezium publishes as-is. Keep the wire formats stable (add fields only):
+ * publication-service reads them, and reply rows may wait in {@code bm.reply_outbox} across a
+ * deployment. They carry public keys (author ISNI, publication ISBN) and the author's details,
+ * never database ids.
  */
 public record AuthorPublicationsChangedMessage(
-        String isni,
-        String name,
-        String surname,
-        String email,
-        List<String> addedIsbns,
-        List<String> removedIsbns,
-        List<String> keptIsbns) {
+    String isni,
+    String name,
+    String surname,
+    String email,
+    List<String> addedIsbns,
+    List<String> removedIsbns,
+    List<String> keptIsbns) {
 
-    public AuthorPublicationsChangedMessage {
-        addedIsbns = addedIsbns == null ? List.of() : List.copyOf(addedIsbns);
-        removedIsbns = removedIsbns == null ? List.of() : List.copyOf(removedIsbns);
-        keptIsbns = keptIsbns == null ? List.of() : List.copyOf(keptIsbns);
-    }
+  /** Copies the lists; an absent one becomes empty. */
+  public AuthorPublicationsChangedMessage {
+    addedIsbns = addedIsbns == null ? List.of() : List.copyOf(addedIsbns);
+    removedIsbns = removedIsbns == null ? List.of() : List.copyOf(removedIsbns);
+    keptIsbns = keptIsbns == null ? List.of() : List.copyOf(keptIsbns);
+  }
 
-    public static AuthorPublicationsChangedMessage of(AuthorPublicationsChanged event) {
-        return new AuthorPublicationsChangedMessage(
-                event.authorIsni(),
-                event.name(),
-                event.surname(),
-                event.email(),
-                event.addedPublicationIsbns().stream().sorted().toList(),
-                event.removedPublicationIsbns().stream().sorted().toList(),
-                event.keptPublicationIsbns().stream().sorted().toList());
-    }
+  /** Converts the event, with sorted ISBNs. */
+  public static AuthorPublicationsChangedMessage of(AuthorPublicationsChanged event) {
+    return new AuthorPublicationsChangedMessage(
+        event.authorIsni(),
+        event.name(),
+        event.surname(),
+        event.email(),
+        event.addedPublicationIsbns().stream().sorted().toList(),
+        event.removedPublicationIsbns().stream().sorted().toList(),
+        event.keptPublicationIsbns().stream().sorted().toList());
+  }
 }

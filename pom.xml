@@ -12,7 +12,6 @@
 
 	<modules>
 		<module>booksmanagement-common</module>
-		<module>publication-grpc-api</module>
 		<module>author-service</module>
 		<module>publication-service</module>
 	</modules>
@@ -42,18 +41,11 @@
 		<!-- not managed by the Spring Boot BOM -->
 		<springdoc.version>3.2.1</springdoc.version>
 		<spring-boot-admin.version>4.1.6</spring-boot-admin.version>
-		<!-- @Retry/@CircuitBreaker of author-service's gRPC client of publication-service -->
-		<resilience4j.version>2.4.0</resilience4j.version>
 		<mockito-kotlin.version>6.4.0</mockito-kotlin.version>
 		<mapstruct.version>1.6.3</mapstruct.version>
 		<playwright.version>1.65.2</playwright.version>
 		<archunit.version>1.5.1</archunit.version>
 		<jacoco.version>0.8.16</jacoco.version>
-		<!-- protoc and its gRPC plugin (publication-grpc-api): same versions as the protobuf-java / grpc-java the
-		     Spring Boot BOM manages (BOM imports don't carry properties) -->
-		<protobuf.version>4.36.2</protobuf.version>
-		<grpc.version>1.84.1</grpc.version>
-		<protobuf-maven-plugin.version>5.1.12</protobuf-maven-plugin.version>
 		<!-- static analysis: Google Java Style (Checkstyle's bundled google_checks.xml), Kotlin via ktlint -->
 		<maven-checkstyle-plugin.version>3.6.0</maven-checkstyle-plugin.version>
 		<checkstyle.version>14.5.0</checkstyle.version>
@@ -91,16 +83,6 @@
 				<groupId>org.tuxotpub</groupId>
 				<artifactId>booksmanagement-common</artifactId>
 				<version>${project.version}</version>
-			</dependency>
-			<dependency>
-				<groupId>org.tuxotpub</groupId>
-				<artifactId>publication-grpc-api</artifactId>
-				<version>${project.version}</version>
-			</dependency>
-			<dependency>
-				<groupId>io.github.resilience4j</groupId>
-				<artifactId>resilience4j-spring-boot4</artifactId>
-				<version>${resilience4j.version}</version>
 			</dependency>
 			<dependency>
 				<groupId>org.springdoc</groupId>
@@ -260,11 +242,6 @@
 					</executions>
 				</plugin>
 				<plugin>
-					<groupId>io.github.ascopes</groupId>
-					<artifactId>protobuf-maven-plugin</artifactId>
-					<version>${protobuf-maven-plugin.version}</version>
-				</plugin>
-				<plugin>
 					<groupId>org.apache.maven.plugins</groupId>
 					<artifactId>maven-clean-plugin</artifactId>
 					<version>${maven-clean-plugin.version}</version>
@@ -329,7 +306,7 @@
 					<violationSeverity>error</violationSeverity>
 					<failOnViolation>true</failOnViolation>
 					<includeTestSourceDirectory>true</includeTestSourceDirectory>
-					<!-- hand-written sources only: not the protobuf/gRPC code generated into target/ -->
+					<!-- hand-written sources only: not the code generated into target/ -->
 					<sourceDirectories>
 						<sourceDirectory>${project.build.sourceDirectory}</sourceDirectory>
 					</sourceDirectories>
@@ -373,11 +350,16 @@
 							<haltOnFailure>false</haltOnFailure>
 							<rules>
 								<rule>
-									<element>METHOD</element>
+									<!-- per class: generated getters etc. don't each need a test -->
+									<element>CLASS</element>
 									<includes>
 										<include>org.tuxotpub.booksmanager.*.application.*</include>
 										<include>org.tuxotpub.booksmanager.*.adapter.inbound.*</include>
 									</includes>
+									<excludes>
+										<!-- Kotlin's binary compatibility copies of interface defaults, never called -->
+										<exclude>*.DefaultImpls</exclude>
+									</excludes>
 									<limits>
 										<limit>
 											<counter>INSTRUCTION</counter>

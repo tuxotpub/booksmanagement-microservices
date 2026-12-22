@@ -11,8 +11,8 @@ Change to mirror: $ARGUMENTS (if empty: `git diff` + `git status` of the service
 1. Identify the changed files and their counterparts. Names map like this: `Author*` ⇄ `Publication*` (the aggregate),
    `Publication` (reference) ⇄ `Author` (reference), `isni` ⇄ `isbn`, `/api/authors` ⇄ `/api/books`,
    `PublicationSync*` ⇄ `AuthorSync*`. Some parts are intentionally asymmetric. Don't mirror them:
-   - Messaging transport: author-service = Kafka consumer + `OutboxRelay` + `PublicationGrpcClient` (+ DLT config);
-     publication-service = Debezium outbox (row deleted right away) + `AuthorSyncGrpcService`/`CorrelationIdServerInterceptor`.
+   - Messaging is symmetric now (both: Debezium outbox + reply outbox/`OutboxRelay` + Kafka listener + DLT config):
+     mirror it, only the topic names and keys differ (`author.*` keyed by ISNI/replies by ISBN ⇄ the reverse).
    - MapStruct (`AuthorDtoMapper`/`AuthorEntityMapper`, `IgnoreAuthorMethods`) ⇄ Kotlin extension functions (`*Mapper.kt`).
 2. Translate idioms:
 
@@ -27,6 +27,6 @@ Change to mirror: $ARGUMENTS (if empty: `git diff` + `git status` of the service
    | Mockito `when`, `any()`, `ArgumentCaptor`, `doAnswer(..).when(m)` | mockito-kotlin `whenever`, `any()`, `argumentCaptor` |
    | `assertThrows(X.class, ...)` | `assertThrows<X> { ... }` |
 3. Keep function and test names identical where the concept is the same (`save`, `findByIsni`/`findByIsbn`, `deleteBy<key>`, `update`).
-4. Migrations: the services have their own numbering (author V<n>, publication V<m>). Use skill `flyway-migration`.
+4. Schema: each service has its own `V1__init_schema.sql`, edited in place (no new migration files). Use skill `flyway-migration`.
 5. Build both: `./mvnw -pl author-service,publication-service -am verify`.
 6. Optionally run the `service-parity-checker` agent on the result.

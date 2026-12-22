@@ -74,7 +74,7 @@ class PublicationServiceTest {
     }
 
     @Test
-    fun save_ignoresAClientId() {
+    fun save_ignoresClientId() {
         val publication = publication(99, "title", A1)
         val expected = publication.copy(id = null, pendingAuthorIsnis = setOf(A1))
         whenever(publicationRepository.save(expected)).thenReturn(expected.copy(id = 7))
@@ -150,7 +150,7 @@ class PublicationServiceTest {
     }
 
     @Test
-    fun update_keepsTheStoredCopyOfAKeptAuthor() {
+    fun update_keepsTheStoredCopyOfKeptAuthor() {
         val publication = publication(
             null,
             "title"

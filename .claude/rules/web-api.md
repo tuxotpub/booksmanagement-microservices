@@ -45,7 +45,8 @@ Authors `{isni, name, surname, email, publications:[{isbn, title, …, status}]}
 - Every error is a `ProblemDetail` (`application/problem+json`): `type` (`about:blank`), `title`, `status`, `detail`,
   `instance` (request path) + `correlationId` (same as the `X-Request-Id` response header and the logs) and, for bean
   validation, `errors: [{field, message}]` (never the rejected values). This is the UI's contract:
-  `frontend-spa/src/app/shared/save-errors.ts` and `frontend-mfe/projects/shared/src/save-errors.ts` show `detail` of 400/409.
+  `frontend-spa/src/app/shared/save-errors.ts`, `frontend-spa-react/src/shared/save-errors.ts` and
+  `frontend-mfe/projects/shared/src/save-errors.ts` show `detail` of 400/409.
 - `detail` is always client-safe text: never `e.message` of a library/JDBC/Jackson exception. Unexpected exceptions →
   500 with a generic detail (message and stack trace in the ERROR log only). `DataIntegrityViolationException` (unique
   email/ISBN) and optimistic locking → 409 with a generic detail. Spring MVC's own exceptions (unreadable or
@@ -87,8 +88,7 @@ Authors `{isni, name, surname, email, publications:[{isbn, title, …, status}]}
   `http://localhost:8180/realms/booksmanagement`), audience `bm-api`. Nothing is fetched at start-up (tests and AOT
   training need no Keycloak).
 - Rules are URL-based only. Only the admin path and the admin OpenAPI description require librarian. Everything else is
-  public (`.anyRequest().permitAll()`). publication-service's `config/SecurityConfig.grpcAuthorization` permits all gRPC
-  calls (otherwise Spring gRPC makes the server an OAuth2 resource server too).
+  public (`.anyRequest().permitAll()`).
 - OpenAPI (springdoc) has two groups: `catalog` (`/v3/api-docs/catalog`, public, `ApiSecurity.PUBLIC_API_DOCS`) and
   `admin` (`/v3/api-docs/admin`; it and the ungrouped `/v3/api-docs` are `ApiSecurity.API_DOCS`, librarian). Swagger UI
   is public and opens on `catalog`. It can't load `admin`: it sends no token when fetching a description, so it gets a 401.

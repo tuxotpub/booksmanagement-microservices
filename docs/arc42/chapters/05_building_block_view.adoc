@@ -9,9 +9,9 @@ include::../diagrams/c4-02-containers.puml[]
 ----
 
 Motivation:: Each aggregate has its own service and database (no shared data, no cross-service FKs). The services
-integrate through their transactional outboxes: publication-service's events travel over Debezium and Kafka,
-author-service's outbox is delivered by a gRPC call whose answer is the saga reply (ADR-9). No request of a client
-waits for the other service. The UIs reach the backend only through the gateway: the SPA same-origin, the MFE cross-origin.
+integrate over Kafka through their transactional outboxes: each service's changes travel over Debezium, its saga
+replies are sent by its own outbox relay (ADR-12). No request of a client
+waits for the other service. The UIs reach the backend only through the gateway: the SPAs same-origin, the MFE cross-origin.
 
 Contained building blocks::
 +
@@ -19,25 +19,27 @@ Contained building blocks::
 |===
 | Container | Technology | Responsibility
 | frontend-spa | Angular 22, nginx | The UI as one single-page app, served behind Traefik (same origin as `/api`).
+| frontend-spa-react | React 19, MUI 9, Vite, nginx | The same UI as a React single-page app, behind the same Traefik on its own host name (`react.localhost`, same origin as `/api` there).
 | frontend-mfe (shell + authors-mfe + publications-mfe) | Angular 22, Native Federation, nginx | The same UI as micro-frontends; the shell loads the remotes at runtime. Hosted *outside* the API gateway, as from another host: a separate compose project with its own Traefik (shell on `/`, remotes under `/mfe/<name>/`); the API is called cross-origin.
 | MFE gateway | Traefik v3 (file provider) | The micro-frontends' own entry point: routes `/mfe/<name>/` to the remotes (prefix stripped) and `/` to the shell; security headers, compression.
-| Traefik | Traefik v3 | API gateway: routes `/api/authors`, `/api/books` (catalog), `/api/admin/authors`, `/api/admin/books` (administration), `/` (SPA); CORS for the MFE origin; security headers, compression.
+| Traefik | Traefik v3 | API gateway: routes `/api/authors`, `/api/books` (catalog), `/api/admin/authors`, `/api/admin/books` (administration), `/` (SPA; on the host `react.localhost` the React SPA); CORS for the MFE origin; security headers, compression.
 | author-service | Java, Spring Boot 4 | Authors: REST `/api/authors` (catalog, public), `/api/admin/authors` (administration, librarians), author side of the saga.
 | publication-service | Kotlin, Spring Boot 4 | Publications: REST `/api/books` (catalog, public), `/api/admin/books` (administration, librarians), publication side of the saga.
-| author_db / publication_db | PostgreSQL 17 | Schemas `bm` (data, `outbox`) and `bm_aud` (Envers revisions) per service.
-| Debezium Connect | Kafka Connect + Outbox Event Router | Streams publication-service's `bm.outbox` INSERTs from the WAL to `publication.events`.
-| Kafka | Apache Kafka 4 (KRaft) | Topic `publication.events` and its `.DLT`.
+| author_db / publication_db | PostgreSQL 17 | Schemas `bm` (data, `outbox`, `reply_outbox`) and `bm_aud` (Envers revisions) per service.
+| Debezium Connect | Kafka Connect + Outbox Event Router | Streams both services' `bm.outbox` INSERTs from the WAL to `author.events` and `publication.events` (one connector per service).
+| Kafka | Apache Kafka 4 (KRaft), 3 nodes | Topics `author.events`, `publication.events` (changes), `author.replies`, `publication.replies` (saga replies) and a `.DLT` for each; 3 replicas, 2 in sync for a write.
 | Keycloak (+ keycloak-db) | Keycloak 26, PostgreSQL | Realm `booksmanagement`: users, the role `librarian`, clients, tokens.
 | Mailpit | Mailpit | SMTP sink + web inbox for development.
+| Fluent Bit | Fluent Bit | The services' only telemetry endpoint: receives traces and metrics (OTLP), tails their JSON logs, forwards all three to lgtm.
+| lgtm | grafana/otel-lgtm | Observability backend for development: Tempo, Prometheus, Loki, Grafana.
 |===
 
 Important interfaces::
 * REST API: catalog `/api/authors`, `/api/books` (public) and administration `/api/admin/authors`, `/api/admin/books`
-  (librarians); resources identified by ISNI / ISBN, lists paged (`page`, `size`, `sort` → `PageDto`); OpenAPI/Swagger UI per service with the groups `catalog` (public) and `admin` (librarians) – contract of both UIs.
-* Event topic `publication.events`: key = ISBN, header `eventType`, JSON payload.
-* gRPC service `booksmanager.publication.v1.AuthorSync` (module `publication-grpc-api`, served by publication-service
-  on 9090, called by author-service): `ApplyAuthorPublicationsChanged` (answer = saga reply),
-  `ConfirmPublicationAuthors`, `RejectPublicationAuthors`; every call idempotent.
+  (librarians); resources identified by ISNI / ISBN, lists paged (`page`, `size`, `sort` → `PageDto`); OpenAPI/Swagger UI per service with the groups `catalog` (public) and `admin` (librarians) – contract of all three UIs.
+* Change topics (Debezium): `author.events` (key = ISNI), `publication.events` (key = ISBN); header `eventType`, JSON payload.
+* Reply topics (`OutboxRelay`): `publication.replies` (key = the author's ISNI), `author.replies` (key = the
+  publication's ISBN); same record layout. Every step is idempotent.
 * Keycloak: OIDC endpoints (browser), JWKS (services). The services never call Keycloak's admin API.
 
 == Level 2 – author-service (C4 Level 3: Components)
@@ -58,22 +60,21 @@ other. Wiring is plain component scanning.
 |===
 | Component | Responsibility
 | `AuthorCatalogController`, `AuthorAdminController` (+ `AuthorCatalogApi`/`AuthorAdminApi`, DTOs, `AuthorDtoMapper`, `AuthorWebExceptionHandler`) | REST endpoints per audience (public reads, librarians); the `*Api` interfaces carry the HTTP contract, the controllers only delegate. DTO ⇄ domain mapping (MapStruct), domain exceptions → problems.
-| `PublicationEventListener` | Consumes `publication.events`, dispatches by `eventType` to `PublicationSyncUseCase`.
+| `PublicationEventListener`, `PublicationReplyListener` | Consume `publication.events` (publication-service's changes) and `publication.replies` (its saga replies), each with its own consumer group, and call `PublicationSyncUseCase`.
 | `AuthorService` (`AuthorQueryUseCase`, `AuthorCommandUseCase`) | Paged reads; create/update/delete; transaction boundary; computes the reference diff and publishes it.
-| `PublicationSyncService` (`PublicationSyncUseCase`) | Applies the other side's changes (no echo), refreshes the copied details, confirms/rejects pending references (from the gRPC answers), replies.
+| `PublicationSyncService` (`PublicationSyncUseCase`) | Applies the other side's changes (no echo), refreshes the copied details, confirms/rejects pending references (from the Kafka replies), replies.
 | `AuthorPersistenceAdapter` (`AuthorRepositoryPort`) | Reads through derived queries returning projections (`AuthorRow`) plus one query for the references; writes merge onto the managed entity (stable Envers trail); `AuthorEntityMapper` (MapStruct).
-| `AuthorOutboxEventPublisher` (`AuthorEventPublisherPort`) | Inserts the `bm.outbox` row inside the business transaction.
-| `OutboxRelay` | Scheduled: delivers the outbox rows in `seq` order to publication-service, applies the answers, deletes delivered rows; stops at the first row it can't deliver.
-| `PublicationGrpcClient` | gRPC stub with Resilience4j `@Retry` around `@CircuitBreaker` and a deadline per attempt.
-| `config/*` | Security rules, Kafka error handling (DLT), gRPC client resilience, relay schedule, OpenAPI.
+| `AuthorOutboxEventPublisher` (`AuthorEventPublisherPort`) | Inside the business transaction: inserts (and deletes) the `bm.outbox` row of a change for Debezium, inserts the `bm.reply_outbox` row of a saga reply.
+| `OutboxRelay` | Scheduled: sends the `bm.reply_outbox` rows in `seq` order to `author.replies` (Kafka producer, key = ISBN), deletes acknowledged rows; stops at the first row it can't deliver.
+| `config/*` | Security rules, Kafka error handling (DLT), relay schedule, OpenAPI.
 |===
 
 == Level 2 – publication-service (C4 Level 3: Components)
 
 publication-service mirrors author-service in Kotlin (`PublicationCatalogController` and
 `PublicationAdminController`; `PublicationService`, `AuthorSyncService`, `PublicationPersistenceAdapter`,
-`PublicationOutboxEventPublisher`; extension functions instead of MapStruct mappers) except for the integration: instead of a Kafka listener it has the gRPC server
-adapter `AuthorSyncGrpcService` (`adapter/inbound/grpc`), and its outbox is published by Debezium.
+`PublicationOutboxEventPublisher`; extension functions instead of MapStruct mappers), including the integration: `AuthorEventListener` consumes
+`author.events`, `AuthorReplyListener` `author.replies`, its `OutboxRelay` sends to `publication.replies`.
 
 [plantuml,c4-03-components-publication-service,svg]
 ----
@@ -93,6 +94,7 @@ Shared Java library, deliberately without generic base repositories/services/con
 | `CorrelationIdFilter` | `X-Request-Id` → MDC `correlationId`, echoed in the response.
 | `LogAop` | DEBUG/TRACE trace of the application services.
 | `paging` (`PageQuery`, `SortOrder`, `PageResult`), `web` (`PageDto`, `SortParameter`) | Paged lists: framework-free records for the application ports, the JSON page shape and the `sort` parameter for the controllers.
+| `ActuatorObservationPredicate`, `HistogramBucketsMeterFilter` | No spans/metrics for the actuator's requests; explicit histogram buckets for every timer.
 | `BooksManagementAutoConfiguration` | Registers the shared beans (each backs off with `@ConditionalOnMissingBean`); nothing in common is component-scanned.
 |===
 

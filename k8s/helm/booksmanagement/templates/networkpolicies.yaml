@@ -3,9 +3,9 @@ Who may connect to whom, the counterpart of compose's tier networks (ingress sid
   ingress controller -> frontend-spa, frontend-spa-react, author-service, publication-service (the only way in to the services)
                         (the UI pods can't reach the services, DBs, Kafka, Connect)
   MFE ingress controller -> shell, authors-mfe, publications-mfe (the micro-frontends' own Traefik)
-  <service>          -> its database, keycloak; kafka (author-service only)
-  author-service     -> publication-service's gRPC port (services.instances.<name>.grpc.clients)
-  connect            -> the databases with logicalDecoding (publication-db), kafka
+  <service>          -> its database, keycloak; kafka (services.instances.<name>.kafka)
+  connect            -> the databases with logicalDecoding (author-db, publication-db), kafka
+  kafka              -> kafka (replication 9092, controller quorum 9093)
   connect-init       -> connect, both services (readiness)
   keycloak           -> keycloak-db, mailpit (SMTP)
   anyone             -> keycloak:8080, mailpit:8025 (the browser, via their node ports)
@@ -36,9 +36,6 @@ Probes come from the kubelet on the node and are not subject to these policies.
 {{- end }}
 {{- range $name, $svc := .Values.services.instances }}
 {{- $_ := set $rules $name (dict "ports" (list $svc.port) "from" (list "ingress" "connect-init")) }}
-{{- with $svc.grpc }}
-{{- $_ := set $rules (printf "%s-grpc" $name) (dict "ports" (list .port) "from" .clients "selector" $name) }}
-{{- end }}
 {{- $dbFrom := list }}
 {{- if (index $.Values.postgres.instances $svc.database).logicalDecoding }}{{ $dbFrom = append $dbFrom "connect" }}{{ end }}
 {{- range $other, $o := $.Values.services.instances }}{{ if eq $o.database $svc.database }}{{ $dbFrom = append $dbFrom $other }}{{ end }}{{ end }}
@@ -70,6 +67,23 @@ spec:
         {{- include "bm.from" (list "keycloak") | trim | nindent 8 }}
       ports:
         - port: 1025
+---
+# the Kafka nodes among themselves: replication and the controller quorum
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "kafka-cluster") | nindent 2 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "bm.selector" "kafka" | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        {{- include "bm.from" (list "kafka") | trim | nindent 8 }}
+      ports:
+        - port: 9092
+        - port: 9093
 ---
 {{- range $name := keys $rules | sortAlpha }}
 {{- $rule := index $rules $name }}

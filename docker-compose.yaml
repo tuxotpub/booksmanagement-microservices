@@ -1,10 +1,10 @@
 # Images are built from source by multi-stage Dockerfiles (context = repository root); no local Maven build needed.
 # One database per service: author-service -> author-db, publication-service -> publication-db
-# Messaging (transactional outbox, reference saga): each service writes its events to its bm.outbox table.
-#   publication -> author: Debezium (Kafka Connect) reads publication-db's WAL and routes them to Kafka
-#                          (publication.events); author-service consumes.
-#   author -> publication: author-service delivers them itself over gRPC (publication-service:9090, internal network
-#                          only) behind a circuit breaker with retries; the saga replies come back as the answers.
+# Messaging (transactional outbox, reference saga), Kafka in both directions. Each service has two outbox tables:
+#   bm.outbox:       its changes; Debezium (Kafka Connect) reads the database's WAL and routes them to Kafka
+#                    (author.events, key ISNI / publication.events, key ISBN); the other service consumes.
+#   bm.reply_outbox: its saga replies to the other service's changes; the service's own OutboxRelay sends them with a
+#                    Kafka producer (author.replies, key ISBN / publication.replies, key ISNI), no Debezium.
 # Edge: Traefik is the API gateway and the SPA's entry point (http://localhost:4200, dashboard
 # http://localhost:8080/dashboard/). The micro-frontends are a separate compose project with their own Traefik
 # (docker-compose.mfe.yaml, http://localhost:4300), see the UI section.
@@ -23,13 +23,57 @@
 # (admin/admin), dashboards provisioned from observability/grafana/.
 # Networks are split by tier (see networks: at the end).
 
-# Logging of the two services: fluent-bit finds their lines by the tag bm.<container name> = bm.<service>
+# Logging of the two services: fluent-bit finds their lines by the tag bm.<service> (the same for all replicas)
 x-service-logging: &service-logging
   driver: "json-file"
   options:
     max-file: "5"
     max-size: "10m"
-    tag: "bm.{{.Name}}"
+    tag: 'bm.{{index .ContainerLabels "com.docker.compose.service"}}'
+
+# Three replicas of each service (so no container_name): Traefik balances over the healthy ones, and each consumes two of
+# the six partitions of each of the other service's topics.
+x-service-deploy: &service-deploy
+  replicas: 3
+
+# The Kafka nodes kafka-1, kafka-2, kafka-3 have all of this in common; they differ in node id, advertised addresses,
+# host port and volume.
+x-kafka-environment: &kafka-environment
+  # fixed cluster id: the KRaft storage in the volumes is formatted for it once and reused on restart
+  CLUSTER_ID: 3kmMA2JXSw-RM6LVTQc7PQ
+  KAFKA_LOG_DIRS: /var/lib/kafka/data
+  KAFKA_PROCESS_ROLES: broker,controller
+  KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-1:9093,2@kafka-2:9093,3@kafka-3:9093
+  KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+  # PLAINTEXT: containers (kafka-<n>:9092); EXTERNAL: the host (localhost:29092-29094, e.g. a service run with
+  # spring-boot:run)
+  KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:29092
+  KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT
+  KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+  # replication: three copies of everything, acks=all waits for two
+  KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+  KAFKA_MIN_INSYNC_REPLICAS: 2
+  KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+  KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
+  KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+  KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+  # more than the services' replicas, so they can scale to 6 without repartitioning (which would break the per-key order)
+  KAFKA_NUM_PARTITIONS: 6
+  KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+
+x-kafka-broker: &kafka-broker
+  image: apache/kafka:4.1.1
+  restart: always
+  labels:
+    org.springframework.boot.ignore: "true"   # no Spring Boot service connection (see author-db)
+  # the broker opens its port once it has joined the cluster (bash's /dev/tcp: no JVM per check)
+  healthcheck:
+    test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9092"]
+    interval: 5s
+    timeout: 5s
+    retries: 24
+  networks:
+    - messaging
 
 services:
   # Read-only, filtered access to the Docker API for Traefik (the Docker socket is never mounted into Traefik).
@@ -247,6 +291,8 @@ services:
       POSTGRES_DB: author_db
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
+    # logical decoding for Debezium
+    command: ["postgres", "-c", "wal_level=logical"]
     ports:
       - ${DOCKER_IP:-127.0.0.1}:5432:5432
     # no named volume: `docker compose down` discards the data; uncomment (also under the top-level volumes) to keep it
@@ -283,42 +329,43 @@ services:
     networks:
       - publication-data
 
-  kafka:
-    container_name: kafka
-    image: apache/kafka:4.1.1
-    restart: always
-    labels:
-      org.springframework.boot.ignore: "true"   # no Spring Boot service connection (see author-db)
+  # Kafka cluster (KRaft, no ZooKeeper): three nodes, each broker and controller (x-kafka-broker above). Every topic has
+  # three replicas and a write needs two of them, so the cluster keeps working while one node is down.
+  kafka-1:
+    <<: *kafka-broker
+    container_name: kafka-1
     environment:
+      <<: *kafka-environment
       KAFKA_NODE_ID: 1
-      # fixed cluster id: the KRaft storage in the kafka-data volume is formatted for it once and reused on restart
-      CLUSTER_ID: 3kmMA2JXSw-RM6LVTQc7PQ
-      KAFKA_LOG_DIRS: /var/lib/kafka/data
-      KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
-      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-      # PLAINTEXT: containers (kafka:9092); EXTERNAL: the host (localhost:29092, e.g. a service run with spring-boot:run)
-      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:29092
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:29092
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT
-      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
-      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
-      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
-      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
-      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
-      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-1:9092,EXTERNAL://localhost:29092
     ports:
       - ${DOCKER_IP:-127.0.0.1}:29092:29092
-    # topics (events not yet consumed, Debezium's connector offsets/configs, consumer offsets) survive restarts
     volumes:
-      - kafka-data:/var/lib/kafka/data
-    healthcheck:
-      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
-      interval: 10s
-      timeout: 10s
-      retries: 10
-    networks:
-      - messaging
+      - kafka-1-data:/var/lib/kafka/data
+
+  kafka-2:
+    <<: *kafka-broker
+    container_name: kafka-2
+    environment:
+      <<: *kafka-environment
+      KAFKA_NODE_ID: 2
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-2:9092,EXTERNAL://localhost:29093
+    ports:
+      - ${DOCKER_IP:-127.0.0.1}:29093:29092
+    volumes:
+      - kafka-2-data:/var/lib/kafka/data
+
+  kafka-3:
+    <<: *kafka-broker
+    container_name: kafka-3
+    environment:
+      <<: *kafka-environment
+      KAFKA_NODE_ID: 3
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-3:9092,EXTERNAL://localhost:29094
+    ports:
+      - ${DOCKER_IP:-127.0.0.1}:29094:29092
+    volumes:
+      - kafka-3-data:/var/lib/kafka/data
 
   # Kafka Connect with the Debezium PostgreSQL connector; REST API on :8083
   connect:
@@ -326,15 +373,22 @@ services:
     image: quay.io/debezium/connect:3.4
     restart: always
     environment:
-      BOOTSTRAP_SERVERS: kafka:9092
+      BOOTSTRAP_SERVERS: kafka-1:9092,kafka-2:9092,kafka-3:9092
       GROUP_ID: bm-connect
       CONFIG_STORAGE_TOPIC: bm_connect_configs
       OFFSET_STORAGE_TOPIC: bm_connect_offsets
       STATUS_STORAGE_TOPIC: bm_connect_statuses
+      CONNECT_CONFIG_STORAGE_REPLICATION_FACTOR: 3
+      CONNECT_OFFSET_STORAGE_REPLICATION_FACTOR: 3
+      CONNECT_STATUS_STORAGE_REPLICATION_FACTOR: 3
     ports:
       - ${DOCKER_IP:-127.0.0.1}:8083:8083
     depends_on:
-      kafka:
+      kafka-1:
+        condition: service_healthy
+      kafka-2:
+        condition: service_healthy
+      kafka-3:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "curl -sf http://localhost:8083/connectors > /dev/null"]
@@ -342,11 +396,11 @@ services:
       retries: 20
     networks:
       - messaging
+      - author-data
       - publication-data
 
-  # Registers (or updates: PUT is idempotent) the outbox connector of debezium/, then exits. Also removes the
-  # author-outbox-connector of stacks from before author-service delivered its outbox over gRPC (404 when absent).
-  # Waits for publication-service so its Flyway migration has created bm.outbox.
+  # Registers (or updates: PUT is idempotent) the outbox connectors of debezium/, then exits.
+  # Waits for both services so their Flyway migrations have created bm.outbox.
   connect-init:
     container_name: connect-init
     image: curlimages/curl:8.17.0
@@ -357,8 +411,7 @@ services:
       - sh
       - -c
       - |
-        curl -sS -o /dev/null -X DELETE http://connect:8083/connectors/author-outbox-connector
-        for c in publication; do
+        for c in author publication; do
           curl -sSf -X PUT -H 'Content-Type: application/json' \
             --data @/debezium/$$c-outbox-connector.json http://connect:8083/connectors/$$c-outbox-connector/config || exit 1
           echo
@@ -366,18 +419,20 @@ services:
     depends_on:
       connect:
         condition: service_healthy
+      author-service:
+        condition: service_healthy
       publication-service:
         condition: service_healthy
     networks:
       - messaging
 
   author-service:
-    container_name: author-service
     build:
       context: .
       dockerfile: author-service/Dockerfile
     image: bm/author-service:1.0
     restart: always
+    deploy: *service-deploy
     # graceful shutdown: docker stop waits 10s by default before SIGKILL, Spring up to 20s per phase
     stop_grace_period: 30s
     environment:
@@ -385,9 +440,7 @@ services:
       DATASOURCE_URL: jdbc:postgresql://author-db:5432/author_db
       DATASOURCE_USERNAME: postgres
       DATASOURCE_PASSWORD: postgres
-      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      # delivers its outbox to publication-service's gRPC server (over the backend network)
-      PUBLICATION_GRPC_TARGET: static://publication-service:9090
+      KAFKA_BOOTSTRAP_SERVERS: kafka-1:9092,kafka-2:9092,kafka-3:9092
       # behind Traefik: honour X-Forwarded-* (generated links, Swagger UI server URL)
       SERVER_FORWARD_HEADERS_STRATEGY: framework
       # access tokens: keys from Keycloak (internal URL), issuer = Keycloak as the browser reaches it
@@ -412,7 +465,11 @@ services:
     depends_on:
       author-db:
         condition: service_healthy
-      kafka:
+      kafka-1:
+        condition: service_healthy
+      kafka-2:
+        condition: service_healthy
+      kafka-3:
         condition: service_healthy
       fluent-bit:
         condition: service_started
@@ -425,18 +482,19 @@ services:
       - observability
 
   publication-service:
-    container_name: publication-service
     build:
       context: .
       dockerfile: publication-service/Dockerfile
     image: bm/publication-service:1.0
     restart: always
+    deploy: *service-deploy
     stop_grace_period: 30s
     environment:
       SPRING_PROFILES_ACTIVE: dev
       DATASOURCE_URL: jdbc:postgresql://publication-db:5432/publication_db
       DATASOURCE_USERNAME: postgres
       DATASOURCE_PASSWORD: postgres
+      KAFKA_BOOTSTRAP_SERVERS: kafka-1:9092,kafka-2:9092,kafka-3:9092
       SERVER_FORWARD_HEADERS_STRATEGY: framework
       KEYCLOAK_URL: http://keycloak:8080
       KEYCLOAK_ISSUER_URI: http://${BM_PUBLIC_HOST:-localhost}:${KEYCLOAK_HTTP_PORT:-8180}/realms/booksmanagement
@@ -454,9 +512,14 @@ services:
       traefik.http.routers.publication-service.entrypoints: web
       traefik.http.routers.publication-service.rule: Host(`publication-service.localhost`)
       traefik.http.routers.publication-service.service: publication-service
-    # gRPC server on 9090 (no host port, no Traefik route): only author-service calls it, over the backend network
     depends_on:
       publication-db:
+        condition: service_healthy
+      kafka-1:
+        condition: service_healthy
+      kafka-2:
+        condition: service_healthy
+      kafka-3:
         condition: service_healthy
       fluent-bit:
         condition: service_started
@@ -464,6 +527,7 @@ services:
     networks:
       - backend
       - publication-data
+      - messaging
       - identity
       - observability
 
@@ -524,10 +588,10 @@ networks:
   # UI tier and the services; the UI containers can't reach the services, databases, Kafka or Kafka Connect.
   #   edge:             traefik + frontend-spa, frontend-spa-react (static files only, the browser calls /api through Traefik)
   # (The micro-frontends have their own network bm-mfe in docker-compose.mfe.yaml: no route to this stack.)
-  #   backend:          traefik + author-service, publication-service (also author-service -> publication-service gRPC)
-  #   author-data:      author-service, author-db
+  #   backend:          traefik + author-service, publication-service
+  #   author-data:      author-service, author-db, connect (Debezium reads the WAL)
   #   publication-data: publication-service, publication-db, connect (Debezium reads the WAL)
-  #   messaging:        kafka, connect, connect-init, author-service (the only Kafka client)
+  #   messaging:        kafka-1..3, connect, connect-init, author-service, publication-service
   #   identity:         keycloak, mailpit, both services (token keys)
   #   keycloak-data:    keycloak, keycloak-db
   #   observability:    fluent-bit, lgtm, both services (OTLP to fluent-bit), traefik (OTLP to lgtm)
@@ -540,7 +604,7 @@ networks:
   backend:
     name: bm-backend
     internal: true
-  # Not internal only because the databases, Kafka (29092) and Connect (8083) publish loopback ports for local
+  # Not internal only because the databases, Kafka (29092-29094) and Connect (8083) publish loopback ports for local
   # tooling (IDE, spring-boot:run); Docker ignores published ports on internal-only containers.
   author-data:
     name: bm-author-data
@@ -570,6 +634,9 @@ volumes:
   keycloak-db-data:
   # author-db-data:
   # publication-db-data:
-  kafka-data:
+  # topics (events not yet consumed, Debezium's connector offsets/configs, consumer offsets) survive restarts
+  kafka-1-data:
+  kafka-2-data:
+  kafka-3-data:
   lgtm-data:
   fluent-bit-state:

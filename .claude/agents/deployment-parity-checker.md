@@ -10,12 +10,11 @@ You compare the two deployment variants and report the gaps. You never edit file
 Read first: `.claude/rules/deployment.md`, `.claude/rules/kubernetes-ci.md`, `k8s/README.md`.
 
 Mapping to check:
-- Compose service env vars / images+versions / ports ⇄ chart `values.yaml` (`services.instances.<name>.env`, `kafka`,
-  `grpc`), templates, and `k8s/kind/*.yaml`. Host ports: kind = compose + 10000. `publicUrls` ⇄ `kind/cluster.yaml`.
+- Compose service env vars / images+versions / ports ⇄ chart `values.yaml` (`services.instances.<name>.env`, `kafka`), templates, and `k8s/kind/*.yaml`. Host ports: kind = compose + 10000. `publicUrls` ⇄ `kind/cluster.yaml`.
 - Traefik labels/middlewares (`api-cors` allowed/exposed headers, `security-headers`, routers and priorities) ⇄ the chart's
   `Ingress`es + Traefik `Middleware`s. `traefik/mfe/routes.yml` ⇄ the `traefik-mfe` ingress class resources (`mfe-strip-prefix`).
-- Compose tier networks ⇄ `templates/networkpolicies.yaml` (a new component needs an allow rule; gRPC only from author-service).
-- Keycloak realm origins/placeholders (`BM_SPA_ORIGIN`/`BM_MFE_ORIGIN`) ⇄ chart values. Realm/debezium files are
+- Compose tier networks ⇄ `templates/networkpolicies.yaml` (a new component needs an allow rule; Kafka only from `kafka: true` services and connect).
+- Keycloak realm origins/placeholders (`BM_SPA_ORIGIN`/`BM_MFE_ORIGIN`/`BM_REACT_ORIGIN`) ⇄ chart values. Realm/debezium files are
   symlinked into the chart's `files/` (no copies: flag a copy).
 - New container: Traefik `traefik.enable=true` + routers + `traefik.docker.network` if not on `bm-edge`. Healthcheck. Joins only the networks it needs.
 - Chart rules: no `lookup`, no `.Release.Revision`-based names (Argo CD uses `helm template`). `enableServiceLinks: false`.

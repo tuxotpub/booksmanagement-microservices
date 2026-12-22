@@ -263,12 +263,12 @@
     {
       "type": "stat",
       "id": 5,
-      "title": "Circuit breaker not closed",
+      "title": "Saga reply send failures",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "author-service -> publication-service (gRPC outbox delivery): 1 while open or half open",
+      "description": "Kafka sends of the outbox relays (saga replies) that failed in the time range; the rows stay in bm.reply_outbox and are sent again",
       "gridPos": {
         "h": 4,
         "w": 6,
@@ -311,7 +311,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum(resilience4j_circuitbreaker_state{service_namespace=\"booksmanagement\", state!=\"closed\"}) or vector(0)"
+          "expr": "sum(increase({__name__=~\"spring_kafka_template_seconds_count|messaging_(client_operation|publish)_duration_seconds_count\", service_namespace=\"booksmanagement\", error!=\"none\"}[$__range])) or vector(0)"
         }
       ]
     },
@@ -533,7 +533,7 @@
     {
       "type": "row",
       "id": 11,
-      "title": "Saga messaging (gRPC, Kafka, outbox)",
+      "title": "Saga messaging (Kafka, outbox)",
       "collapsed": false,
       "gridPos": {
         "h": 1,
@@ -546,7 +546,7 @@
     {
       "type": "timeseries",
       "id": 12,
-      "title": "gRPC calls/s",
+      "title": "Kafka records sent/s",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -588,11 +588,11 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum by (service_name) (rate({__name__=~\"grpc_(client|server)_seconds_count|rpc_(client|server)_(call_)?duration_seconds_count\", service_namespace=\"booksmanagement\", service_name=~\"$service\"}[$__rate_interval]))",
+          "expr": "sum by (service_name) (rate({__name__=~\"spring_kafka_template_seconds_count|messaging_(client_operation|publish)_duration_seconds_count\", service_namespace=\"booksmanagement\", service_name=~\"$service\"}[$__rate_interval]))",
           "legendFormat": "{{service_name}}"
         }
       ],
-      "description": "author-service's outbox deliveries (client) and publication-service's AuthorSync (server)"
+      "description": "The outbox relays' saga replies (author.replies, publication.replies) and dead letters; the changes are published by Debezium"
     },
     {
       "type": "timeseries",
@@ -648,7 +648,7 @@
     {
       "type": "timeseries",
       "id": 14,
-      "title": "Circuit breaker and retries",
+      "title": "Kafka send failures/s",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -690,19 +690,10 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "max by (name, state) (resilience4j_circuitbreaker_state{service_namespace=\"booksmanagement\"}) > 0",
-          "legendFormat": "state {{state}}"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "refId": "B",
-          "expr": "sum by (kind) (rate(resilience4j_retry_calls_total{service_namespace=\"booksmanagement\"}[$__rate_interval]))",
-          "legendFormat": "retry {{kind}}"
+          "expr": "sum by (service_name) (rate({__name__=~\"spring_kafka_template_seconds_count|messaging_(client_operation|publish)_duration_seconds_count\", service_namespace=\"booksmanagement\", service_name=~\"$service\", error!=\"none\"}[$__rate_interval]))"
         }
-      ]
+      ],
+      "description": "Failed sends of the outbox relays (the run stops and retries the row later)"
     },
     {
       "type": "row",

@@ -17,9 +17,9 @@ RULES = [
      "The REST API is the UI contract: a DTO/API change also goes into frontend-spa/src/app/features/*/data/, "
      "frontend-spa-react/src/features/*/data/ and frontend-mfe/projects/*/src/app/features/*/data/ (and maybe the E2E selectors)."),
     ("migration", r"/db/migration/V\d+__.*\.sql$",
-     "Migration: also alter bm_aud.<table>_aud, keep it H2 + PostgreSQL portable, update the entity and its *Row projection."),
-    ("proto", r"^publication-grpc-api/.*\.proto$",
-     "Proto: backwards compatible only (new field numbers, never reuse/renumber); update the client (author-service) and server (publication-service)."),
+     "Schema: also change bm_aud.<table>_aud, keep it H2 + PostgreSQL portable, update the entity and its *Row projection."),
+    ("wire", r"/adapter/(inbound|outbound)/messaging/[^/]*(Message|EventListener|EventPublisher)\.(java|kt)$",
+     "Kafka wire format: keep it backwards compatible (add fields only) and change the other service's reader/writer too."),
     ("frontend", r"^frontend-(spa|spa-react|mfe)/",
      "UI changes usually go into frontend-spa, frontend-spa-react and frontend-mfe; labels/headings are E2E selectors (e2e-tests)."),
     ("compose", r"^(docker-compose[^/]*\.ya?ml|traefik/|keycloak/|debezium/)",

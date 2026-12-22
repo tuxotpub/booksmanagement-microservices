@@ -22,19 +22,24 @@ Each service has a multi-stage `Dockerfile` whose **build context is the reposit
 author-service/Dockerfile .`; compose sets `context: .`), because the builder compiles the reactor (`-pl <service> -am`).
 No local `./mvnw package` is needed before `docker compose build`. Tests are skipped in the image build. Stages:
 
-1. `build`: JDK image (**not Alpine**: protoc and protoc-gen-grpc-java are glibc binaries), the Maven wrapper, `~/.m2` as a
+1. `build`: JDK image (glibc, build stage only), the Maven wrapper, `~/.m2` as a
    BuildKit cache mount (`id=booksmanagement-m2`, `sharing=locked`: compose builds both services in parallel, and a
    shared unlocked cache once corrupted the wrapper's Maven download).
 2. `extract`: `java -Djarmode=tools -jar … extract --layers` splits the boot jar into dependency and application layers.
 3. runtime: JRE alpine, non-root `spring` user, actuator-based `HEALTHCHECK`, `JAVA_OPTS` (default `-Xmx256m`). A
-   training run (`-XX:AOTCacheOutput` + `-Dspring.context.exit=onRefresh`, default H2 profile) creates a JDK 25 AOT cache
+   training run (`-XX:AOTCacheOutput` + `-Dspring.context.exit=onRefresh`, with a PostgreSQL URL it never connects to: H2 is test-only) creates a JDK 25 AOT cache
    used at start-up via `-XX:AOTCache` (~3.3 s instead of ~8.7 s container start, at the cost of ~150 MB of image).
    `spring.context.exit` only works as a `-D` system property, not as an env var.
 
 The root `.dockerignore` keeps `frontend-spa/`, `frontend-spa-react/`, `frontend-mfe/`, the compose files, `debezium/`, `target/`, `.git`, IDE
 files etc. out of the context. **If you add a module, add its pom/src `COPY` lines to both Dockerfiles.**
 
-## The two UIs
+Both services run with 3 replicas (`x-service-deploy`; chart: `services.replicas`), so they have **no `container_name`**:
+address them by service name (`docker compose logs author-service`), containers are
+`booksmanagement-microservices-author-service-<n>`. Traefik balances over the healthy ones. Anything scheduled or run at
+start-up must tolerate several instances.
+
+## The three UIs
 
 - `frontend-spa` (from `frontend-spa/Dockerfile`) is part of `docker-compose.yaml`, **behind** the API gateway (same
   origin as `/api`, no CORS): Traefik routes any path but `/api` to it.
@@ -63,9 +68,10 @@ files etc. out of the context. **If you add a module, add its pom/src `COPY` lin
 
 `traefik:v3.6`, static config `traefik/traefik.yml`, routing via `traefik.*` container labels, published on
 `${BM_HTTP_PORT:-4200}`: `/api/authors` + `/api/admin/authors` → author-service, `/api/books` + `/api/admin/books` →
-publication-service, any other `/` → frontend-spa (priority 1, keeps the `/api` routers ahead).
+publication-service, any other path on `react.localhost` → frontend-spa-react (priority 2), any other `/` → frontend-spa
+(priority 1, keeps the `/api` routers ahead).
 `author-service.localhost` / `publication-service.localhost` route a whole service (Swagger UI, actuator). The services
-and the SPA publish no host ports.
+and both SPAs publish no host ports.
 
 - `exposedByDefault=false`: **a new container needs `traefik.enable=true` + routers.**
 - Traefik reads the Docker API through `socket-proxy` (read-only, `CONTAINERS`/`EVENTS` only, on an internal network), never the socket.
@@ -76,10 +82,9 @@ and the SPA publish no host ports.
 
 ## Networks (split by tier; a container joins only the networks it talks on)
 
-`bm-edge` (traefik + frontend-spa), `bm-backend` (traefik + both services, `internal`; also carries author-service →
-publication-service:9090 gRPC), `bm-author-data`/`bm-publication-data` (service + its DB; `connect` only on
-`bm-publication-data`), `bm-messaging` (kafka, connect, connect-init, author-service), `bm-identity` (keycloak, mailpit,
-both services), `bm-keycloak-data` (internal) and `socket-proxy`. Traefik is the only bridge between the SPA and the
+`bm-edge` (traefik + frontend-spa + frontend-spa-react), `bm-backend` (traefik + both services, `internal`), `bm-author-data`/`bm-publication-data` (service + its DB +
+`connect`, which reads both WALs), `bm-messaging` (kafka-1..3, connect, connect-init, both services), `bm-identity` (keycloak, mailpit,
+both services), `bm-keycloak-data` (internal) and `socket-proxy`. Traefik is the only bridge between the SPAs and the
 services: no UI container can reach the services, DBs, Kafka or Connect. The data and messaging networks aren't
 `internal` because the DBs, Kafka and Connect publish loopback ports for local tooling (Docker ignores published ports
 on internal-only containers). `providers.docker.network` is `bm-edge`. Containers routed over another network need the
@@ -92,11 +97,13 @@ label `traefik.docker.network` (the services: `bm-backend`). That's why these ne
   management port 9000, checked with bash `/dev/tcp` since the image has no curl), `keycloak-db`, and `mailpit`
   (Keycloak's SMTP for password-reset emails, UI on 8025). The UI containers get `BM_AUTH_URL` (written into `config.js`).
   The realm is imported on first start only (recreate the `keycloak-db` volume after changing it).
-- `kafka` (KRaft, single node, volume `kafka-data` with a fixed `CLUSTER_ID` so the formatted storage is reused; host
-  port 29092), `connect` (`quay.io/debezium/connect`, REST on 8083) and `connect-init` (curl: it deletes the obsolete
-  `author-outbox-connector`, `PUT`s publication-service's connector config once Connect is healthy, then exits).
-- author-service gets `KAFKA_BOOTSTRAP_SERVERS=kafka:9092` and `PUBLICATION_GRPC_TARGET=static://publication-service:9090`.
-  publication-db runs with `wal_level=logical` (compose `command`).
+- `kafka-1`, `kafka-2`, `kafka-3` (KRaft, each broker + controller, shared settings in `x-kafka-environment`/`x-kafka-broker`;
+  volumes `kafka-<n>-data` with a fixed `CLUSTER_ID` so the formatted storage is reused; host ports 29092-29094; replication
+  factor 3, `min.insync.replicas` 2: one node may be down), `connect` (`quay.io/debezium/connect`, REST on 8083) and `connect-init` (curl: it `PUT`s both outbox
+  connector configs once Connect and both services are healthy, then exits).
+- Both services get `KAFKA_BOOTSTRAP_SERVERS` with all three brokers. Both databases run with `wal_level=logical` (compose
+  `command`); `connect-init` registers `author-outbox-connector` and `publication-outbox-connector` (`debezium/`) once
+  Connect and both services (their Flyway migrations) are healthy.
 
 ## Observability (fluent-bit, lgtm)
 
@@ -106,7 +113,7 @@ telemetry endpoint, network `bm-observability`:
   for services run with `spring-boot:run` (whose compose support starts `fluent-bit` and `lgtm`).
 - logs: the services log ECS JSON to stdout (`LOGGING_STRUCTURED_FORMAT_CONSOLE`); fluent-bit tails
   `${DOCKER_CONTAINERS_DIR:-/var/lib/docker/containers}` (json-file driver) and keeps the containers whose logging tag is
-  `bm.<service>` (`x-service-logging`: a new service needs `logging: *service-logging`) → Loki `lgtm:3100`. Labels `job`,
+  `bm.<service>` (from the compose service label, the same for all replicas; `x-service-logging`: a new service needs `logging: *service-logging`) → Loki `lgtm:3100`. Labels `job`,
   `service_name`, `service_namespace`; `level`, `trace_id`, `span_id`, `correlationId` are structured metadata (Grafana's
   trace ↔ log links need `trace_id` there). Read positions: volume `fluent-bit-state`.
 - Its OTLP input rejects a whole metrics push (400) if one histogram has no bucket bounds: `HistogramBucketsMeterFilter`.
@@ -128,7 +135,7 @@ docker load`; the others are pulled there) and runs `docker compose up -d --no-b
 `docker-compose.mfe.yaml` (`deploy_mfe`). There is no source tree or registry on the server.
 
 Public URLs: compose takes `BM_PUBLIC_HOST` (default `localhost`). It sets Keycloak's `KC_HOSTNAME`, the issuer URI, the
-UIs' API/Keycloak URLs, the CORS origin, and `BM_SPA_ORIGIN`/`BM_MFE_ORIGIN` on the keycloak container (the realm
+UIs' API/Keycloak URLs, the CORS origin, and `BM_SPA_ORIGIN`/`BM_MFE_ORIGIN` on the keycloak container (`BM_REACT_ORIGIN` comes from `BM_REACT_HOST` instead) (the realm
 file uses them as `${…:default}` placeholders in `bm-ui`'s redirect URIs and web origins, resolved by Keycloak on
 import). `BM_PUBLIC_IP` is the bind address of the browser-facing ports 4200/4300/8180 (default `DOCKER_IP`). Jenkins
 sets them to `public_host` (default the server) and `0.0.0.0`. The tooling ports (DBs, Kafka, Connect, Mailpit) stay on `DOCKER_IP`.

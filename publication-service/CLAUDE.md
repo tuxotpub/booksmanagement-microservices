@@ -1,7 +1,7 @@
 # publication-service (Kotlin)
 
-Port 8082, catalog `/api/books`, admin `/api/admin/books`, DB `publication_db`. **gRPC server** `AuthorSync` on 9090
-(`adapter/inbound/grpc`). Its outbox is published by **Debezium** to Kafka: this service has no Kafka client.
+Port 8082, catalog `/api/books`, admin `/api/admin/books`, DB `publication_db`. Saga over Kafka: changes via Debezium
+(`publication.events`), replies via `OutboxRelay` (`publication.replies`), consumes `author.events` (`AuthorEventListener`) and `author.replies` (`AuthorReplyListener`).
 Structural mirror of `author-service` (Java): same packages, class and function names. Apply a change to both
 (skill `mirror-change`).
 
@@ -27,5 +27,5 @@ Structural mirror of `author-service` (Java): same packages, class and function 
 - `BaseEntity<Long>` is Java, so Kotlin sees `id` as a platform `Long`. Assign it to a `Long?` before asserting null
   (AssertJ's `assertThat(long)` unboxes it and throws an NPE).
 - Use `assertThrows<…>` from JUnit's Kotlin API. Avoid AssertJ's `allSatisfy` with Kotlin lambdas (ambiguous overloads).
-- ITs set `spring.grpc.server.port=0`. `*ServiceIntegrationTest` starts an extra in-process gRPC server
-  (`spring.grpc.server.inprocess.name`) and calls it with a real stub.
+- `*ServiceIntegrationTest` hands author-service's messages to `AuthorEventListener`/`AuthorReplyListener.onMessage` and mocks `KafkaTemplate`
+  (`@MockitoBean`) for the relay, like author-service's test.

@@ -1,126 +1,122 @@
 package org.tuxotpub.booksmanager.author.adapter.outbound.messaging;
 
-import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
-import io.grpc.Status;
-import io.grpc.StatusRuntimeException;
-import lombok.RequiredArgsConstructor;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.errors.InvalidTopicException;
+import org.apache.kafka.common.errors.RecordTooLargeException;
 import org.slf4j.MDC;
-import org.springframework.stereotype.Component;
+import org.springframework.kafka.core.KafkaOperations;
 import org.springframework.transaction.support.TransactionOperations;
-import org.tuxotpub.booksmanager.author.application.port.inbound.PublicationSyncUseCase;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Delivers the transactional outbox ({@code bm.outbox}, written by {@link AuthorOutboxEventPublisher}) to
- * publication-service over gRPC ({@link PublicationGrpcClient}): oldest row first, each deleted once
- * publication-service has accepted it. The answer to an {@code AuthorPublicationsChanged} is the saga reply: its
- * confirmed and rejected publications are applied through the {@link PublicationSyncUseCase} in the transaction that
- * deletes the row.
+ * Delivers the saga reply outbox ({@code bm.reply_outbox}, written by {@link
+ * AuthorOutboxEventPublisher}) to Kafka topic {@link AuthorOutboxEventPublisher#REPLIES_TOPIC} with
+ * a Kafka producer (no Debezium): oldest row first, key = {@code aggregateid} (the publication's
+ * ISBN), header {@code eventType} = {@code type}, value = {@code payload} as-is (the same record
+ * layout as Debezium's Outbox Event Router). Each row is deleted once Kafka has acknowledged it.
  *
- * <p>Delivery is at-least-once and in order: the run stops at the first row that can't be delivered
- * (publication-service down, circuit open, ...) and the next run starts again with it; publication-service's calls are
- * idempotent. A row that can never be delivered (unparsable payload, or rejected by publication-service as invalid) is
- * logged at ERROR with its payload and dropped, so it doesn't block the rows behind it.
- * Triggered by {@code config/OutboxRelayConfig} (scheduled); one relay per database: with several instances of this
- * service, only one may run it ({@code booksmanager.outbox.relay.enabled}), otherwise rows of one key may be delivered
- * out of order.
+ * <p>Delivery is at-least-once and in order: every send waits for the acknowledgement ({@code
+ * sendTimeout}); the run stops at the first row that can't be delivered (broker down, timeout, ...)
+ * and the next run starts again with it. A timed-out send may still arrive later, so a reply can
+ * arrive twice: publication-service's handling is idempotent. A row that can never be delivered
+ * (too large, invalid topic) is logged at ERROR with its payload and dropped, so it doesn't block
+ * the rows behind it. Triggered by {@code config/OutboxRelayConfig} (scheduled) in every instance
+ * of this service. Each row is sent and deleted in one transaction that holds the lock on it, and
+ * it is always the oldest one: the instances take turns, so the order is kept, and any of them
+ * carries on when another one stops.
  */
 @Slf4j
-@Component
-@RequiredArgsConstructor
 public class OutboxRelay {
 
-    /** MDC key of the correlation id, the same as for HTTP requests (CorrelationIdFilter). */
-    public static final String MDC_KEY = "correlationId";
+  /** MDC key of the correlation id, the same as for HTTP requests (CorrelationIdFilter). */
+  public static final String MDC_KEY = "correlationId";
 
-    private final OutboxJpaRepository outboxRepository;
-    private final PublicationGrpcClient publicationService;
-    private final PublicationSyncUseCase publicationSync;
-    private final JsonMapper jsonMapper;
-    private final TransactionOperations transactions;
+  public static final String EVENT_TYPE_HEADER = "eventType";
 
-    /** Delivers the pending rows (at most one batch); returns how many were delivered or dropped. */
-    public int relayPending() {
-        int done = 0;
-        for (OutboxEventEntity row : outboxRepository.findTop100ByOrderBySeqAsc()) {
-            // publication-service logs the call under the same id (x-request-id)
-            String correlationId = "outbox-" + row.getId();
-            boolean delivered;
-            try (MDC.MDCCloseable ignored = MDC.putCloseable(MDC_KEY, correlationId)) {
-                delivered = deliverOrDrop(row, correlationId);
-            }
-            if (!delivered) break;
-            done++;
-        }
-        return done;
+  /** Rows per run at most. */
+  private static final int BATCH_SIZE = 100;
+
+  private final ReplyOutboxJpaRepository replyOutboxRepository;
+  private final KafkaOperations<String, String> kafka;
+  private final TransactionOperations transaction;
+  private final Duration sendTimeout;
+
+  /** Created by {@code config/OutboxRelayConfig}. */
+  public OutboxRelay(
+      ReplyOutboxJpaRepository replyOutboxRepository,
+      KafkaOperations<String, String> kafka,
+      TransactionOperations transaction,
+      Duration sendTimeout) {
+    this.replyOutboxRepository = replyOutboxRepository;
+    this.kafka = kafka;
+    this.transaction = transaction;
+    this.sendTimeout = sendTimeout;
+  }
+
+  /** Delivers the pending rows (at most one batch); returns how many were delivered or dropped. */
+  public int relayPending() {
+    int done = 0;
+    while (done < BATCH_SIZE && Boolean.TRUE.equals(transaction.execute(status -> relayOldest()))) {
+      done++;
     }
+    return done;
+  }
 
-    /** {@code false} if {@code row} must stay for a later run. */
-    private boolean deliverOrDrop(OutboxEventEntity row, String requestId) {
-        try {
-            deliver(row, requestId);
-            log.debug("Delivered {} (key {})", row.getType(), row.getAggregateId());
-            return true;
-        } catch (Exception e) {
-            if (isPermanent(e)) {
-                log.error("Dropping undeliverable {} (key {}, payload {})", row.getType(), row.getAggregateId(), row.getPayload(), e);
-                outboxRepository.deleteById(row.getId());
-                return true;
-            }
-            if (e instanceof CallNotPermittedException) {
-                log.debug("Circuit open, {} (key {}) waits: {}", row.getType(), row.getAggregateId(), e.getMessage());
-            } else {
-                log.warn("Delivering {} (key {}) to publication-service failed, retrying later: {}",
-                        row.getType(), row.getAggregateId(), e.toString());
-            }
-            return false;
-        }
+  /** {@code false} if there is no pending row or it must stay for a later run. */
+  private boolean relayOldest() {
+    ReplyOutboxEventEntity row = replyOutboxRepository.findFirstByOrderBySeqAsc().orElse(null);
+    if (row == null) {
+      return false;
     }
+    try (MDC.MDCCloseable ignored = MDC.putCloseable(MDC_KEY, "outbox-" + row.getId())) {
+      return deliverOrDrop(row);
+    }
+  }
 
-    private void deliver(OutboxEventEntity row, String requestId) {
-        String payload = row.getPayload();
-        if (payload == null) throw new IllegalStateException("Outbox row " + row.getId() + " has no payload");
-        String type = row.getType() == null ? "" : row.getType();
-        switch (type) {
-            case AuthorOutboxEventPublisher.PUBLICATIONS_CHANGED -> {
-                AuthorPublicationsChangedMessage message = jsonMapper.readValue(payload, AuthorPublicationsChangedMessage.class);
-                AuthorPublicationsReplyMessage reply = publicationService.applyAuthorPublicationsChanged(message, requestId);
-                transactions.executeWithoutResult(status -> {
-                    if (!reply.confirmedPublications().isEmpty()) {
-                        publicationSync.onAuthorPublicationsConfirmed(message.isni(), reply.confirmedPublications());
-                    }
-                    if (!reply.rejectedIsbns().isEmpty()) {
-                        publicationSync.onAuthorPublicationsRejected(message.isni(), reply.rejectedIsbns());
-                    }
-                    outboxRepository.deleteById(row.getId());
-                });
-            }
-            case AuthorOutboxEventPublisher.PUBLICATION_AUTHORS_CONFIRMED -> {
-                publicationService.confirmPublicationAuthors(
-                        jsonMapper.readValue(payload, PublicationAuthorsConfirmedMessage.class), requestId);
-                outboxRepository.deleteById(row.getId());
-            }
-            case AuthorOutboxEventPublisher.PUBLICATION_AUTHORS_REJECTED -> {
-                publicationService.rejectPublicationAuthors(
-                        jsonMapper.readValue(payload, PublicationAuthorsRejectedMessage.class), requestId);
-                outboxRepository.deleteById(row.getId());
-            }
-            default -> throw new UnknownOutboxEventException(row.getType());
-        }
+  /** {@code false} if {@code row} must stay for a later run. */
+  private boolean deliverOrDrop(ReplyOutboxEventEntity row) {
+    try {
+      send(row);
+      log.debug("Delivered {} (key {})", row.getType(), row.getAggregateId());
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return false;
+    } catch (Exception e) {
+      Throwable cause = e instanceof ExecutionException && e.getCause() != null ? e.getCause() : e;
+      if (!isPermanent(cause)) {
+        log.warn(
+            "Sending {} (key {}) to {} failed, retrying later: {}",
+            row.getType(),
+            row.getAggregateId(),
+            AuthorOutboxEventPublisher.REPLIES_TOPIC,
+            cause.toString());
+        return false;
+      }
+      log.error(
+          "Dropping undeliverable {} (key {}, payload {})",
+          row.getType(),
+          row.getAggregateId(),
+          row.getPayload(),
+          cause);
     }
+    replyOutboxRepository.deleteById(row.getId());
+    return true;
+  }
 
-    /** Retrying cannot fix these. */
-    private static boolean isPermanent(Exception e) {
-        return e instanceof JacksonException
-                || e instanceof UnknownOutboxEventException
-                || (e instanceof StatusRuntimeException s && s.getStatus().getCode() == Status.Code.INVALID_ARGUMENT);
-    }
+  private void send(ReplyOutboxEventEntity row) throws Exception {
+    ProducerRecord<String, String> record =
+        new ProducerRecord<>(
+            AuthorOutboxEventPublisher.REPLIES_TOPIC, row.getAggregateId(), row.getPayload());
+    record.headers().add(EVENT_TYPE_HEADER, row.getType().getBytes(StandardCharsets.UTF_8));
+    kafka.send(record).get(sendTimeout.toMillis(), TimeUnit.MILLISECONDS);
+  }
 
-    private static final class UnknownOutboxEventException extends RuntimeException {
-        UnknownOutboxEventException(String type) {
-            super("Unknown outbox event type " + type);
-        }
-    }
+  /** Retrying cannot fix these. */
+  private static boolean isPermanent(Throwable e) {
+    return e instanceof RecordTooLargeException || e instanceof InvalidTopicException;
+  }
 }

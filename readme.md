@@ -41,7 +41,7 @@ The app is split into a few small programs that talk to each other. Here is the 
    You (web browser)
           │
           ▼
-   Web page (Angular)  ──── login ────►  Keycloak (login server)
+   Web page            ──── login ────►  Keycloak (login server)
           │
           ▼
    Traefik (the front door: sends each request to the right place)
@@ -53,8 +53,8 @@ The app is split into a few small programs that talk to each other. Here is the 
     ▼                    ▼
  author database    publication database     ← each program has its own database
     │                    │
-    ├──── gRPC ─────────►│                    ← authors → books: a direct call (retried, with a circuit breaker)
-    │◄─── Kafka ─────────┘                    ← books → authors: messages
+    ├──── Kafka ────────►│                    ← authors → books: changes, and answers to the books' changes
+    │◄─── Kafka ─────────┤                    ← books → authors: changes, and answers to the authors' changes
 ```
 
 What each part is:
@@ -64,14 +64,12 @@ What each part is:
 | **author-service** | Program that stores and manages authors. Addresses in code: `/api/authors` (reading, open to everyone) and `/api/admin/authors` (changing, librarians only). |
 | **publication-service** | Program that stores and manages books. Addresses in code: `/api/books` (reading, open to everyone) and `/api/admin/books` (changing, librarians only). |
 | **booksmanagement-common** | Shared code that both programs use (error messages, logging, security). |
-| **publication-grpc-api** | The description (a `.proto` file) of the direct calls the author-service makes to the publication-service. |
 | **frontend-spa** | The website you click on. |
 | **frontend-spa-react** | The *same* website, written with React and Material UI instead of Angular. In Docker: http://react.localhost:4200. |
 | **frontend-mfe** | The *same* website, built in a different way (split into small pieces). Kept for comparison. |
 | **PostgreSQL** | The databases. Each service has its own. |
-| **Kafka** | A message system. The publication-service uses it to tell the author-service about changes. |
-| **Debezium** | A helper that reads new messages from the publication database and puts them into Kafka. |
-| **gRPC** | A fast way for one program to call another directly. The author-service uses it to tell the publication-service about changes. |
+| **Kafka** | A message system. Each service uses it to tell the other about changes, and to answer them. |
+| **Debezium** | A helper that reads new change messages from each database and puts them into Kafka. (The answers are sent by the services themselves.) |
 | **Keycloak** | The login server. It handles login and passwords. Only librarians log in. |
 | **Traefik** | The "front door". Requests for the website and the APIs arrive here and are sent to the right program. (The micro-frontend website has its own Traefik.) |
 | **Mailpit** | A fake email inbox. Emails sent by the app (for example "reset your password") land here, not in a real inbox. |
@@ -81,9 +79,8 @@ What each part is:
 Each service owns its own data. The author-service never reads the books database directly, and the other way
 round. This keeps the services independent: you can change or restart one without breaking the other.
 
-The downside: when you link an author to a book, **both** services must learn about it. Books tell authors through
-Kafka messages; authors tell books with a direct gRPC call (if the publication-service is down, the author-service
-keeps the change and tries again later, see the *circuit breaker* below). That's why a new link first shows the
+The downside: when you link an author to a book, **both** services must learn about it. Both tell each other through
+Kafka messages (if Kafka or the other service is down, the messages wait in the *outbox* and are sent later). That's why a new link first shows the
 status **PENDING** (waiting) and, a moment later, **CONFIRMED**. If the other side says "this book doesn't exist",
 the link is removed again.
 
@@ -129,6 +126,7 @@ somewhere else. The first time takes several minutes (it downloads and builds a 
 | What | Address |
 |---|---|
 | The website | http://localhost:4200 |
+| The website, React version | http://react.localhost:4200 |
 | The website, second version (micro-frontends, needs `docker-compose.mfe.yaml`) | http://localhost:4300 |
 | Login server admin (user `admin`, password `admin`) | http://localhost:8180/admin |
 | Fake email inbox | http://localhost:8025 |
@@ -220,7 +218,8 @@ place. With Docker, open Grafana at http://localhost:3000 (`admin`/`admin`; on K
 
 - **Dashboards → Books management → services overview**: requests per second, errors and response times per API
   endpoint, the messaging between the services, memory and CPU, and the latest logs and traces of both services.
-- **Explore → Tempo**: one request as a timeline (a "trace"), from Traefik through author-service to publication-service.
+- **Explore → Tempo**: one request as a timeline (a "trace"), from Traefik into the service that answers it. What the
+  other service does with the change afterwards (it arrives through Kafka) is a trace of its own.
   From a trace you can jump to its log lines, and from a log line (its `trace_id`) to its trace.
 - **Explore → Loki**: search all logs, for example `{service_name="author-service"} |= "NotFound"` or by the
   `correlationId` the API returned in `X-Request-Id`.
@@ -275,13 +274,12 @@ booksmanagement/
 ├── author-service/          Backend for authors (Java)
 ├── publication-service/     Backend for books (Kotlin)
 ├── booksmanagement-common/  Shared backend code (Java)
-├── publication-grpc-api/    Description of the gRPC calls between the services (.proto)
 ├── frontend-spa/            Website, version 1 (Angular)
 ├── frontend-spa-react/      Website, version 1 again (React + Material UI)
 ├── frontend-mfe/            Website, version 2 (Angular, split into pieces)
 ├── e2e-tests/               Browser tests (Java + Playwright)
 ├── keycloak/                Login server setup (users, roles)
-├── debezium/                Setup for sending the publication database's changes to Kafka
+├── debezium/                Setup for sending both databases' changes to Kafka
 ├── traefik/                 Setup of the "front door"
 ├── k8s/                     The same app on Kubernetes (kind + Helm chart, Argo CD for GitOps)
 ├── ci/                      Scripts the build pipelines share (publish images, GitOps deploy, chart checks)
@@ -304,7 +302,7 @@ domain/          The heart: what an "Author" is and its rules. No database, no w
 application/     What you can DO with authors: create, update, delete, ...
 adapter/
   inbound/       Ways IN to the app:  web/ (REST requests), messaging/ (Kafka messages)
-  outbound/      Ways OUT of the app: persistence/ (database), messaging/ (send messages: gRPC calls to publication-service)
+  outbound/      Ways OUT of the app: persistence/ (database), messaging/ (outboxes: messages to Kafka)
 config/          Settings and setup
 ```
 
@@ -326,7 +324,7 @@ Where the SOLID principles show up in this layout: arc42 chapter 8, section "SOL
 
 - author-service, the shared module and the browser tests are written in **Java**.
 - publication-service is written in **Kotlin**.
-- The website is written in **TypeScript** (Angular).
+- The website is written in **TypeScript** (Angular; `frontend-spa-react` uses React).
 
 ---
 
@@ -342,13 +340,14 @@ You need to touch several places. Use an existing field (for example `surname`) 
    "Unmapped target properties".
 3. **Database code**: add it to `AuthorEntity` and `AuthorRow`; `AuthorEntityMapper.java` (MapStruct) maps a field with
    the same name by itself.
-4. **Database table**: add a new file `src/main/resources/db/migration/V<next number>__add_birth_date.sql`.
+4. **Database table**: add the column in `src/main/resources/db/migration/V1__init_schema.sql`.
    Change both the table **and** its history table in `bm_aud`.
 5. **Website**: update the data files in `frontend-spa`, `frontend-spa-react` and `frontend-mfe`.
 6. **Tests**: add or update tests.
 
-> ⚠️ **Never edit an old migration file** (`V1__...`, `V2__...`). The app checks them at start-up and refuses
-> to start if one has changed. Always add a new file.
+> ⚠️ **Don't add new migration files** (`V2__...`) as long as the product is not in production: always change
+> `V1__init_schema.sql`. The app refuses to start on a database created with the old version of that file, so
+> recreate it afterwards with `docker compose down -v` (this deletes all data).
 
 ### Something changed in one service?
 
@@ -378,7 +377,7 @@ There are three versions of the website. A change usually goes into **all of the
 |---|---|
 | `release version 25 not supported` | Use Java 25 (see section 3). |
 | A website page shows no data | Are the services running? Check `docker compose ps`. |
-| An author ↔ book link stays **PENDING** | Kafka or Debezium is not running, or the author-service can't reach the publication-service (look for `Circuit breaker publication-service` or `retrying later` in `docker compose logs author-service`). Check `docker compose ps` and the logs of `connect`. |
+| An author ↔ book link stays **PENDING** | Kafka or Debezium is not running, or a service can't send its answers (look for `retrying later` in `docker compose logs author-service publication-service`). Check `docker compose ps` and the logs of `connect`. |
 | Login doesn't work after changing `keycloak/realm-booksmanagement.json` | The login setup is only loaded the very first time. Run `docker compose down -v` and start again (this deletes all data). |
 | You want a completely fresh start | `docker compose down -v`, then `docker compose up -d --build`. |
 | Port already in use | Another program is using it. Stop it, or change the port (for example `BM_HTTP_PORT=4201 docker compose up -d`). |
@@ -389,7 +388,7 @@ There are three versions of the website. A change usually goes into **all of the
 
 When you're ready for the details:
 
-- [docs/technical-reference.md](docs/technical-reference.md): how the services sync (Kafka and gRPC), login and roles in
+- [docs/technical-reference.md](docs/technical-reference.md): how the services sync (Kafka, Debezium, outboxes), login and roles in
   detail, error handling, database migrations.
 - [CLAUDE.md](CLAUDE.md): the full list of rules and conventions of the project.
 - [frontend-spa/README.md](frontend-spa/README.md), [frontend-spa-react/README.md](frontend-spa-react/README.md) and [frontend-mfe/README.md](frontend-mfe/README.md): the website.
@@ -404,7 +403,6 @@ When you're ready for the details:
 | **Migration** | A SQL file that changes the database structure, run once, in order (we use Flyway). |
 | **Kafka topic** | A named "mailbox" for messages, for example `publication.events`. |
 | **Retry** | Trying a failed call again after a short wait, because many failures are only for a moment. |
-| **Circuit breaker** | A safety switch: after many failed calls it stops calling for a while (failing at once instead of waiting), then tries again carefully. |
 | **Outbox** | A table where a service writes messages to send, together with its normal data, so nothing gets lost. |
 | **Saga** | A change spread over several services, done step by step, and undone if a step fails. |
 | **Token / JWT** | A digital "ID card" the website gets after login and sends with every request. |

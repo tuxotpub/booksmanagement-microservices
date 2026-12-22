@@ -1,32 +1,33 @@
 package org.tuxotpub.booksmanager.publication.application.port.inbound
 
 import org.tuxotpub.booksmanager.publication.domain.Author
-import org.tuxotpub.booksmanager.publication.domain.AuthorPublicationsReply
 
 /**
- * Driving port for author-service's saga calls (gRPC): the publication side of the reference saga.
- * An author's reference change is answered with the added references that could be made (the originator marks them
- * confirmed) and those that couldn't (the originator compensates); see [AuthorPublicationsReply].
- * Authors are identified by ISNI, publications by ISBN; the calls also carry the details of author-service's
- * authors, which are copied onto the references.
+ * Driving port for author-service's saga messages: the publication side of the reference saga.
+ * Each `*Changed` event is answered with a `*Confirmed` reply for the added references that could be made (the
+ * originator marks them confirmed) and a `*Rejected` reply for the others (the originator compensates).
+ * Both directions run over Kafka: author-service's changes and its replies to this service's changes arrive on its
+ * topics, this service's changes and replies go to its own. Authors are identified by ISNI, publications by ISBN; the
+ * messages also carry the details of the sender's own aggregate, which the receiver copies onto its references.
  */
 interface AuthorSyncUseCase {
 
     /**
      * Saga participant: [author] (ISNI + its current details) now references the publications [addedIsbns] and no
      * longer [removedIsbns]; add / remove it on those publications (added ones as confirmed) and refresh its details
-     * on the publications [keptIsbns]. Returns the added publications that exist as confirmed (with their details)
-     * and those that don't as rejected; removed or kept publications that don't exist are skipped.
+     * on the publications [keptIsbns]. Replies with `AuthorPublicationsConfirmed` (with their details) for the added
+     * publications that exist and `AuthorPublicationsRejected` for those that don't; removed or kept publications
+     * that don't exist are skipped.
      * A publication whose last author is removed (e.g. its only author was deleted) is deleted.
-     * Idempotent (a repeated call returns the same reply). Publishes no `PublicationAuthorsChanged` (that would echo
-     * the change back).
+     * Idempotent (a repeated call publishes the same replies). Publishes no `PublicationAuthorsChanged` (that would
+     * echo the change back).
      */
     fun onAuthorPublicationsChanged(
         author: Author,
         addedIsbns: Set<String>,
         removedIsbns: Set<String>,
         keptIsbns: Set<String> = emptySet()
-    ): AuthorPublicationsReply
+    )
 
     /**
      * Saga confirmation: author-service linked [confirmed]; they are no longer pending and get author-service's

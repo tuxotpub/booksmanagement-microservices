@@ -177,7 +177,7 @@ class PublicationCatalogControllerTest {
 
     @ParameterizedTest
     @CsvSource("page=-1,page", "page=1000001,page", "size=0,size", "size=101,size")
-    fun lists_rejectAPageOutOfRange(parameter: String, field: String) {
+    fun lists_rejectPageOutOfRange(parameter: String, field: String) {
         for (path in listOf(CATALOG, "$CATALOG/author/$A2")) {
             mockMvc.perform(get("$path?$parameter"))
                 .andExpect(status().isBadRequest)
@@ -188,7 +188,7 @@ class PublicationCatalogControllerTest {
     }
 
     @Test
-    fun findAll_rejectsAPageThatIsNoNumber() {
+    fun findAll_rejectsPageThatIsNoNumber() {
         mockMvc.perform(get("$CATALOG?page=abc"))
             .andExpect(status().isBadRequest)
             .andExpect(jsonPath("$.detail", equalTo("Invalid value for 'page', expected int.")))
@@ -207,7 +207,7 @@ class PublicationCatalogControllerTest {
 
     @ParameterizedTest
     @CsvSource("' ', must not be blank", "LONG, size must be between 0 and 255")
-    fun findByKey_rejectsABlankOrTooLongKey(key: String, message: String) {
+    fun findByKey_rejectsBlankOrTooLongKey(key: String, message: String) {
         val value = if (key == "LONG") "x".repeat(MAX_LENGTH + 1) else key
         for ((template, field) in listOf(
             "$CATALOG/{key}" to "isbn",

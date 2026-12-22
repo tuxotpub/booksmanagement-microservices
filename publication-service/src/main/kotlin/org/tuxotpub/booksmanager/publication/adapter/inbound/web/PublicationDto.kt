@@ -3,7 +3,6 @@ package org.tuxotpub.booksmanager.publication.adapter.inbound.web
 import com.fasterxml.jackson.annotation.JsonFormat
 import jakarta.validation.Valid
 import jakarta.validation.constraints.NotBlank
-import jakarta.validation.constraints.NotEmpty
 import jakarta.validation.constraints.Size
 import java.time.LocalDate
 import org.tuxotpub.booksmanager.publication.domain.ReferenceStatus
@@ -29,8 +28,7 @@ data class PublicationDto(
     val releaseDate: LocalDate? = null,
     @field:Size(max = MAX_LENGTH)
     val type: String? = null,
-    /** At least one author. */
-    @field:NotEmpty
+    /** May be missing or empty: a publication without authors. */
     @field:Valid
     val authors: List<AuthorRefDto>? = null
 )

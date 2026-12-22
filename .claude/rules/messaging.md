@@ -3,103 +3,72 @@ paths:
   - "**/domain/**"
   - "**/application/**"
   - "**/adapter/inbound/messaging/**"
-  - "**/adapter/inbound/grpc/**"
   - "**/adapter/outbound/messaging/**"
-  - "**/config/*Grpc*"
   - "**/config/Kafka*"
   - "**/config/OutboxRelay*"
-  - "publication-grpc-api/**"
   - "debezium/**"
 ---
 
 # Messaging and the reference saga
 
-Both services write their saga messages to their own `bm.outbox` table in the business transaction, but deliver them differently:
+The saga runs over **Kafka in both directions** (no gRPC). Each service has **two outbox tables**, both written in the
+business transaction, and delivered differently:
 
-- **publication → author: Debezium + Kafka.** Debezium publishes publication-service's outbox to `publication.events`.
-  author-service's `PublicationEventListener` consumes it. publication-service has no Kafka client.
-- **author → publication: gRPC.** author-service's `OutboxRelay` reads its own outbox and calls publication-service's
-  gRPC server (`AuthorSync`, `publication-grpc-api`) through `PublicationGrpcClient` (deadline + circuit breaker +
-  retry). The saga replies to author-service's changes are the **answers** of those calls, not messages.
+| | changes (`*Changed`) | saga replies (`*Confirmed`/`*Rejected`) |
+|---|---|---|
+| table | `bm.outbox` | `bm.reply_outbox` |
+| delivery | **Debezium** (Outbox Event Router reads the WAL) | the service's own **`OutboxRelay`** (Kafka producer, no Debezium) |
+| author-service writes | `author.events`, key = ISNI | `author.replies`, key = the publication's **ISBN** |
+| publication-service writes | `publication.events`, key = ISBN | `publication.replies`, key = the author's **ISNI** |
+
+- `AuthorAdminController` change: author → `bm.outbox` → Debezium → `author.events` → publication-service's
+  `AuthorEventListener`; its reply: publication → `bm.reply_outbox` → `OutboxRelay` → `publication.replies` →
+  author-service's `PublicationReplyListener`.
+- `PublicationAdminController` change: the mirror image (`publication.events` → `PublicationEventListener`; reply on
+  `author.replies` → `AuthorReplyListener`).
 
 ```
-author-service
-domain/                          AuthorPublicationsChanged (diff event: added/removed ISBNs; `of(isni, before, after)`),
-                                 PublicationAuthorsConfirmed/PublicationAuthorsRejected (saga replies), ReferenceStatus
-application/port/outbound/       AuthorEventPublisherPort
-application/port/inbound/        PublicationSyncUseCase  (applies the other service's events + saga confirmation/compensation)
-application/service/             PublicationSyncService
-adapter/outbound/messaging/      OutboxEventEntity/OutboxJpaRepository, AuthorOutboxEventPublisher (+ outbox payloads),
-                                 OutboxRelay (delivers the outbox, applies the replies), PublicationGrpcClient
-adapter/inbound/messaging/       PublicationEventListener (@KafkaListener, dispatches by eventType; wire messages of the other side)
-config/                          PublicationGrpcClientConfig (stub, client, circuit breaker logging), OutboxRelayConfig (SchedulingConfigurer),
-                                 KafkaErrorHandlingConfig
-
-publication-service
-domain/                          PublicationAuthorsChanged, AuthorPublicationsReply (answer to an author change), ReferenceStatus
-application/port/inbound/        AuthorSyncUseCase (onAuthorPublicationsChanged returns the AuthorPublicationsReply)
-application/service/             AuthorSyncService
-adapter/outbound/messaging/      OutboxEventEntity/OutboxJpaRepository, PublicationOutboxEventPublisher (Debezium)
-adapter/inbound/grpc/            AuthorSyncGrpcService (BindableService), CorrelationIdServerInterceptor
+both services (author-service / publication-service)
+domain/                          *Changed (diff event: added/removed/kept keys; `of(before, after)`), the other side's
+                                 *Confirmed/*Rejected (this service's saga replies), ReferenceStatus
+application/port/outbound/       AuthorEventPublisherPort / PublicationEventPublisherPort (changes + replies)
+application/port/inbound/        PublicationSyncUseCase / AuthorSyncUseCase (applies the other service's changes + saga confirmation/compensation)
+application/service/             PublicationSyncService / AuthorSyncService
+adapter/outbound/messaging/      OutboxEventEntity/OutboxJpaRepository (Debezium), ReplyOutboxEventEntity/ReplyOutboxJpaRepository,
+                                 AuthorOutboxEventPublisher / PublicationOutboxEventPublisher (+ wire payloads), OutboxRelay
+adapter/inbound/messaging/       PublicationEventListener / AuthorEventListener (@KafkaListener on <other>.events),
+                                 PublicationReplyListener / AuthorReplyListener (on <other>.replies), EventRecords (shared:
+                                 eventType, correlation id); wire messages of the other side
+config/                          OutboxRelayConfig (relay bean + nested Scheduling, SchedulingConfigurer), OutboxRelayProperties,
+                                 KafkaErrorHandlingConfig, MessagingProperties
 ```
-
-## gRPC contract (`publication-grpc-api`)
-
-`src/main/proto/booksmanager/publication/v1/author_sync.proto`, service `AuthorSync`, Java package
-`org.tuxotpub.booksmanager.grpc.publication.v1`. Only the `.proto` is hand-written: `io.github.ascopes:protobuf-maven-plugin`
-downloads `protoc` + `protoc-gen-grpc-java` (native, glibc) and generates the Java messages and stubs at build time.
-**Keep it backwards compatible** (new field numbers only).
 
 ## Outbox
 
 - `*Service.save/update/deleteBy<key>` compute the reference diff and, if it is non-empty, publish it through the
-  publisher port. The port is `@Transactional(propagation = MANDATORY)` (it must run in the business transaction) and
-  inserts into `bm.outbox` with `saveAndFlush`.
-- **publication-service deletes the row right away.** Debezium publishes the INSERT from the WAL and ignores the DELETE,
-  so the table stays empty. **Keep the flush:** if Hibernate deletes an unflushed new entity, it skips the INSERT and
-  nothing is published. Debezium (`debezium/publication-outbox-connector.json`, Outbox Event Router) routes rows to
-  `<aggregatetype>.events` (`publication.events`). The key is `aggregateid` (an ISBN, never a database id), the header
-  `eventType` = `type`, and the value is `payload` as-is (StringConverter). It uses `publication.autocreate.mode=all_tables`,
-  so the publication keeps covering `bm.outbox` even if a migration drops and recreates it. publication-db runs with
-  `wal_level=logical`. author-db doesn't need it.
-- **author-service keeps the row until `OutboxRelay` has delivered it** (`seq` identity column = order). The relay
-  (`config/OutboxRelayConfig`, scheduled (`SchedulingConfigurer`) every `booksmanager.outbox.relay.interval` (`OutboxRelayProperties`), only if
-  `booksmanager.outbox.relay.enabled`, i.e. the `postgres` profile) takes the oldest 100 rows by `seq`. It calls
-  publication-service once per row (`x-request-id` = `outbox-<row id>`, also the MDC `correlationId` on both sides) and
-  deletes the row. For an `AuthorPublicationsChanged` it applies the answer (`onAuthorPublicationsConfirmed`/`onAuthorPublicationsRejected`)
-  and deletes the row in one transaction. It **stops at the first row it can't deliver** (this keeps the order; the next
-  run starts with that row). It drops (ERROR log with payload) only rows that can never succeed: an unparsable payload,
-  an unknown type, `INVALID_ARGUMENT`. Delivery is at-least-once, so publication-service's RPCs must stay idempotent.
-  There is one relay per database (several author-service instances would need a lock or a leader).
-- author-service's outbox payloads (JSON) must stay readable by the next version's relay (rows can wait across a deployment).
-
-## gRPC client resilience (`PublicationGrpcClient`, `config/PublicationGrpcClientConfig`, `resilience4j.*.instances.publication-service.*`)
-
-- Annotation-based Resilience4j (`resilience4j-spring-boot4`, no Spring Cloud): `@Retry` + `@CircuitBreaker`
-  (instance `publication-service`) on the `PublicationGrpcClient` class, so on every public method. They work only
-  through the bean's AOP proxy: never call a public method from inside the class, and keep `call(...)` (deadline +
-  request id) private and annotation-free.
-- Retry ∘ CircuitBreaker ∘ deadline per attempt (Resilience4j's default aspect order, don't change the `*-aspect-order`s).
-- Retry: `max-attempts` (includes the first call), `wait-duration`, exponential backoff (`exponential-backoff-multiplier`,
-  `exponential-max-wait-duration`). Only transient statuses are retried (`retry-exception-predicate` =
-  `GrpcTransientFailure`): `UNAVAILABLE`, `DEADLINE_EXCEEDED`, `ABORTED`, `RESOURCE_EXHAUSTED` (not `CallNotPermittedException`).
-- Circuit breaker: count-based window, failure-rate threshold, open-state wait and half-open trial calls. It records only
-  server-side failures (`record-failure-predicate` = `GrpcServerFailure`); other exceptions count as successes. State
-  transitions are logged at WARN by a `RegistryEventConsumer<CircuitBreaker>` bean.
-- The predicates are classes with a no-arg constructor (Resilience4j instantiates them from the property).
-- No time limiter and no thread pool: calls stay on the caller's thread and the gRPC deadline
-  (`booksmanager.grpc.publication.deadline`) is the timeout.
-- No fallback method. A failed call throws the last `StatusRuntimeException` or `CallNotPermittedException`.
-- Channel `spring.grpc.client.channel.publication-service.target` = `PUBLICATION_GRPC_TARGET` (default `static://localhost:9090`), plaintext.
-
-## gRPC server (publication-service)
-
-`spring-boot-starter-grpc-server`, Netty on `spring.grpc.server.port` = `GRPC_SERVER_PORT` (default 9090, not the
-servlet port), with the health and reflection services on. `AuthorSyncGrpcService` maps errors to statuses with
-client-safe descriptions: blank key → `INVALID_ARGUMENT`, `ConcurrencyFailureException` → `ABORTED` (the client
-retries), anything else → `INTERNAL` (logged with stack). `config/SecurityConfig.grpcAuthorization` permits all calls.
-The port is reachable only on the internal network (compose `bm-backend`, k8s NetworkPolicy from author-service only),
-the same trust model as the Kafka topics: no Traefik route, no host port.
+  publisher port. The sync use case publishes the replies through the same port. The port is
+  `@Transactional(propagation = MANDATORY)` (it must run in the business transaction) and inserts with `saveAndFlush`.
+- **Changes: `bm.outbox`, the row is deleted right away.** Debezium publishes the INSERT from the WAL and ignores the
+  DELETE, so the table stays empty. **Keep the flush:** if Hibernate deletes an unflushed new entity, it skips the
+  INSERT and nothing is published. Debezium (`debezium/<service>-outbox-connector.json`, Outbox Event Router) routes
+  rows to `<aggregatetype>.events` (`author.events`, `publication.events`). The key is `aggregateid` (a public key,
+  never a database id), the header `eventType` = `type`, and the value is `payload` as-is (StringConverter). It uses
+  `publication.autocreate.mode=all_tables`, so the publication keeps covering `bm.outbox` even if a migration drops and
+  recreates it. Both databases run with `wal_level=logical`.
+- **Replies: `bm.reply_outbox`, the row stays until `OutboxRelay` has delivered it** (`seq` identity column = order).
+  The relay (`config/OutboxRelayConfig.Scheduling`, every `booksmanager.outbox.relay.interval`, only if
+  `booksmanager.outbox.relay.enabled`, off in tests) takes up to 100 rows, oldest `seq` first, and sends each with Boot's
+  `KafkaTemplate` to `<service>.replies`, in the same record layout as Debezium (key `aggregateid`, header `eventType`,
+  value `payload`). It waits for the acknowledgement (`booksmanager.outbox.relay.send-timeout`) and then deletes the row.
+  It **stops at the first row it can't deliver** (keeps the order; the next run starts with that row). It drops (ERROR
+  log with payload) only rows that can never succeed: `RecordTooLargeException`, `InvalidTopicException`. The producer
+  is idempotent with `acks=all`. Delivery is at-least-once (a timed-out send may still arrive), so reply handling must
+  stay idempotent. Every instance runs a relay (both services have 3 replicas): each row is sent and deleted in one
+  transaction that locks it (`findFirstByOrderBySeqAsc`, `PESSIMISTIC_WRITE`), so the instances take turns. **Never use
+  `SKIP LOCKED` there** (rows would overtake each other), and keep the producer's `delivery.timeout.ms` below `send-timeout`
+  (no late send after another instance took over). MDC `correlationId` =
+  `outbox-<row id>`; `KafkaTemplate` observation adds the trace context to the record.
+- Reply payloads must stay readable by the next version (rows can wait across a deployment).
 
 ## Saga (choreography, pending state, compensation)
 
@@ -110,15 +79,21 @@ the same trust model as the Kafka topics: no Traefik route, no host port.
 - The receiver of a `*Changed` links the added keys that exist (as CONFIRMED, also confirming its own pending
   reference). It replies `*Confirmed` for them and `*Rejected` for unknown ones. Unknown removals get no reply. The
   originator: `*Confirmed` → `confirm…`; `*Rejected` → `reject…` (removes only still-PENDING references).
-- Pairs: `AuthorPublicationsChanged` (gRPC `ApplyAuthorPublicationsChanged`) → its answer `confirmed_publications`
-  (details; `confirmed_isbns` still filled)/`rejected_isbns` (`AuthorPublicationsReply`). `PublicationAuthorsChanged`
-  (Kafka) → `PublicationAuthorsConfirmed`/`PublicationAuthorsRejected`. These are domain classes in author-service,
-  written to its outbox and delivered as gRPC `ConfirmPublicationAuthors`/`RejectPublicationAuthors` (key =
-  publication ISBN; payload ISNIs, confirmations also the authors' details).
+- Pairs, each reply written to the receiver's `bm.reply_outbox` in the transaction that applies the change, so the
+  two halves mirror each other:
+  - `AuthorPublicationsChanged` (`author.events`, key ISNI; payload `{isni, name, surname, email, addedIsbns,
+    removedIsbns, keptIsbns}`) → `AuthorPublicationsConfirmed`/`AuthorPublicationsRejected`: domain classes in
+    publication-service, sent to `publication.replies` (key = author ISNI; payload `{isni, confirmedIsbns,
+    publications:[details]}` / `{isni, rejectedIsbns}`) and applied by author-service's `PublicationReplyListener`.
+  - `PublicationAuthorsChanged` (`publication.events`, key ISBN) → `PublicationAuthorsConfirmed`/`PublicationAuthorsRejected`:
+    domain classes in author-service, sent to `author.replies` (key = publication ISBN; payload `{isbn, confirmedIsnis,
+    authors:[details]}` / `{isbn, rejectedIsnis}`) and applied by publication-service's `AuthorReplyListener`.
 - The sync use case writes through the repository port **without publishing a `*Changed` event**, so events don't
   echo. Handling a reply publishes nothing. All steps are idempotent (at-least-once delivery).
-- There is no correlation id and no timeout: replies rely on per-key ordering (the relay delivers in `seq` order). The
-  Kafka listener dispatches on the `eventType` header.
+- There is no correlation id and no timeout: replies rely on per-key ordering (the relay sends in `seq` order, Kafka
+  keeps the order per key/partition). Changes and replies travel on different topics, so their relative order is not
+  guaranteed: every step tolerates that (a late confirmation of a removed reference changes nothing). The Kafka
+  listeners dispatch on the `eventType` header.
 
 ## References are copies of the other side's details
 
@@ -131,22 +106,27 @@ the same trust model as the Kafka topics: no Traefik route, no host port.
   event carries the originator's details and a `kept` key set (filled only when its details changed). The receiver
   refreshes those references (`refreshPublication`/`refreshAuthor`, status kept). An update without details (title or
   name null: legacy messages) keeps the stored copy.
-- The proto's detail fields (`AuthorDetails author`, `kept_isbns`, `confirmed_publications`,
-  `ConfirmPublicationAuthorsRequest.authors`) are optional for both sides. Empty strings stand for null, a missing
-  `author` means ISNI only, and a missing `confirmed_publications` falls back to `confirmed_isbns`.
+- The detail fields of the wire messages are optional for both sides (null = unknown, keeps the stored copy). In a
+  `*Confirmed` reply, a key in `confirmedIsbns`/`confirmedIsnis` without an entry in `publications`/`authors` stands
+  for itself alone.
 - The UIs take the details for new references from their lookups and show the references from the copy (no lookup
   on the detail pages). Null details → the UIs show the key.
 
-## Kafka (author-service is the only consumer)
+## Kafka (both services consume and produce)
 
-- Wire messages are each service's own records/data classes. Listeners ignore unknown fields and event types.
+- Two consumers per service, one for the other side's `.events` and one for its `.replies`, each with its own group:
+  `<spring.kafka.consumer.group-id>-events` / `-replies` (e.g. `author-service-events`), so they don't rebalance or block
+  each other.
+- Wire messages are each service's own records/data classes. Listeners ignore unknown fields and event types
+  (`@JsonIgnoreProperties(ignoreUnknown = true)`: the global `fail-on-unknown-properties=true` would reject them).
   Changing a payload means changing both services.
 - **Listeners must throw on failure** (never swallow), otherwise nothing is retried or dead-lettered.
 - Dead-letter topics: `config/KafkaErrorHandlingConfig` defines the `DefaultErrorHandler` bean (Boot wires it into the
   listener factory). A failing record is retried (`FixedBackOff`, `booksmanager.messaging.retry-interval`/`max-retries`,
   default 1 s × 2) and then published by a `DeadLetterPublishingRecoverer` to `<topic>.DLT` (partition -1 = by key) with
   the original key/value/headers + `kafka_dlt-*` headers. `JacksonException` is not retryable (it goes straight to the DLT).
-  `publication.events.DLT` is declared as a `NewTopic` bean (`booksmanager.messaging.dead-letter.partitions`/`replicas`,
-  default 3/1). Boot's `KafkaAdmin` creates it at start-up only with `spring.kafka.admin.auto-create=true` (`postgres`
-  profile; off by default so tests and AOT training need no broker). **A DLT for a new topic needs its own bean.**
+  Each consumed topic's DLT is a `NewTopic` bean (author-service: `publication.events.DLT`, `publication.replies.DLT`;
+  publication-service: `author.events.DLT`, `author.replies.DLT`; `booksmanager.messaging.dead-letter.partitions`/`replicas`,
+  default 6/3). Boot's `KafkaAdmin` creates them at start-up with `spring.kafka.admin.auto-create=true` (off in tests
+  and the AOT training run, which have no broker). **A DLT for a new topic needs its own bean.**
   Nothing consumes the DLTs (inspect and replay them manually).

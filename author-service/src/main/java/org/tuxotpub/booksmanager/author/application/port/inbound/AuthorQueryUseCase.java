@@ -5,16 +5,18 @@ import org.tuxotpub.booksmanager.common.paging.PageQuery;
 import org.tuxotpub.booksmanager.common.paging.PageResult;
 
 /**
- * Driving port: what the outside world (e.g. the REST adapter) can read about authors, without changing anything.
- * Changes are in {@link AuthorCommandUseCase}. Authors are identified by their ISNI; the technical id stays inside
- * the service.
+ * Driving port: what the outside world (e.g. the REST adapter) can read about authors, without
+ * changing anything. Changes are in {@link AuthorCommandUseCase}. Authors are identified by their
+ * ISNI; the technical id stays inside the service.
  */
 public interface AuthorQueryUseCase {
 
-    Author findByIsni(String isni);
+  /** The author with the given ISNI. */
+  Author findByIsni(String isni);
 
-    /** One page of all authors, ordered by ISNI. */
-    PageResult<Author> findAll(PageQuery query);
+  /** One page of all authors, ordered by ISNI. */
+  PageResult<Author> findAll(PageQuery query);
 
-    Author findByEmail(String email);
+  /** The author with the given email. */
+  Author findByEmail(String email);
 }

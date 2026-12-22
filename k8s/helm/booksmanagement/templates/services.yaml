@@ -1,5 +1,7 @@
-{{- /* author-service and publication-service (Spring profile = services.environment), reached through the ingress only (and
-publication-service's gRPC port by author-service, see networkpolicies.yaml). */}}
+{{- /* author-service and publication-service (Spring profile = services.environment), reached through the ingress only
+(see networkpolicies.yaml). */}}
+{{- $replicas := int .Values.services.replicas }}
+{{- if lt $replicas 3 }}{{ fail "services.replicas must be at least 3" }}{{ end }}
 {{- range $name, $svc := .Values.services.instances }}
 {{- $db := index $.Values.postgres.instances $svc.database }}
 apiVersion: v1
@@ -13,19 +15,24 @@ spec:
     - name: http
       port: {{ $svc.port }}
       targetPort: http
-    {{- with $svc.grpc }}
-    - name: grpc
-      port: {{ .port }}
-      targetPort: grpc
-      appProtocol: kubernetes.io/h2c
-    {{- end }}
+---
+# Voluntary disruptions (node drain) take down one pod at a time
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" $name) | nindent 2 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      {{- include "bm.selector" $name | nindent 6 }}
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   {{- include "bm.metadata" (dict "ctx" $ "name" $name) | nindent 2 }}
 spec:
-  replicas: 1
+  replicas: {{ $replicas }}
   selector:
     matchLabels:
       {{- include "bm.selector" $name | nindent 6 }}
@@ -62,7 +69,7 @@ spec:
                 secretKeyRef: {name: {{ $svc.database }}, key: password}
             {{- if $svc.kafka }}
             - name: KAFKA_BOOTSTRAP_SERVERS
-              value: kafka:9092
+              value: {{ include "bm.kafkaBootstrap" $ | quote }}
             {{- end }}
             # behind the ingress: honour X-Forwarded-* (generated links, Swagger UI server URL)
             - name: SERVER_FORWARD_HEADERS_STRATEGY
@@ -93,10 +100,6 @@ spec:
           ports:
             - name: http
               containerPort: {{ $svc.port }}
-            {{- with $svc.grpc }}
-            - name: grpc
-              containerPort: {{ .port }}
-            {{- end }}
           # keeps serving while the ingress and kube-proxy drop the terminating pod's endpoint, then SIGTERM
           lifecycle:
             preStop:

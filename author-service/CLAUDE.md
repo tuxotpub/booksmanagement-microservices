@@ -1,7 +1,7 @@
 # author-service (Java)
 
-Port 8081, catalog `/api/authors`, admin `/api/admin/authors`, DB `author_db`. gRPC **client** of
-publication-service (`PublicationGrpcClient`, `OutboxRelay`) and the only **Kafka consumer** (`PublicationEventListener`).
+Port 8081, catalog `/api/authors`, admin `/api/admin/authors`, DB `author_db`. Saga over Kafka: changes via Debezium
+(`author.events`), replies via `OutboxRelay` (`author.replies`), consumes `publication.events` (`PublicationEventListener`) and `publication.replies` (`PublicationReplyListener`).
 Structural mirror of `publication-service` (Kotlin): same packages, class and function names. Apply a change to
 both (skill `mirror-change`).
 
@@ -19,7 +19,7 @@ annotation processor from the parent's `pluginManagement`, then `mapstruct-proce
 - Entities are plain classes with Lombok `@Getter`/`@Setter` (+ `@NoArgsConstructor` where there is another
   constructor). Loggers are Lombok `@Slf4j`. Beans get their dependencies through `@RequiredArgsConstructor`
   (`private final` fields). The field declaration order is the parameter order, and tests that call `new …(…)` rely on it.
-  Write the constructor out only when it does more than assign (e.g. `PublicationGrpcClient`) or, in entities, takes
+  Write the constructor out only when it does more than assign (e.g. `OutboxRelay`) or, in entities, takes
   a subset of the fields (`@AllArgsConstructor` would expose `id`/`seq`). Static-only classes are `final` with
   `@NoArgsConstructor(access = AccessLevel.PRIVATE)`. `lombok.config` copies `@Qualifier`/`@Value` from fields onto
   the generated constructor parameters.

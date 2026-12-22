@@ -23,12 +23,11 @@ include::../diagrams/c4-01-system-context.puml[]
 [cols="1,2,3",options="header"]
 |===
 | Channel | Protocol / format | Used by
-| UI → API | HTTPS/JSON REST, `Authorization: Bearer <JWT>`, errors `application/problem+json` | SPA (same origin via Traefik), MFE (cross-origin, CORS by Traefik)
-| UI ↔ Keycloak | OpenID Connect authorization code + PKCE (browser redirect), silent SSO iframe | both UIs, public client `bm-ui`
+| UI → API | HTTPS/JSON REST, `Authorization: Bearer <JWT>`, errors `application/problem+json` | SPAs (Angular and React, same origin via Traefik), MFE (cross-origin, CORS by Traefik)
+| UI ↔ Keycloak | OpenID Connect authorization code + PKCE (browser redirect), silent SSO iframe | all three UIs, public client `bm-ui`
 | Services → Keycloak | JWKS fetch (token signature) | both services
 | Keycloak → mail | SMTP | password reset
-| publication-service → author-service | Kafka topic `publication.events` (+ `.DLT`), key = ISBN, JSON payload, header `eventType` | via transactional outbox + Debezium
-| author-service → publication-service | gRPC (`AuthorSync`, protobuf, `publication-grpc-api`), plaintext on the internal network; saga replies are the answers | via transactional outbox + `OutboxRelay` (retry, circuit breaker)
+| author-service ⇄ publication-service | Kafka only: changes on `author.events` / `publication.events` (Debezium), saga replies on `publication.replies` / `author.replies` (keyed by the originator's ISNI / ISBN); JSON, header `eventType`; a `.DLT` per topic; no direct calls | via the transactional outboxes `bm.outbox` (Debezium) and `bm.reply_outbox` (`OutboxRelay`)
 |===
 
 Out of scope: payment, lending/loans, full-text search, real e-mail delivery, multi-tenancy.

@@ -48,15 +48,11 @@
 			<artifactId>spring-boot-admin-starter-client</artifactId>
 		</dependency>
 
-		<!-- serves author-service's saga calls (publication-grpc-api); this service's own events reach author-service
-		     through its outbox table, which Debezium publishes to Kafka (no Kafka client here) -->
-		<dependency>
-			<groupId>org.tuxotpub</groupId>
-			<artifactId>publication-grpc-api</artifactId>
-		</dependency>
+		<!-- saga with author-service over Kafka: consumes its topics author.events (Debezium) and author.replies;
+		     sends this service's replies (OutboxRelay); its own changes are published by Debezium -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-starter-grpc-server</artifactId>
+			<artifactId>spring-boot-starter-kafka</artifactId>
 		</dependency>
 
 		<!-- schema migrations (src/main/resources/db/migration) -->
@@ -110,12 +106,6 @@
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-security-test</artifactId>
-			<scope>test</scope>
-		</dependency>
-		<!-- in-process gRPC server/channel for the adapter tests -->
-		<dependency>
-			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-starter-grpc-server-test</artifactId>
 			<scope>test</scope>
 		</dependency>
 		<dependency>

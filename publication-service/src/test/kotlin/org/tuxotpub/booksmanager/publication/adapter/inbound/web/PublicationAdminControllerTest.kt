@@ -104,17 +104,17 @@ class PublicationAdminControllerTest {
     }
 
     @Test
-    fun save_missingOrEmptyAuthorsAreRejected() {
+    fun save_missingOrEmptyAuthorsAreAccepted() {
+        whenever(publicationCommands.save(any())).thenAnswer { it.getArgument<Publication>(0) }
         for (authors in listOf("null", "[]")) {
             mockMvc.perform(
                 post(ADMIN).principal(librarian).contentType(MediaType.APPLICATION_JSON)
                     .content("""{"isbn":"x","title":"t","authors":$authors}""")
             )
-                .andExpect(status().isBadRequest)
-                .andExpect(jsonPath("$.errors[0].field", equalTo("authors")))
-                .andExpect(jsonPath("$.errors[0].message", equalTo("must not be empty")))
+                .andExpect(status().isOk)
+                .andExpect(jsonPath("$.isbn", equalTo("x")))
+                .andExpect(jsonPath("$.authors.length()", equalTo(0)))
         }
-        verifyNoInteractions(publicationCommands)
     }
 
     @Test
@@ -319,7 +319,7 @@ class PublicationAdminControllerTest {
 
     @ParameterizedTest
     @CsvSource("' ', must not be blank", "LONG, size must be between 0 and 255")
-    fun deleteByIsbn_rejectsABlankOrTooLongIsbn(key: String, message: String) {
+    fun deleteByIsbn_rejectsBlankOrTooLongIsbn(key: String, message: String) {
         val value = if (key == "LONG") "x".repeat(MAX_LENGTH + 1) else key
         for ((template, field) in listOf("$ADMIN/{key}" to "isbn")) {
             mockMvc.perform(delete(template, value))

@@ -13,9 +13,9 @@ include::../diagrams/quality-tree.puml[]
 [cols="1,1,4",options="header"]
 |===
 | ID | Quality | Scenario (source – stimulus – response – measure)
-| QS-1 | Modifiability | A developer adds a field to *Author* → changes are limited to domain, DTO + mapper, entity + mapper and one new Flyway migration (table + `_aud`), mirrored in the other service if symmetric.
+| QS-1 | Modifiability | A developer adds a field to *Author* → changes are limited to domain, DTO + mapper, entity + mapper and the Flyway schema `V1__init_schema.sql` (table + `_aud`), mirrored in the other service if symmetric.
 | QS-2 | Modifiability | The identity provider changes → only the security configuration changes; domain and use cases stay untouched.
-| QS-3 | Reliability | publication-service is down while a librarian links an author → the change is committed in author-service, the event waits in author-service's outbox (retries, then the circuit opens and calls fail fast), the reference is confirmed after restart; no event is lost or reordered.
+| QS-3 | Reliability | publication-service is down while a librarian links an author → the change is committed in author-service, Debezium puts it on `author.events`, where it waits; publication-service applies it after restart and its reply confirms the reference; no message is lost or reordered per key.
 | QS-4 | Reliability | An event cannot be processed → retried 2× at 1 s, then published to `<topic>.DLT`; the consumer continues with the next event; the DLT can be replayed without side effects (idempotency).
 | QS-5 | Security | A visitor without a token, or a signed-in user without the role `librarian`, sends `POST`/`PUT`/`DELETE` to `/api/admin/**` → 401 or 403 problem, nothing changes.
 | QS-6 | Security | Any unexpected exception (e.g. JDBC error) → 500 with a generic `detail`; message and stack trace only in the ERROR log with the same `correlationId`.

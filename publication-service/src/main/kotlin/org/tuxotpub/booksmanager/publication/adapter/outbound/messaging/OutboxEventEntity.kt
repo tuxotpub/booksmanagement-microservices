@@ -11,10 +11,11 @@ import java.util.UUID
 import org.springframework.data.jpa.repository.JpaRepository
 
 /**
- * Transactional outbox row (table `bm.outbox`), in the column layout Debezium's Outbox Event Router expects.
- * Debezium streams inserted rows to the Kafka topic `<aggregatetype>.events`, keyed by `aggregateid`,
- * with `type` as the `eventType` header and `payload` as the (JSON string) value.
- * Rows are deleted in the transaction that inserts them; only the WAL entry matters.
+ * Transactional outbox row (table `bm.outbox`) of this service's changes, in the column layout Debezium's Outbox
+ * Event Router expects. Debezium streams inserted rows to the Kafka topic `<aggregatetype>.events`
+ * (`publication.events`), keyed by `aggregateid` (the publication's ISBN), with `type` as the `eventType` header and
+ * `payload` as the (JSON string) value. Rows are deleted in the transaction that inserts them; only the WAL entry
+ * matters. (The saga replies have their own table: [ReplyOutboxEventEntity].)
  */
 @Entity
 @Table(name = "outbox")
@@ -58,4 +59,5 @@ class OutboxEventEntity() {
     var createdAt: Instant = Instant.now()
 }
 
+/** Spring Data repository of the outbox rows streamed by Debezium (`bm.outbox`). */
 interface OutboxJpaRepository : JpaRepository<OutboxEventEntity, UUID>

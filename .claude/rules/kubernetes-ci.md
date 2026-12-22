@@ -20,9 +20,13 @@ CORS headers, the realm's origins). Agent `deployment-parity-checker`.
 - kind host ports = compose ports + 10000 (SPA/API 14200, MFE 14300, Keycloak 18180, Mailpit 18025, Traefik dashboard
   18080, Headlamp 18090), so both stacks can run at once. `publicUrls` in `values.yaml` must match `kind/cluster.yaml`. The
   chart passes `publicUrls.app`/`.mfe`/`.react` to Keycloak as `BM_SPA_ORIGIN`/`BM_MFE_ORIGIN`/`BM_REACT_ORIGIN` (the realm's `bm-ui` origin placeholders, as in compose). The React SPA has its own Ingress with a host rule (`react.localhost`).
-- Per-service values in `services.instances.<name>`: `kafka: true` (gets `KAFKA_BOOTSTRAP_SERVERS`, may reach Kafka),
-  `env` (author-service: `PUBLICATION_GRPC_TARGET`), `grpc: {port, clients}` (publication-service: Service port `grpc` +
-  a NetworkPolicy `<name>-grpc-ingress` from the clients only). `logicalDecoding` on a database lets `connect` reach it.
+- `services.replicas` (3, at least 3, else the chart fails): pods of each service, with a PodDisruptionBudget each (one
+  pod at a time). Compose: `x-service-deploy`.
+- Per-service values in `services.instances.<name>`: `kafka: true` (both: gets `KAFKA_BOOTSTRAP_SERVERS`, may reach
+  Kafka), `env` (extra variables). `logicalDecoding` on a database (both) sets `wal_level=logical` and lets `connect`
+  reach it. The `connect-init` Job registers the connectors of `files/debezium` (symlinks to `debezium/`).
+- Kafka: StatefulSet `kafka-broker` (`kafka.replicas`, at least 3, else the chart fails), pods addressed as
+  `kafka-broker-<n>.kafka-headless` (helper `bm.kafkaBootstrap`), node id from the pod ordinal, static controller quorum.
 - Fixed resource names (one release per namespace): `debezium/*.json` and the realm refer to `author-db`, `mailpit`, ….
   `files/` holds symlinks to `keycloak/realm-booksmanagement.json` and `debezium/*.json` (no copies). The chart
   substitutes the connectors' DB credentials.

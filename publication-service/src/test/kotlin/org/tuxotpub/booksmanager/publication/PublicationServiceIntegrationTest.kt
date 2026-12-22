@@ -1,10 +1,12 @@
 package org.tuxotpub.booksmanager.publication
 
-import io.grpc.ManagedChannel
-import io.grpc.Status
-import io.grpc.StatusRuntimeException
-import io.grpc.inprocess.InProcessChannelBuilder
 import jakarta.validation.ConstraintViolationException
+import java.nio.charset.StandardCharsets
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+import org.apache.kafka.clients.consumer.ConsumerRecord
+import org.apache.kafka.clients.producer.ProducerRecord
+import org.apache.kafka.common.errors.TimeoutException
 import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers.contains
 import org.hamcrest.Matchers.containsInAnyOrder
@@ -14,19 +16,27 @@ import org.hamcrest.Matchers.everyItem
 import org.hamcrest.Matchers.greaterThanOrEqualTo
 import org.hamcrest.Matchers.hasSize
 import org.hamcrest.Matchers.not
-import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.atLeast
+import org.mockito.kotlin.reset
+import org.mockito.kotlin.timeout
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.http.MediaType
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.kafka.core.KafkaTemplate
+import org.springframework.kafka.support.SendResult
 import org.springframework.security.core.authority.SimpleGrantedAuthority
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt
+import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
@@ -37,29 +47,26 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
-import org.tuxotpub.booksmanager.grpc.publication.v1.ApplyAuthorPublicationsChangedRequest
-import org.tuxotpub.booksmanager.grpc.publication.v1.ApplyAuthorPublicationsChangedResponse
-import org.tuxotpub.booksmanager.grpc.publication.v1.AuthorDetails
-import org.tuxotpub.booksmanager.grpc.publication.v1.AuthorSyncGrpc
-import org.tuxotpub.booksmanager.grpc.publication.v1.ConfirmPublicationAuthorsRequest
-import org.tuxotpub.booksmanager.grpc.publication.v1.RejectPublicationAuthorsRequest
+import org.tuxotpub.booksmanager.publication.adapter.inbound.messaging.AuthorEventListener
+import org.tuxotpub.booksmanager.publication.adapter.inbound.messaging.AuthorReplyListener
+import org.tuxotpub.booksmanager.publication.adapter.inbound.messaging.EventRecords
 import org.tuxotpub.booksmanager.publication.adapter.outbound.messaging.OutboxEventEntity
 import org.tuxotpub.booksmanager.publication.adapter.outbound.messaging.OutboxJpaRepository
+import org.tuxotpub.booksmanager.publication.adapter.outbound.messaging.OutboxRelay
+import org.tuxotpub.booksmanager.publication.adapter.outbound.messaging.ReplyOutboxEventEntity
+import org.tuxotpub.booksmanager.publication.adapter.outbound.messaging.ReplyOutboxJpaRepository
 import org.tuxotpub.booksmanager.publication.adapter.outbound.persistence.PublicationEntity
 import org.tuxotpub.booksmanager.publication.adapter.outbound.persistence.PublicationJpaRepository
-
-/** Name of the in-process gRPC server the test starts next to the network one. */
-private const val GRPC_SERVER = "publication-service-it"
+import tools.jackson.core.JacksonException
 
 /**
  * Full stack against the publication-service's own (H2) database, migrated by Flyway (db/migration) and seeded by data.sql.
  * Mutating tests use their own publications (own ISBNs) and author ISNIs from [isni] so the seed data stays intact.
- * author-service's saga calls go through the real gRPC server, reached in-process (the network server binds a random
- * port, so the test doesn't need 9090).
+ * There is no Kafka: author-service's events and replies are handed to the listener directly, the outbox relay sends
+ * this service's replies to the mocked [KafkaTemplate] and doesn't run on its own ([relay] runs it). Debezium's side of
+ * the outbox (`bm.outbox`) is checked through the rows written.
  */
-@SpringBootTest(
-    properties = ["spring.grpc.server.port=0", "spring.grpc.server.inprocess.name=$GRPC_SERVER"]
-)
+@SpringBootTest
 @AutoConfigureMockMvc
 class PublicationServiceIntegrationTest {
 
@@ -75,18 +82,27 @@ class PublicationServiceIntegrationTest {
     @MockitoSpyBean
     private lateinit var outboxRepository: OutboxJpaRepository
 
-    private val channel: ManagedChannel = InProcessChannelBuilder.forName(
-        GRPC_SERVER
-    ).directExecutor().build()
+    /** Records the saga reply rows written (the relay deletes them once Kafka acknowledged them). */
+    @MockitoSpyBean
+    private lateinit var replyOutboxRepository: ReplyOutboxJpaRepository
 
-    /** author-service's view of this service. */
-    private val authorSync: AuthorSyncGrpc.AuthorSyncBlockingStub = AuthorSyncGrpc.newBlockingStub(
-        channel
-    )
+    @Autowired
+    private lateinit var authorEventListener: AuthorEventListener
 
-    @AfterEach
-    fun closeChannel() {
-        channel.shutdownNow()
+    @Autowired
+    private lateinit var authorReplyListener: AuthorReplyListener
+
+    @Autowired
+    private lateinit var outboxRelay: OutboxRelay
+
+    @MockitoBean
+    private lateinit var kafka: KafkaTemplate<String, String>
+
+    @BeforeEach
+    fun kafkaAcknowledgesEverySend() {
+        reset(kafka)
+        whenever(kafka.send(any<ProducerRecord<String, String>>()))
+            .thenReturn(CompletableFuture.completedFuture<SendResult<String, String>>(null))
     }
 
     private companion object {
@@ -192,14 +208,14 @@ class PublicationServiceIntegrationTest {
     }
 
     @Test
-    fun anUnknownSortIsABadRequest() {
+    fun unknownSortIsBadRequest() {
         mockMvc.perform(get("/api/books?sort=id"))
             .andExpect(status().isBadRequest)
             .andExpect(jsonPath("$.errors[0].field", equalTo("sort")))
     }
 
     @Test
-    fun aPageBeyondTheEndIsEmpty() {
+    fun pageBeyondTheEndIsEmpty() {
         mockMvc.perform(get("/api/books/author/$SEED_1?page=1000000&size=100"))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.content", hasSize<Any>(0)))
@@ -207,7 +223,7 @@ class PublicationServiceIntegrationTest {
     }
 
     @Test
-    fun aPageOutOfRangeIsABadRequest() {
+    fun pageOutOfRangeIsBadRequest() {
         mockMvc.perform(get("/api/books?size=101"))
             .andExpect(status().isBadRequest)
             .andExpect(jsonPath("$.errors[0].field", equalTo("size")))
@@ -305,8 +321,9 @@ class PublicationServiceIntegrationTest {
                 it.type == "PublicationAuthorsChanged"
         }
         assertThat(outboxRows(id.toString())).isEmpty() // the database id never leaves the service
-        // deleted right after the insert
+        // deleted right after the insert: Debezium publishes them from the WAL
         assertThat(rows("select count(*) from bm.outbox")).isZero()
+        assertThat(replyRows("crud-isbn")).isEmpty() // changes never go to the reply outbox
     }
 
     @Test
@@ -329,14 +346,14 @@ class PublicationServiceIntegrationTest {
     }
 
     @Test
-    fun authorCallsUpdateThePublicationsWithoutEcho() {
+    fun authorEventsUpdateThePublicationsWithoutEcho() {
         val isbn = createPublication("sync-isbn", isni(5))
         val adding = isni(6)
 
         // author `adding` now lists this publication (and an unknown one), author isni(5) no longer does
-        val reply = authorPublicationsChanged(adding, added = listOf(isbn, "unknown-isbn"))
+        authorPublicationsChanged(adding, added = listOf(isbn, "unknown-isbn"))
         authorPublicationsChanged(isni(5), removed = listOf(isbn))
-        val retried = authorPublicationsChanged(adding, added = listOf(isbn)) // the caller's retry
+        authorPublicationsChanged(adding, added = listOf(isbn)) // redelivery
 
         mockMvc.perform(get("/api/books/$isbn"))
             .andExpect(jsonPath("$.authors[*].isni", contains(adding)))
@@ -347,18 +364,24 @@ class PublicationServiceIntegrationTest {
             .andExpect(jsonPath("$.authors[*].status", contains("CONFIRMED")))
         // only the create: synced changes are not published back
         assertThat(outboxPayloads(isbn)).hasSize(1)
-        assertThat(outboxRows(adding)).isEmpty() // the saga replies are the answers of the calls
+        assertThat(replyRows(isni(5))).isEmpty() // removals need no reply
 
-        // saga reply: confirm this publication, reject the unknown one; a retry confirms again
-        assertThat(reply.confirmedIsbnsList).containsExactly(isbn)
-        assertThat(reply.rejectedIsbnsList).containsExactly("unknown-isbn")
+        // saga replies (reply outbox, keyed by the author's ISNI): confirm this publication (with its details), reject
+        // the unknown one; redelivery confirms again
+        val confirmed =
+            "{\"isni\":\"$adding\",\"confirmedIsbns\":[\"$isbn\"]," +
+                "\"publications\":[{\"isbn\":\"$isbn\",\"title\":\"t\"," +
+                "\"description\":null,\"releaseDate\":null,\"type\":null}]}"
         assertThat(
-            reply.confirmedPublicationsList.map {
-                it.isbn to it.title
+            replyRows(adding).map {
+                it.aggregateType to it.type to it.payload
             }
-        ).containsExactly(isbn to "t")
-        assertThat(retried.confirmedIsbnsList).containsExactly(isbn)
-        assertThat(retried.rejectedIsbnsList).isEmpty()
+        ).containsExactly(
+            "publication" to "AuthorPublicationsConfirmed" to confirmed,
+            "publication" to "AuthorPublicationsRejected" to
+                "{\"isni\":\"$adding\",\"rejectedIsbns\":[\"unknown-isbn\"]}",
+            "publication" to "AuthorPublicationsConfirmed" to confirmed
+        )
 
         // the author was renamed: the publication's copy follows
         authorPublicationsChanged(adding, kept = listOf(isbn), name = "renamed")
@@ -368,13 +391,57 @@ class PublicationServiceIntegrationTest {
     }
 
     @Test
-    fun aCallWithoutKeyIsAnInvalidArgument() {
-        val e =
-            assertThrows<StatusRuntimeException> {
-                authorPublicationsChanged("", added = listOf("isbn1"))
+    fun aMessageWithoutKeyIsUnparsable() {
+        // not retried: the error handler dead-letters JacksonExceptions at once
+        assertThrows<JacksonException> {
+            authorEvent("AuthorPublicationsChanged", """{"addedIsbns":["isbn1"]}""")
+        }
+    }
+
+    @Test
+    fun theRelaySendsTheSagaRepliesToKafka() {
+        val adding = isni(12)
+        val isbn = createPublication("relay-isbn", isni(13))
+        authorPublicationsChanged(adding, added = listOf(isbn, "unknown-relay-isbn"))
+        val replies = replyRows(adding)
+        assertThat(replies.map { it.type })
+            .containsExactly("AuthorPublicationsConfirmed", "AuthorPublicationsRejected")
+
+        relay()
+
+        val sent = argumentCaptor<ProducerRecord<String, String>>()
+        verify(kafka, atLeast(2)).send(sent.capture())
+        val forAdding = sent.allValues.filter { it.key() == adding }
+        assertThat(forAdding.map { it.topic() }).containsOnly("publication.replies")
+        assertThat(forAdding.map { it.value() })
+            .containsExactly(replies[0].payload, replies[1].payload)
+        assertThat(
+            forAdding.map {
+                String(it.headers().lastHeader("eventType").value(), StandardCharsets.UTF_8)
             }
-        assertThat(e.status.code).isEqualTo(Status.Code.INVALID_ARGUMENT)
-        assertThat(e.status.description).isEqualTo("isni is required.")
+        ).containsExactly("AuthorPublicationsConfirmed", "AuthorPublicationsRejected")
+        assertThat(rows("select count(*) from bm.reply_outbox where aggregateid = ?", adding))
+            .isZero()
+    }
+
+    @Test
+    fun anUnacknowledgedReplyStaysUntilTheNextRun() {
+        val adding = isni(14)
+        val isbn = createPublication("outage-isbn", isni(15))
+        authorPublicationsChanged(adding, added = listOf(isbn))
+        whenever(kafka.send(any<ProducerRecord<String, String>>()))
+            .thenReturn(CompletableFuture.failedFuture(TimeoutException("down")))
+
+        relay() // Kafka down: kept, in order
+
+        assertThat(rows("select count(*) from bm.reply_outbox where aggregateid = ?", adding))
+            .isEqualTo(1L)
+
+        kafkaAcknowledgesEverySend() // back again
+        relay()
+
+        assertThat(rows("select count(*) from bm.reply_outbox where aggregateid = ?", adding))
+            .isZero()
     }
 
     @Test
@@ -382,16 +449,15 @@ class PublicationServiceIntegrationTest {
         val isbn = createPublication("saga-isbn", isni(7), isni(8), isni(9))
 
         // author-service doesn't know 8 and 9: compensating transaction removes them (redelivery is a no-op)
-        val rejection = RejectPublicationAuthorsRequest.newBuilder().setIsbn(
-            isbn
-        ).addIsnis(isni(8)).addIsnis(isni(9)).build()
-        authorSync.rejectPublicationAuthors(rejection)
-        authorSync.rejectPublicationAuthors(rejection)
+        val rejection = """{"isbn":"$isbn","rejectedIsnis":["${isni(8)}","${isni(9)}"]}"""
+        authorReply("PublicationAuthorsRejected", isbn, rejection)
+        authorReply("PublicationAuthorsRejected", isbn, rejection)
 
         mockMvc.perform(get("/api/books/$isbn"))
             .andExpect(jsonPath("$.authors[*].isni", contains(isni(7))))
         // only the create: compensation publishes nothing
         assertThat(outboxPayloads(isbn)).hasSize(1)
+        assertThat(replyRows(isbn)).isEmpty()
         assertThat(
             rows(
                 "select count(*) from bm_aud.publication_author_aud where revtype = 2 and id in " +
@@ -402,7 +468,7 @@ class PublicationServiceIntegrationTest {
     }
 
     @Test
-    fun duplicateIsbnIsAConflict() {
+    fun duplicateIsbnIsConflict() {
         mockMvc.perform(
             post(
                 "/api/admin/books"
@@ -461,18 +527,15 @@ class PublicationServiceIntegrationTest {
     }
 
     @Test
-    fun anAuthorIsRequired() {
+    fun aPublicationWithoutAuthorsIsAccepted() {
         mockMvc.perform(
-            post(
-                "/api/admin/books"
-            ).with(
-                librarian
-            ).contentType(
-                MediaType.APPLICATION_JSON
-            ).content("""{"isbn":"no-authors","title":"t","authors":[]}""")
+            post("/api/admin/books").with(librarian).contentType(MediaType.APPLICATION_JSON)
+                .content("""{"isbn":"no-authors","title":"t","authors":[]}""")
         )
-            .andExpect(status().isBadRequest)
-            .andExpect(jsonPath("$.detail", equalTo("authors: must not be empty")))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.authors.length()", equalTo(0)))
+        mockMvc.perform(delete("/api/admin/books/no-authors").with(librarian))
+            .andExpect(status().isOk)
     }
 
     @Test
@@ -528,17 +591,14 @@ class PublicationServiceIntegrationTest {
             .andExpect(jsonPath("$.authors[*].status", contains("PENDING", "PENDING")))
 
         // the other service linked a10; a stale rejection of the confirmed a10 changes nothing
-        val confirmation = ConfirmPublicationAuthorsRequest.newBuilder().setIsbn(isbn).addIsnis(a10)
-            .addAuthors(
-                AuthorDetails.newBuilder().setIsni(
-                    a10
-                ).setName("Confirmed").setSurname("S").setEmail("c@test.com")
-            )
-            .build()
-        authorSync.confirmPublicationAuthors(confirmation)
-        authorSync.confirmPublicationAuthors(confirmation) // the caller's retry
-        authorSync.rejectPublicationAuthors(
-            RejectPublicationAuthorsRequest.newBuilder().setIsbn(isbn).addIsnis(a10).build()
+        val confirmation = """{"isbn":"$isbn","confirmedIsnis":["$a10"],""" +
+            """"authors":[{"isni":"$a10","name":"Confirmed","surname":"S","email":"c@test.com"}]}"""
+        authorReply("PublicationAuthorsConfirmed", isbn, confirmation)
+        authorReply("PublicationAuthorsConfirmed", isbn, confirmation) // redelivery
+        authorReply(
+            "PublicationAuthorsRejected",
+            isbn,
+            """{"isbn":"$isbn","rejectedIsnis":["$a10"]}"""
         )
 
         mockMvc.perform(get("/api/books/$isbn"))
@@ -578,8 +638,8 @@ class PublicationServiceIntegrationTest {
     )!!
 
     /**
-     * author-service's saga call: author [isni] (details [name], "surname <isni>", "<isni>@test.com") added / removed
-     * references to the publications, or changed its details on the [kept] ones.
+     * author-service's change (topic author.events): author [isni] (details [name], "surname <isni>",
+     * "<isni>@test.com") added / removed references to the publications, or changed its details on the [kept] ones.
      */
     private fun authorPublicationsChanged(
         isni: String,
@@ -587,16 +647,75 @@ class PublicationServiceIntegrationTest {
         removed: List<String> = emptyList(),
         kept: List<String> = emptyList(),
         name: String = "name $isni"
-    ): ApplyAuthorPublicationsChangedResponse = authorSync.applyAuthorPublicationsChanged(
-        ApplyAuthorPublicationsChangedRequest.newBuilder().setIsni(isni)
-            .addAllAddedIsbns(added).addAllRemovedIsbns(removed).addAllKeptIsbns(kept)
-            .setAuthor(
-                AuthorDetails.newBuilder().setIsni(
-                    isni
-                ).setName(name).setSurname("surname $isni").setEmail("$isni@test.com")
-            )
-            .build()
+    ) {
+        fun json(list: List<String>) = list.joinToString(",", "[", "]") { "\"$it\"" }
+        authorEvent(
+            "AuthorPublicationsChanged",
+            """{"isni":"$isni","name":"$name","surname":"surname $isni",""" +
+                """"email":"$isni@test.com","addedIsbns":${json(added)},""" +
+                """"removedIsbns":${json(removed)},"keptIsbns":${json(kept)}}"""
+        )
+    }
+
+    private fun authorEvent(eventType: String, json: String) = authorEventListener.onMessage(
+        record(AuthorEventListener.EVENTS_TOPIC, eventType, null, json)
     )
+
+    /** A saga reply of author-service (topic author.replies, key = the publication's ISBN). */
+    private fun authorReply(eventType: String, isbn: String, json: String) =
+        authorReplyListener.onMessage(
+            record(AuthorReplyListener.REPLIES_TOPIC, eventType, isbn, json)
+        )
+
+    private fun record(
+        topic: String,
+        eventType: String,
+        key: String?,
+        json: String
+    ): ConsumerRecord<String, String> {
+        val record = ConsumerRecord<String, String>(topic, 0, 0L, key, json)
+        record.headers().add(
+            EventRecords.EVENT_TYPE_HEADER,
+            eventType.toByteArray(StandardCharsets.UTF_8)
+        )
+        return record
+    }
+
+    /** Runs the outbox relay once (all pending rows, also those of other tests). */
+    private fun relay() {
+        outboxRelay.relayPending()
+    }
+
+    /** Every instance of the service runs a relay: the second one waits for the row the first one is sending. */
+    @Test
+    fun concurrentRelaysSendEachReplyOnce() {
+        relay() // leftovers of other tests
+        reset(kafka)
+        val acknowledgement = CompletableFuture<SendResult<String, String>>()
+        whenever(kafka.send(any<ProducerRecord<String, String>>())).thenReturn(acknowledgement)
+        replyOutboxRepository.saveAndFlush(
+            ReplyOutboxEventEntity("publication", "isni-relay", "AuthorPublicationsConfirmed", "{}")
+        )
+
+        val first = CompletableFuture.supplyAsync { outboxRelay.relayPending() }
+        verify(kafka, timeout(5000)).send(any<ProducerRecord<String, String>>())
+        val second = CompletableFuture.supplyAsync { outboxRelay.relayPending() }
+        assertThrows<java.util.concurrent.TimeoutException> {
+            second.get(300, TimeUnit.MILLISECONDS)
+        }
+        acknowledgement.complete(null)
+
+        assertThat(first.get(5, TimeUnit.SECONDS)).isEqualTo(1)
+        assertThat(second.get(5, TimeUnit.SECONDS)).isZero()
+        verify(kafka, times(1)).send(any<ProducerRecord<String, String>>())
+    }
+
+    /** Saga reply rows inserted for [aggregateId] (the key: an ISNI), in insertion order. */
+    private fun replyRows(aggregateId: String): List<ReplyOutboxEventEntity> {
+        val captor = argumentCaptor<ReplyOutboxEventEntity>()
+        verify(replyOutboxRepository, atLeast(0)).saveAndFlush(captor.capture())
+        return captor.allValues.filter { it.aggregateId == aggregateId }
+    }
 
     /** Outbox rows inserted for [aggregateId] (the Kafka key), in insertion order. */
     private fun outboxRows(aggregateId: String): List<OutboxEventEntity> {
@@ -625,7 +744,7 @@ class PublicationServiceIntegrationTest {
     }
 
     @Test
-    fun errorResponseIsAProblemWithTheCorrelationId() {
+    fun errorResponseIsProblemWithTheCorrelationId() {
         mockMvc.perform(get("/api/books/no-such-isbn").header("X-Request-Id", "it-123"))
             .andExpect(status().isNotFound)
             .andExpect(header().string("X-Request-Id", "it-123"))

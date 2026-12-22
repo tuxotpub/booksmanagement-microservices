@@ -4,7 +4,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
-
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -24,74 +23,84 @@ import org.tuxotpub.booksmanager.common.paging.SortOrder;
 @RequiredArgsConstructor
 public class AuthorPersistenceAdapter implements AuthorRepositoryPort {
 
-    /**
-     * Last criteria of every list: by public key; the id decides between rows without one (legacy), so pages neither
-     * overlap nor skip.
-     */
-    private static final Sort ORDER = Sort.by("isni", "id");
+  /**
+   * Last criteria of every list: by public key; the id decides between rows without one (legacy),
+   * so pages neither overlap nor skip.
+   */
+  private static final Sort ORDER = Sort.by("isni", "id");
 
-    private final AuthorJpaRepository jpaRepository;
-    private final AuthorPublicationJpaRepository referenceRepository;
-    private final AuthorEntityMapper mapper;
+  private final AuthorJpaRepository jpaRepository;
+  private final AuthorPublicationJpaRepository referenceRepository;
+  private final AuthorEntityMapper mapper;
 
-    @Override
-    public Author save(Author author) {
-        AuthorEntity entity = author.id() == null
-                ? new AuthorEntity()
-                : jpaRepository.findById(author.id())
-                        .orElseThrow(() -> new IllegalStateException("Author " + author.id() + " no longer exists"));
-        return mapper.toDomain(jpaRepository.save(mapper.updateFrom(entity, author)));
+  @Override
+  public Author save(Author author) {
+    AuthorEntity entity =
+        author.id() == null
+            ? new AuthorEntity()
+            : jpaRepository
+                .findById(author.id())
+                .orElseThrow(
+                    () -> new IllegalStateException("Author " + author.id() + " no longer exists"));
+    return mapper.toDomain(jpaRepository.save(mapper.updateFrom(entity, author)));
+  }
+
+  @Override
+  public Optional<Author> findByIsni(String isni) {
+    return jpaRepository.findByIsni(isni).map(row -> withReferences(List.of(row)).getFirst());
+  }
+
+  @Override
+  public PageResult<Author> findAll(PageQuery query) {
+    Page<AuthorRow> rows = jpaRepository.findAllBy(toPageable(query));
+    return new PageResult<>(withReferences(rows.getContent()), rows.getTotalElements());
+  }
+
+  @Override
+  public Optional<Author> findByEmail(String email) {
+    return jpaRepository.findByEmail(email).map(row -> withReferences(List.of(row)).getFirst());
+  }
+
+  @Override
+  public boolean existsByIsni(String isni) {
+    return jpaRepository.existsByIsni(isni);
+  }
+
+  @Override
+  public void deleteByIsni(String isni) {
+    jpaRepository.deleteByIsni(isni);
+  }
+
+  /**
+   * The page of {@code query} in its order, then by {@link #ORDER}. The domain property names are
+   * the entity's (the web adapter lets only those through); nulls last on H2 and PostgreSQL alike.
+   */
+  private static PageRequest toPageable(PageQuery query) {
+    Sort sort =
+        Sort.by(query.sort().stream().map(AuthorPersistenceAdapter::toOrder).toList()).and(ORDER);
+    return PageRequest.of(query.page(), query.size(), sort);
+  }
+
+  private static Sort.Order toOrder(SortOrder order) {
+    Sort.Direction direction = order.descending() ? Sort.Direction.DESC : Sort.Direction.ASC;
+    return new Sort.Order(direction, order.property()).nullsLast();
+  }
+
+  /**
+   * The authors of {@code rows} (same order) with their references, which are read with a single
+   * query.
+   */
+  private List<Author> withReferences(List<AuthorRow> rows) {
+    if (rows.isEmpty()) {
+      return List.of();
     }
-
-    @Override
-    public Optional<Author> findByIsni(String isni) {
-        return jpaRepository.findByIsni(isni).map(row -> withReferences(List.of(row)).getFirst());
-    }
-
-    @Override
-    public PageResult<Author> findAll(PageQuery query) {
-        Page<AuthorRow> rows = jpaRepository.findAllBy(toPageable(query));
-        return new PageResult<>(withReferences(rows.getContent()), rows.getTotalElements());
-    }
-
-    @Override
-    public Optional<Author> findByEmail(String email) {
-        return jpaRepository.findByEmail(email).map(row -> withReferences(List.of(row)).getFirst());
-    }
-
-    @Override
-    public boolean existsByIsni(String isni) {
-        return jpaRepository.existsByIsni(isni);
-    }
-
-    @Override
-    public void deleteByIsni(String isni) {
-        jpaRepository.deleteByIsni(isni);
-    }
-
-    /**
-     * The page of {@code query} in its order, then by {@link #ORDER}. The domain property names are the entity's
-     * (the web adapter lets only those through); nulls last on H2 and PostgreSQL alike.
-     */
-    private static PageRequest toPageable(PageQuery query) {
-        Sort sort = Sort.by(query.sort().stream().map(AuthorPersistenceAdapter::toOrder).toList()).and(ORDER);
-        return PageRequest.of(query.page(), query.size(), sort);
-    }
-
-    private static Sort.Order toOrder(SortOrder order) {
-        Sort.Direction direction = order.descending() ? Sort.Direction.DESC : Sort.Direction.ASC;
-        return new Sort.Order(direction, order.property()).nullsLast();
-    }
-
-    /** The authors of {@code rows} (same order) with their references, which are read with a single query. */
-    private List<Author> withReferences(List<AuthorRow> rows) {
-        if (rows.isEmpty()) return List.of();
-        Map<Long, List<AuthorPublicationRow>> references = referenceRepository
-                .findByAuthorIdInOrderByPublicationIsbn(rows.stream().map(AuthorRow::id).toList())
-                .stream()
-                .collect(Collectors.groupingBy(AuthorPublicationRow::authorId));
-        return rows.stream()
-                .map(row -> mapper.toDomain(row, references.getOrDefault(row.id(), List.of())))
-                .toList();
-    }
+    Map<Long, List<AuthorPublicationRow>> references =
+        referenceRepository
+            .findByAuthorIdInOrderByPublicationIsbn(rows.stream().map(AuthorRow::id).toList())
+            .stream()
+            .collect(Collectors.groupingBy(AuthorPublicationRow::authorId));
+    return rows.stream()
+        .map(row -> mapper.toDomain(row, references.getOrDefault(row.id(), List.of())))
+        .toList();
+  }
 }

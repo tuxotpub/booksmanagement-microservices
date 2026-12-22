@@ -1,38 +1,46 @@
 @startuml
-title Linking author I to publications A and X (outbox + gRPC relay + choreographed saga)
+title Linking author I to publications A and X (Debezium outbox for the change + relay outbox for the replies + choreographed saga)
 autonumber
 actor Librarian as L
 participant "author-service" as AS
 database "author_db" as ADB
-participant "OutboxRelay\n(author-service)" as R
-participant "publication-service\n(gRPC AuthorSync)" as PS
+participant "Debezium + Kafka\n(author.events)" as KE
+participant "AuthorEventListener\n(publication-service)" as PS
 database "publication_db" as PDB
+participant "OutboxRelay\n(publication-service)" as R
+participant "Kafka\n(publication.replies)" as KR
+participant "PublicationReplyListener\n(author-service)" as LSN
 
 L -> AS : POST /api/admin/authors {isni: I, publications:[{isbn: A, title}, {isbn: X, title}]}
 activate AS
 group tx 1 (author-service)
   AS -> ADB : INSERT author I, refs A PENDING, X PENDING
-  AS -> ADB : INSERT bm.outbox (seq n)\nAuthorPublicationsChanged{I, added [A, X]}
+  AS -> ADB : INSERT + DELETE bm.outbox\nAuthorPublicationsChanged{I, added [A, X]}
 end
 AS --> L : 200 {publications:[A PENDING, X PENDING]}
 deactivate AS
 
-R -> ADB : oldest outbox rows (by seq)
-R -> PS : ApplyAuthorPublicationsChanged{I, added [A, X]}\nx-request-id: outbox-<row id>\n(retry + circuit breaker + deadline)
+ADB -> KE : WAL -> Outbox Event Router\n(key I, header eventType)
+KE -> PS : AuthorPublicationsChanged
 activate PS
 group tx 2 (publication-service, idempotent)
   PS -> PDB : link author I on publication A (CONFIRMED)
   note right : X unknown -> not linked\nno PublicationAuthorsChanged (no echo)
+  PS -> PDB : INSERT bm.reply_outbox (seq n)\nAuthorPublicationsConfirmed{I, [A + details]},\nAuthorPublicationsRejected{I, [X]}
 end
-PS --> R : {confirmed_publications:[A + details],\n confirmed_isbns:[A], rejected_isbns:[X]}
 deactivate PS
 
+R -> PDB : oldest reply rows (by seq)
+R -> KR : send (key I, header eventType), acks=all
+KR --> R : ack
+R -> PDB : DELETE reply rows
+note over R : Kafka unavailable / no ack:\nthe row stays, the next run (1 s later)\nstarts again with it
+
+KR -> LSN : AuthorPublicationsConfirmed, AuthorPublicationsRejected
 group tx 3 (author-service, publishes nothing)
-  R -> ADB : ref A -> CONFIRMED (details copied from the answer)
-  R -> ADB : ref X removed (compensation, only if still PENDING)
-  R -> ADB : DELETE outbox row
+  LSN -> ADB : ref A -> CONFIRMED (details copied from the reply)
+  LSN -> ADB : ref X removed (compensation, only if still PENDING)
 end
-note over R : publication-service down / circuit open:\nthe row stays, the next run (1 s later)\nstarts again with it
 
 L -> AS : GET /api/authors/I
 AS --> L : {publications:[A CONFIRMED]}

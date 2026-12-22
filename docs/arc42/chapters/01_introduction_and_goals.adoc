@@ -5,7 +5,8 @@ Books Manager is a small library application. It manages *authors* (ISNI, name, 
 (ISBN, title, description, release date, type) and the many-to-many relation between them. Everybody may browse;
 changes need a login. The system is also a reference implementation: it shows how a small domain is built as
 independently deployable microservices with hexagonal architecture, asynchronous consistency (outbox, saga) and
-OpenID Connect security, and it keeps two UI architectures (SPA and micro-frontends) side by side for comparison.
+OpenID Connect security, and it keeps two UI architectures side by side for comparison: a single-page app (in Angular and
+in React) and micro-frontends.
 
 [NOTE]
 .Project purpose

@@ -1,7 +1,7 @@
 [[section-design-decisions]]
 = Architecture Decisions
 
-Short ADRs (context – decision – consequences). Status of all: *accepted*.
+Short ADRs (context – decision – consequences). Status: *accepted*, except ADR-9 and ADR-11 (*superseded* by ADR-12).
 
 == ADR-1: Split into author-service and publication-service with a database each
 
@@ -18,7 +18,7 @@ Decision:: Insert the event into `bm.outbox` in the business transaction (and de
 the WAL and publishes it with the Outbox Event Router.
 Consequences:: Atomic state change + event, no Kafka client on the write path, table stays empty. Needs logical
 replication, a Connect cluster, and the `saveAndFlush` before delete (otherwise Hibernate skips the INSERT).
-Since ADR-9 this applies to publication-service only; author-service keeps the outbox but relays it itself.
+Since ADR-12 this applies to the changes of both services; saga replies use a second outbox relayed by the service.
 
 == ADR-3: Choreographed saga with pending state instead of synchronous validation
 
@@ -58,6 +58,9 @@ the right networks.
 
 == ADR-7: Two UI variants (SPA and micro-frontends) side by side
 
+NOTE: Extended since: `frontend-spa-react` is a third variant, the SPA in React 19 + MUI 9, hosted like `frontend-spa`
+on its own host name. UI changes are now made three times.
+
 Decision:: Keep `frontend-spa` and `frontend-mfe` functionally identical, hosted the two usual ways (SPA behind the
 gateway vs. MFE as a separately deployed project with its own Traefik, calling the API cross-origin with CORS).
 Consequences:: Direct comparison of both approaches; every UI change is made twice and the E2E selectors must fit both.
@@ -68,6 +71,8 @@ Decision:: One shared handler is the single exit; client-safe `detail`; correlat
 Consequences:: Uniform UI error handling, no information leakage; new client errors need a domain exception and a handler.
 
 == ADR-9: author → publication over gRPC with circuit breaker and retry (instead of Debezium + Kafka)
+
+NOTE: Superseded by ADR-12: gRPC was removed, both directions run over Kafka.
 
 Context:: The author side of the saga went through Debezium and Kafka like the other direction. A direct call gives
 the saga reply as its answer (no reply topic), a typed contract (protobuf) and no CDC pipeline for author_db, but a
@@ -94,3 +99,42 @@ Consequences:: Git is the deployment record (rollback = revert the deploy commit
 pipelines need write access to the repository (GitLab: a project access token). The chart must render with
 `helm template` (no `lookup`, no revision-based names: `connect-init` is an Argo CD sync hook). Secrets stay the dev
 defaults in Git (acceptable for the local cluster only, see D-5).
+
+== ADR-11: One-way gRPC; publication-service's saga replies over Kafka (amends ADR-9)
+
+NOTE: Superseded by ADR-12.
+
+Context:: Under ADR-9, publication-service answered author-service's `ApplyAuthorPublicationsChanged` call with the
+saga reply (confirmed / rejected publications), which the relay applied before deleting its outbox row. The two
+directions of the saga worked differently: replies to publication-service's changes were messages from an outbox,
+replies to author-service's changes were call answers.
+Decision:: Every gRPC call is one-way (empty answer; the old answer fields are deprecated and stay unused). Like
+author-service, publication-service writes its replies (`AuthorPublicationsConfirmed` / `AuthorPublicationsRejected`,
+key = the author's ISNI) to its outbox in the transaction that applies the change; Debezium publishes them to
+`publication.events`, where author-service's `PublicationEventListener` applies them. Each direction now carries the
+sender's changes and its replies to the other side.
+Consequences:: Both halves of the saga are symmetric (a change and its reply are each written by the side that makes
+them, in its own transaction) and the relay only delivers. The reply reaches author-service a little later (through
+the WAL, Debezium and Kafka), and its failures land in `publication.events.DLT` like any other event. Old and new
+versions don't mix: an old author-service applies the (now empty) answer and ignores the reply events, so deploy both
+services together.
+
+== ADR-12: Kafka in both directions; changes via Debezium, saga replies via a Kafka-producing relay (supersedes ADR-9, ADR-11)
+
+Context:: Under ADR-9/ADR-11 the saga used two integration styles: Debezium + Kafka from publication-service, a
+polling relay + one-way gRPC from author-service. That meant a protobuf contract module, a gRPC port, client
+resilience (retry, circuit breaker) and a runtime coupling of author-service to publication-service.
+Decision:: gRPC is removed. Each service publishes its changes (`*Changed`) through `bm.outbox` + Debezium to
+`<service>.events` (key = its own ISNI / ISBN). Its saga replies (`*Confirmed` / `*Rejected`) go to a second table,
+`bm.reply_outbox`, written in the transaction that applies the change; a scheduled `OutboxRelay` in the same service
+sends them with a Kafka producer (`acks=all`, idempotent) to `<service>.replies`, keyed by the originator's key
+(publication-service: the author's ISNI; author-service: the publication's ISBN), so a reply lands in the same
+partition order as the originator's other messages for that key. Each service consumes the other side's `.events`
+and `.replies` (DLT per topic).
+Consequences:: Both services are structural mirrors again, no protobuf/gRPC/Resilience4j dependencies, no direct
+service-to-service calls (only Kafka has to be up). Both databases need logical decoding and a connector. Replies
+are polled (up to one relay interval of latency). The relays of a service's instances take turns through a lock on the
+oldest row, which keeps the order. Changes and replies travel on
+different topics, so their relative order is not guaranteed; every saga step tolerates that. Old and new versions
+don't mix (deploy both services together). The reply table is part of `V1__init_schema`, so databases created before
+this change have to be recreated.

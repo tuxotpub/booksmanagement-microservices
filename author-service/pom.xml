@@ -51,25 +51,11 @@
 			<artifactId>spring-boot-starter-restclient</artifactId>
 		</dependency>
 
-		<!-- consumes publication-service's events (Debezium publishes its outbox table to Kafka) -->
+		<!-- saga with publication-service over Kafka: consumes its topics publication.events (Debezium) and
+		     publication.replies; sends this service's replies (OutboxRelay); its own changes are published by Debezium -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-kafka</artifactId>
-		</dependency>
-
-		<!-- calls publication-service (publication-grpc-api) to deliver this service's outbox, with retry and circuit
-		     breaker (Resilience4j annotations; their aspects need spring-boot-starter-aspectj, from common) -->
-		<dependency>
-			<groupId>org.tuxotpub</groupId>
-			<artifactId>publication-grpc-api</artifactId>
-		</dependency>
-		<dependency>
-			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-starter-grpc-client</artifactId>
-		</dependency>
-		<dependency>
-			<groupId>io.github.resilience4j</groupId>
-			<artifactId>resilience4j-spring-boot4</artifactId>
 		</dependency>
 
 		<!-- schema migrations (src/main/resources/db/migration) -->
@@ -123,12 +109,6 @@
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-security-test</artifactId>
-			<scope>test</scope>
-		</dependency>
-		<!-- in-process gRPC server for the client tests -->
-		<dependency>
-			<groupId>io.grpc</groupId>
-			<artifactId>grpc-inprocess</artifactId>
 			<scope>test</scope>
 		</dependency>
 		<!-- architecture rules (HexagonalArchitectureTest) -->

@@ -2,6 +2,7 @@
 -- (spring.sql.init.mode=always) on every start, after the Flyway migrations. Each statement inserts only what is
 -- missing, so restarts against a persistent database change nothing; seeding is skipped as soon as bm.author /
 -- bm.author_publication has rows. Turn it off with SPRING_SQL_INIT_MODE=never.
+-- "on conflict do nothing": several instances may start at once on an empty database (H2 needs MODE=PostgreSQL for it).
 
 insert into bm.author (isni, name, surname, email)
 select v.isni, v.name, v.surname, v.email
@@ -11,7 +12,8 @@ from (values ('0000000121000016', 'name1', 'surname1', 'surname1@test.com'),
              ('0000000121000040', 'name4', 'surname4', 'surname4@test.com'),
              ('0000000121000059', 'name5', 'surname5', 'surname5@test.com')) as v (isni, name, surname, email)
 where not exists (select 1 from bm.author)
-order by v.email;
+order by v.email
+on conflict do nothing;
 
 -- publications of publication-service: ISBN + copy of their details (as seeded there)
 insert into bm.author_publication (author_id, publication_isbn, title, description, release_date)
@@ -28,4 +30,5 @@ join (values ('isbn1', 'title1', 'desc1', date '2016-07-01'),
              ('isbn4', 'title4', 'desc4', date '2011-08-01'),
              ('isbn5', 'title5', 'desc5', date '2016-06-01')) as p (isbn, title, description, release_date)
      on p.isbn = v.publication_isbn
-where not exists (select 1 from bm.author_publication);
+where not exists (select 1 from bm.author_publication)
+on conflict do nothing;

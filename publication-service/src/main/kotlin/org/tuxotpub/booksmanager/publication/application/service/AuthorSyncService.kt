@@ -4,29 +4,33 @@ import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import org.tuxotpub.booksmanager.publication.application.port.inbound.AuthorSyncUseCase
+import org.tuxotpub.booksmanager.publication.application.port.outbound.PublicationEventPublisherPort
 import org.tuxotpub.booksmanager.publication.application.port.outbound.PublicationRepositoryPort
 import org.tuxotpub.booksmanager.publication.domain.Author
-import org.tuxotpub.booksmanager.publication.domain.AuthorPublicationsReply
+import org.tuxotpub.booksmanager.publication.domain.AuthorPublicationsConfirmed
+import org.tuxotpub.booksmanager.publication.domain.AuthorPublicationsRejected
 import org.tuxotpub.booksmanager.publication.domain.Publication
 
 /**
  * Publication side of the reference saga: applies author-service's reference changes and its authors' details
- * (answering which publications were linked, with their details, and which are unknown), confirms this service's pending references that author-service linked and
- * compensates those it rejected. A publication that loses its last author (pending or confirmed) is deleted: no
- * publication remains without authors. Publishes nothing: the replies are the answers of author-service's calls, and a
- * `PublicationAuthorsChanged` would echo the change back.
+ * (replying with a confirmation, with the publications' details, for the linked publications and a rejection for
+ * unknown ones), confirms this service's pending references that author-service linked and compensates those it
+ * rejected. A publication that loses its last author (pending or confirmed) is deleted: no publication remains without
+ * authors. Never publishes a `PublicationAuthorsChanged`, so nothing echoes back.
  */
 @Service
 @Transactional
-class AuthorSyncService(private val publicationRepository: PublicationRepositoryPort) :
-    AuthorSyncUseCase {
+class AuthorSyncService(
+    private val publicationRepository: PublicationRepositoryPort,
+    private val eventPublisher: PublicationEventPublisherPort
+) : AuthorSyncUseCase {
 
     override fun onAuthorPublicationsChanged(
         author: Author,
         addedIsbns: Set<String>,
         removedIsbns: Set<String>,
         keptIsbns: Set<String>
-    ): AuthorPublicationsReply {
+    ) {
         val isni = author.isni
         val confirmed = ArrayList<Publication>()
         val rejected = LinkedHashSet<String>()
@@ -55,14 +59,17 @@ class AuthorSyncService(private val publicationRepository: PublicationRepository
                 else -> publicationRepository.save(synced)
             }
         }
+        if (confirmed.isNotEmpty()) {
+            eventPublisher.publish(AuthorPublicationsConfirmed(isni, LinkedHashSet(confirmed)))
+        }
         if (rejected.isNotEmpty()) {
             log.info(
                 "Rejecting unknown publications {} referenced by author {}",
                 rejected,
                 isni
             )
+            eventPublisher.publish(AuthorPublicationsRejected(isni, rejected))
         }
-        return AuthorPublicationsReply(isni, confirmed, rejected)
     }
 
     override fun onPublicationAuthorsConfirmed(isbn: String, confirmed: Set<Author>) {

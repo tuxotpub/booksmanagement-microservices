@@ -34,6 +34,7 @@ so only rebuilt images roll their pods.
 | What | kind | compose |
 |---|---|---|
 | SPA + `/api` (Traefik) | http://localhost:14200 | http://localhost:4200 |
+| React SPA (same Traefik) | http://react.localhost:14200 | http://react.localhost:4200 |
 | micro-frontends (own Traefik) | http://localhost:14300 | http://localhost:4300 (`docker-compose.mfe.yaml`) |
 | Swagger UI | http://author-service.localhost:14200/swagger-ui.html | …:4200 |
 | Keycloak (admin `admin`/`admin`) | http://localhost:18180 | http://localhost:8180 |
@@ -112,36 +113,40 @@ http://argocd.localhost:14200 (through the application's Traefik), user `admin`,
 | compose | chart |
 |---|---|
 | `author-db`, `publication-db`, `keycloak-db` | StatefulSets (`postgres.instances`); only `keycloak-db` has a volume (`persistent: true`), the others start empty in a new pod |
-| `kafka` | StatefulSet (KRaft, fixed `CLUSTER_ID`, volume) |
+| `kafka-1`, `kafka-2`, `kafka-3` | StatefulSet `kafka-broker` (KRaft, `kafka.replicas: 3`, the minimum; each pod broker and controller with its own volume, fixed `CLUSTER_ID`), headless Service `kafka-headless`, PodDisruptionBudget (one node at a time) |
 | `connect` | Deployment (offsets/configs in Kafka topics) |
-| `connect-init` | Job `connect-init-<revision>`. It waits for Connect and both services' readiness, deletes the obsolete `author-outbox-connector`, then `PUT`s publication-service's connector |
+| `connect-init` | Job `connect-init-<revision>`. It waits for Connect and both services' readiness, then `PUT`s both outbox connectors (`author`, `publication`) |
 | `keycloak`, `mailpit` | Deployments, NodePort Services (own origins, not behind the ingress, as in compose) |
-| `author-service`, `publication-service` | Deployments; probes on `/actuator/health/liveness` and `/readiness`. Graceful shutdown: a 5s `preStop` sleep, then SIGTERM, `terminationGracePeriodSeconds: 45` (values `services.preStopSleepSeconds`/`terminationGracePeriodSeconds`). publication-service's Service also has the port `grpc` (9090, author-service's calls; no ingress route) |
+| `author-service`, `publication-service` (3 replicas each) | Deployments (`services.replicas: 3`, the minimum), a PodDisruptionBudget each (one pod at a time); probes on `/actuator/health/liveness` and `/readiness`. Graceful shutdown: a 5s `preStop` sleep, then SIGTERM, `terminationGracePeriodSeconds: 45` (values `services.preStopSleepSeconds`/`terminationGracePeriodSeconds`). Both get `KAFKA_BOOTSTRAP_SERVERS` |
 | `frontend-spa` | Deployment, behind the ingress (`/`) |
+| `frontend-spa-react` | Deployment, behind the same ingress controller on its own host name (host of `publicUrls.react`) |
 | `shell`, `authors-mfe`, `publications-mfe` (`docker-compose.mfe.yaml`) | Deployments behind the MFE's own ingress controller (`/`, `/mfe/authors/`, `/mfe/publications/`) |
 | `mfe-traefik` | a second Traefik release `traefik-mfe` (namespace `traefik-mfe`, `kind/traefik-mfe-values.yaml`, ingress class `traefik-mfe`, NodePort 30300) |
 | `traefik` + labels | Traefik from its own chart; `Ingress` resources + Traefik `Middleware`s (`api-cors`, `security-headers`, `compress`, `mfe-strip-prefix`) |
 | `socket-proxy` | not needed (Traefik reads the Kubernetes API) |
 | `fluent-bit` | DaemonSet `fluent-bit` (`observability.fluentBit.*`) with the same configuration (symlink `files/fluent-bit` → `observability/fluent-bit/`) as ConfigMap; tails the services' files in the node's `/var/log/containers`, keeps its read positions in the node's `/var/lib/fluent-bit-<namespace>`. The services get `OTLP_ENDPOINT=http://fluent-bit:4318` and JSON logs. `observability.enabled=false` turns all of it off |
 | `lgtm` (grafana/otel-lgtm) | StatefulSet `lgtm` with a volume (`observability.*`), Ingress `grafana.localhost`, dashboards from `observability/grafana/` (symlink `files/grafana`) as ConfigMap `lgtm-dashboards`; the ingress Traefik exports to it (`kind/traefik-values.yaml`; `up.py` and the Argo CD bootstrap point it at `lgtm.<namespace>.svc`) |
-| tier networks | `NetworkPolicy`s (`networkPolicies.enabled`): default deny ingress plus one allow rule per component (`publication-service-grpc-ingress`: port 9090 from author-service only). kind's CNI enforces them |
+| tier networks | `NetworkPolicy`s (`networkPolicies.enabled`): default deny ingress plus one allow rule per component. kind's CNI enforces them |
 
 Notes:
 
-- **One release per namespace.** Resources have fixed names (`author-db`, `kafka`, `keycloak`, `mailpit`, …)
+- **One release per namespace.** Resources have fixed names (`author-db`, `kafka-headless`, `keycloak`, `mailpit`, …)
   because `debezium/*.json` and the realm (SMTP host) use those host names.
 - **Single source of truth.** `files/realm-booksmanagement.json` and `files/debezium/*.json` are symlinks to
   `keycloak/` and `debezium/`. Helm follows them and logs one INFO line per link. The chart replaces the
   connectors' database user and password with those of `postgres.instances`.
 - **URLs.** `publicUrls` (browser origins) drives `KC_HOSTNAME`, the services' issuer URI, the CORS
   origin, the UIs' `config.js` and the realm's `bm-ui` origins (redirect URIs, web origins, post-logout URIs:
-  placeholders in the realm file, filled from Keycloak's `BM_SPA_ORIGIN`/`BM_MFE_ORIGIN`, as in compose). Keycloak
+  placeholders in the realm file, filled from Keycloak's `BM_SPA_ORIGIN`/`BM_MFE_ORIGIN`/`BM_REACT_ORIGIN`, as in compose). Keycloak
   imports the realm on its **first** start only: after changing an origin, delete the realm or keycloak-db's volume.
-- **Two ingress controllers.** `traefik` serves the Ingresses of class `traefik` (SPA, APIs, service hosts),
+- **Two ingress controllers.** `traefik` serves the Ingresses of class `traefik` (both SPAs, APIs, service hosts),
   `traefik-mfe` those of class `traefik-mfe` (`ingress.mfeClassName`: shell and remotes). Both IngressClasses name
   the same controller, so each release filters by its own class (`providers.kubernetesIngress.ingressClass`). The
   remotes need the `mfe-strip-prefix` middleware (`ingress.traefikMiddlewares`). The MFE's dashboard isn't mapped to
   the host: `kubectl -n traefik-mfe port-forward deploy/traefik-mfe 18088:8080`.
+- **Upgrading from the single-node Kafka.** The StatefulSet `kafka` is replaced by `kafka-broker` with new, empty volumes:
+  let the outboxes and consumers drain first, records not yet consumed are not carried over. The old volume stays until
+  you delete it (`kubectl -n booksmanagement delete pvc data-kafka-0`).
 - **Pods** run with `enableServiceLinks: false`. Otherwise Kubernetes adds `KAFKA_PORT`/`CONNECT_*` variables
   that the Kafka and Debezium images would turn into broker or worker properties.
 - **Secrets** (DB passwords, Keycloak admin) come from `values.yaml`. The defaults

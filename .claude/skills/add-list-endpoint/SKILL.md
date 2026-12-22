@@ -23,4 +23,4 @@ Arguments: $ARGUMENTS
 6. **Tests**: `*ControllerTest` (mapping, 400 for page/size/sort out of range), `*ControllerTestIT` (paging over HTTP,
    public access), persistence/service tests for ordering and stable pages.
 7. **Gateway**: a new path prefix outside `/api/authors`/`/api/books` needs Traefik routers (compose labels **and** chart Ingress).
-8. **Frontends**: if the UI uses it, add it to the `data/` services of both frontends. Lookups load all pages.
+8. **Frontends**: if the UI uses it, add it to the `data/` code of all three frontends. Lookups load all pages.

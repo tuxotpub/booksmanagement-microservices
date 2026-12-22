@@ -7,7 +7,7 @@
   service keeps the other side's *public key* (`publication_isbn`, `author_isni`) and a read-only copy of its
   details in its own child table (`author_publication`, `publication_author`) with a `status`
   (`PENDING`/`CONFIRMED`).
-* Public keys only: DTOs, URLs, Kafka messages and gRPC calls carry the ISNI / ISBN, never the database id. Both
+* Public keys only: DTOs, URLs, Kafka messages and outbox rows carry the ISNI / ISBN, never the database id. Both
   keys are required and immutable.
 * Domain classes are immutable (Java records in author-service, Kotlin data classes in publication-service) without
   framework imports. Business rules (pending state, `requestedOver`, refreshing copies) live there and in the
@@ -35,7 +35,7 @@ Where each SOLID principle is implemented (author-service; publication-service m
   (use cases + transaction boundary), `PublicationSyncService` (saga only), controllers (map and delegate only),
   `*Api` interfaces (HTTP contract, validation, OpenAPI), `AuthorDtoMapper`/`AuthorEntityMapper` (conversion only),
   `AuthorWebExceptionHandler` (domain exception → `ProblemDetail`), `AuthorOutboxEventPublisher` (store event) vs.
-  `OutboxRelay` (deliver it).
+  `OutboxRelay` (send replies).
 
 | *O* – Open/closed
 | New technology = new adapter implementing an existing port; `AuthorService` stays unchanged (events already go
@@ -53,8 +53,8 @@ Where each SOLID principle is implemented (author-service; publication-service m
 | *I* – Interface segregation
 | Inbound ports split by client: `AuthorQueryUseCase` (reads, used only by the public `AuthorCatalogController`),
   `AuthorCommandUseCase` (writes, used only by `AuthorAdminController`), `PublicationSyncUseCase` (saga, used only
-  by the Kafka listener `PublicationEventListener`; in publication-service `AuthorSyncUseCase`, used only by the
-  gRPC server). Outbound: `AuthorRepositoryPort` and `AuthorEventPublisherPort`
+  by the Kafka listeners `PublicationEventListener` and `PublicationReplyListener`; in publication-service `AuthorSyncUseCase`, used only by
+  `AuthorEventListener` and `AuthorReplyListener`). Outbound: `AuthorRepositoryPort` and `AuthorEventPublisherPort`
   are separate. `AuthorService` implements both inbound ports, but each client sees only the one it needs.
 
 | *D* – Dependency inversion
@@ -68,9 +68,9 @@ Where each SOLID principle is implemented (author-service; publication-service m
 
 == Persistence, schema and auditing
 
-* Flyway owns the schema (`db/migration/V<n>__*.sql`, schemas `bm` and `bm_aud`), runs on H2 and PostgreSQL.
-* Hibernate Envers audits every aggregate and child table (`*_aud`, `revinfo`); `bm.outbox` is not audited.
-* Seed data (`data.sql`, local evaluation only) runs after Flyway on every start and is idempotent (inserts only
+* Flyway owns the schema (`db/migration/V1__init_schema.sql`, the only migration until the product is productive; schemas `bm` and `bm_aud`), runs on H2 and PostgreSQL.
+* Hibernate Envers audits every aggregate and child table (`*_aud`, `revinfo`); `bm.outbox` and `bm.reply_outbox` are not audited.
+* Seed data (`data.sql`, profiles `dev` and `test` only) runs after Flyway on every start and is idempotent (inserts only
   into empty tables); `SPRING_SQL_INIT_MODE=never` turns it off.
 * `spring.jpa.open-in-view=false`. Reads use derived Spring Data queries returning projections (scalar columns only,
   paged in the database) plus one query for the references of all rows; no `@Query`/`@EntityGraph`. Entities are
@@ -80,19 +80,15 @@ Where each SOLID principle is implemented (author-service; publication-service m
 
 == Messaging and consistency
 
-* *Transactional outbox*: the event is a row of the business transaction. publication-service: Debezium's Outbox
-  Event Router routes it to `publication.events` (key = ISBN, header `eventType`). author-service: `OutboxRelay`
-  delivers it to publication-service over gRPC and deletes it once accepted.
-* *At-least-once* delivery → every consumer step / RPC is idempotent. Per-key ordering in Kafka, and the relay's
-  delivery in insertion order (stop at the first failure), keep the saga steps of one aggregate in order.
-* *Resilience of the gRPC client*: Resilience4j annotations: retry (`@Retry`, exponential backoff, transient statuses
-  only) → circuit breaker (`@CircuitBreaker`, count-based window, opens on server-side failures,
-  half-open trial calls) → deadline per attempt. An open circuit fails fast and is not retried; the outbox keeps
-  what the client gives up on.
+* *Transactional outboxes*: every message is a row of the business transaction. Changes (`bm.outbox`): Debezium's
+  Outbox Event Router routes them to `<service>.events` (key = own ISNI / ISBN, header `eventType`). Saga replies
+  (`bm.reply_outbox`): the service's `OutboxRelay` sends them with a Kafka producer (`acks=all`, idempotent) to
+  `<service>.replies`, keyed by the originator's key, and deletes them once acknowledged.
+* *At-least-once* delivery → every consumer step is idempotent. Per-key ordering in Kafka, and the relay's
+  sending in insertion order (stop at the first failure), keep the saga steps of one aggregate in order.
 * *Saga (choreography)* with pending state and compensation, see <<section-runtime-view>>.
 * *Error handling (Kafka)*: `DefaultErrorHandler` with fixed back-off, then `DeadLetterPublishingRecoverer` →
-  `<topic>.DLT`. Listeners rethrow, never swallow. *(gRPC)*: client-safe status descriptions (`INVALID_ARGUMENT`,
-  `ABORTED` for concurrent updates, `INTERNAL`).
+  `<topic>.DLT`. Listeners rethrow, never swallow.
 
 == Security
 
@@ -125,17 +121,24 @@ errors are domain exceptions mapped by the service's `*WebExceptionHandler`:
 
 * SLF4J, parameterized messages; INFO for state changes, DEBUG for flow, 4xx WARN, unexpected ERROR with stack trace.
   Ids only at INFO, never whole aggregates (personal data).
-* MDC `correlationId`: from `X-Request-Id` (HTTP), `topic-partition@offset` (Kafka) or `outbox-<row id>` (relay; sent
-  as gRPC metadata `x-request-id`, so both services log the call under the same id); echoed in the response and
+* MDC `correlationId`: from `X-Request-Id` (HTTP), `topic-partition@offset` (Kafka) or `outbox-<row id>` (relay); echoed in the response and
   in every problem. Structured JSON logs in compose and Kubernetes (`LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs`).
 * Telemetry: one agent, Fluent Bit (`observability/fluent-bit/`), between the services and the backend. The services push
   traces and metrics (`spring-boot-starter-opentelemetry`, OpenTelemetry semantic conventions) to it over OTLP/HTTP and
   write their logs as JSON (with `traceId`, `spanId`, `correlationId`) to stdout, which it tails: the last lines of a
   crashed JVM are not lost in an exporter's buffer. Traefik exports the gateway span, so a trace runs gateway →
-  author-service → (gRPC) publication-service. Backend for development: `grafana/otel-lgtm` (Collector, Tempo,
-  Prometheus, Loki, Grafana with linked data sources and the project's dashboard). OTLP export is off in the default
-  H2 profile and tests.
+  the service (Kafka messages start a new trace in the consumer). Backend for development: `grafana/otel-lgtm` (Collector, Tempo,
+  Prometheus, Loki, Grafana with linked data sources and the project's dashboard). OTLP export is on in every
+  environment (`prod` samples 10 % of the traces) and off in the tests and the images' AOT training run.
 * Actuator health for Docker health checks (not traced); Traefik dashboard; DLTs as the signal for broken events.
+
+== Threads and shutdown
+
+* Virtual threads (`spring.threads.virtual.enabled=true`) for HTTP requests, Kafka listeners and the scheduled relay:
+  blocking JDBC and Kafka calls don't hold a platform thread. The Hikari pool limits concurrent database work.
+* Graceful shutdown on SIGTERM: new requests are refused, running ones get up to 20 s per phase
+  (`SHUTDOWN_TIMEOUT`); compose (30 s) and Kubernetes (45 s, after a 5 s `preStop` sleep) wait longer than that before
+  they kill the JVM.
 
 == Testing
 
@@ -145,7 +148,7 @@ errors are domain exceptions mapped by the service's `*WebExceptionHandler`:
 | Domain | Plain unit tests.
 | Application | Mockito (plain in author-service, mockito-kotlin in publication-service), outbound ports mocked.
 | Web adapter | Standalone MockMvc, use case mocked, both exception handlers registered.
-| Persistence / messaging adapters | Mapper merge tests; listener with a real `JsonMapper`; DLT handling with mocked `KafkaOperations`; gRPC client and server on an in-process gRPC transport (retries, deadline, circuit opening/closing with a real Resilience4j circuit breaker; status mapping); relay order and failure handling.
+| Persistence / messaging adapters | Mapper merge tests; listener with a real `JsonMapper`; DLT handling with mocked `KafkaOperations`; relay order and failure handling with a mocked `KafkaOperations`.
 | Service integration | `@SpringBootTest` + MockMvc on H2 with seed data, JWT post-processor, Envers row counts, outbox captured by a spy.
 | Controller integration (`*ControllerTestIT`, failsafe) | `@SpringBootTest` on a random port, `RestTestClient` over HTTP with the real security chain and test tokens: every endpoint, its validation/problem responses, 401/403.
 | End to end | Playwright (Java) against the compose stack: UI flows, sign-in via Keycloak, saga confirmation.
@@ -153,7 +156,8 @@ errors are domain exceptions mapped by the service's `*WebExceptionHandler`:
 
 == UI architecture
 
-The same UI exists twice, kept functionally equal for comparison: `frontend-spa` (one Angular app behind the
-gateway) and `frontend-mfe` (shell + `authors` + `publications` remotes via Native Federation, hosted outside the
-gateway); both read the API and auth URLs from a runtime `config.js`. Both: standalone components, zoneless, signals, lazy feature
-routes, saga status badges, problem `detail` shown for 400/409.
+The same UI exists three times, kept functionally equal for comparison: `frontend-spa` (one Angular app behind the
+gateway), `frontend-spa-react` (the same in React 19 + MUI 9, behind the same gateway on its own host name) and `frontend-mfe` (shell + `authors` + `publications` remotes via Native Federation, hosted outside the
+gateway). All three read the API and auth URLs from a runtime `config.js`, show saga status badges and the problem
+`detail` for 400/409. The Angular variants use standalone components, zoneless change detection, signals and lazy
+feature routes.

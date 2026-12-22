@@ -8,17 +8,18 @@ Two Spring Boot 4 microservices (JVM 25), each with its own database: author-ser
 |---|---|---|---|
 | `author-service` | 8081 | `author_db` | `/api/authors`, admin `/api/admin/authors` |
 | `publication-service` | 8082 | `publication_db` | `/api/books`, admin `/api/admin/books` |
-| `booksmanagement-common` | – | – | shared base entity, CRUD service/controller, error handling, use-case trace logging, correlation-id filter |
+| `booksmanagement-common` | – | – | shared base entity, error handling, paging, API security, use-case trace logging, correlation-id filter, observability |
 
 ## Paged lists
 
-Every endpoint that returns a list returns one page of it, ordered by ISNI (authors) or ISBN (publications):
+Every endpoint that returns a list returns one page of it, by default ordered by ISNI (authors) or ISBN (publications):
 `GET /api/authors`, `GET /api/books`, `GET /api/books/author/{isni}`.
 
 | Parameter | Default | Allowed |
 |---|---|---|
 | `page` | 0 (the first page) | 0 – 1000000 |
 | `size` | 20 | 1 – 100 |
+| `sort` | – (by the public key) | one property, optionally with `,asc` or `,desc`: `isni`, `name`, `surname`, `email` (authors); `isbn`, `title`, `releaseDate`, `type` (publications). Ties are ordered by the public key |
 
 ```
 GET /api/authors?page=1&size=2
@@ -26,7 +27,8 @@ GET /api/authors?page=1&size=2
  "page": 1, "size": 2, "totalElements": 5, "totalPages": 3}
 ```
 
-A page beyond the end has an empty `content`; a value out of range is a 400 problem naming the parameter.
+A page beyond the end has an empty `content`; a value out of range or an unknown `sort` is a 400 problem naming
+the parameter.
 
 ## Data model
 
@@ -44,28 +46,36 @@ never leave a service. The other columns are a local, read-only copy of the othe
 refreshed when the other side confirms the reference or changes those details. Rows stored before the copy existed
 have nulls there.
 
-## Reference sync (transactional outbox; Kafka one way, gRPC the other)
+## Reference sync (transactional outboxes; Kafka in both directions)
 
-The two reference lists are kept in step asynchronously. Each service writes its saga messages to its own
-`bm.outbox` table in the same transaction as the change, so a message exists if and only if the change committed.
-They are delivered differently in the two directions:
+The two reference lists are kept in step asynchronously, over Kafka in both directions. Each service writes its saga
+messages in the same transaction as the change, so a message exists if and only if the change committed, into one of
+two outbox tables:
 
 ```
-publication-service ── tx: publication rows + bm.outbox row ──> publication_db ──WAL──> Debezium ──> topic publication.events ──> author-service
-author-service ── tx: author rows + bm.outbox row ──> author_db ──OutboxRelay──gRPC (retry + circuit breaker)──> publication-service:9090
-                                                                         <── answer: confirmed / rejected ISBNs ──┘
+changes (bm.outbox, Debezium):
+  author-service      ── tx: author rows + bm.outbox row ──> author_db ──WAL──> Debezium ──> author.events (key ISNI) ──> publication-service
+  publication-service ── tx: publication rows + bm.outbox row ──> publication_db ──WAL──> Debezium ──> publication.events (key ISBN) ──> author-service
+saga replies (bm.reply_outbox, OutboxRelay + Kafka producer, no Debezium):
+  publication-service ── tx: sync + bm.reply_outbox row ──> OutboxRelay ──> publication.replies (key ISNI) ──> author-service
+  author-service      ── tx: sync + bm.reply_outbox row ──> OutboxRelay ──> author.replies (key ISBN) ──> publication-service
 ```
 
-- Creating, updating or deleting a publication whose author references change writes a `PublicationAuthorsChanged`
-  row (`{"isbn":"978-…","addedIsnis":[…],"removedIsnis":[]}`) to `bm.outbox`. Debezium's Outbox Event Router streams
-  it to `publication.events` (key = ISBN, header `eventType`); author-service adds/removes the publication on those
-  authors.
 - Creating, updating or deleting an author whose publication references change writes an `AuthorPublicationsChanged`
-  row (`{"isni":"…","addedIsbns":[…],"removedIsbns":[…]}`). author-service's `OutboxRelay` (every second) sends it to
-  publication-service's gRPC service `AuthorSync` (`publication-grpc-api/src/main/proto/…/author_sync.proto`,
-  `ApplyAuthorPublicationsChanged`), applies the answer and deletes the row. Rows are delivered oldest first; the relay
-  stops at the first one it can't deliver and starts with it again on the next run, so nothing is lost or reordered
-  while publication-service is down.
+  row (`{"isni":"…","name":…,"addedIsbns":[…],"removedIsbns":[…],"keptIsbns":[…]}`) to `bm.outbox` and deletes it again
+  in the same transaction. Debezium's Outbox Event Router reads the INSERT from the WAL and streams it to
+  `author.events` (key = ISNI, header `eventType`); publication-service's `AuthorEventListener` links / unlinks the
+  author on those publications. A publication change is the mirror image (`PublicationAuthorsChanged` →
+  `publication.events` → author-service's `PublicationEventListener`).
+- Each service consumes the two topics with separate listeners and consumer groups (`<service>-events`,
+  `<service>-replies`): `PublicationEventListener`/`PublicationReplyListener` in author-service,
+  `AuthorEventListener`/`AuthorReplyListener` in publication-service.
+- The receiver writes its replies (`*Confirmed`/`*Rejected`) to its `bm.reply_outbox`, keyed by the originator's key
+  (publication-service: the author's ISNI; author-service: the publication's ISBN). Its `OutboxRelay` (every second)
+  sends the rows oldest first with a Kafka producer (`acks=all`, idempotent) to `<service>.replies`, waits for the
+  acknowledgement (10 s) and deletes the row. It stops at the first row it can't deliver and starts with it again on
+  the next run, so nothing is lost or reordered while Kafka is down. A row that can never be delivered (too large,
+  invalid topic) is logged at ERROR with its payload and dropped.
 - Applying a received change never publishes a change event back, so changes don't bounce back and forth.
   Receivers are idempotent (delivery is at-least-once in both directions).
 
@@ -74,21 +84,22 @@ author-service ── tx: author rows + bm.outbox row ──> author_db ──Ou
 Every reference a client adds (on create or update) starts as `PENDING` and is settled by the other service:
 
 ```
-POST /api/admin/authors {publications:[A, X]}   author I -> [A PENDING, X PENDING]      (tx 1, outbox: AuthorPublicationsChanged)
-  relay -> gRPC ApplyAuthorPublicationsChanged: publication-service links I on A; X unknown   (tx 2 there)
-        <- answer {confirmed_isbns:[A], rejected_isbns:[X]}
-  author-service: A -> CONFIRMED; X removed (compensation), outbox row deleted                (tx 3, publishes nothing)
+POST /api/admin/authors {publications:[A, X]}   author I -> [A PENDING, X PENDING]      (tx 1, outbox -> Debezium -> author.events)
+  publication-service: link I on A; X unknown        (tx 2, reply outbox: AuthorPublicationsConfirmed [A], AuthorPublicationsRejected [X])
+  relay -> publication.replies (key I)
+  author-service: A -> CONFIRMED; X removed (compensation)                                    (tx 3, publishes nothing)
 
-POST /api/admin/books {authors:[I, Z]}           publication P -> [I PENDING, Z PENDING]  (tx 1, outbox -> Debezium -> Kafka)
-  author-service: link P on I; Z unknown                    (tx 2, outbox: PublicationAuthorsConfirmed [I], PublicationAuthorsRejected [Z])
-  relay -> gRPC ConfirmPublicationAuthors / RejectPublicationAuthors: I -> CONFIRMED; Z removed (compensation)
+POST /api/admin/books {authors:[I, Z]}           publication P -> [I PENDING, Z PENDING]  (tx 1, outbox -> Debezium -> publication.events)
+  author-service: link P on I; Z unknown                    (tx 2, reply outbox: PublicationAuthorsConfirmed [I], PublicationAuthorsRejected [Z])
+  relay -> author.replies (key P)
+  publication-service: I -> CONFIRMED; Z removed (compensation)                               (tx 3, publishes nothing)
 ```
 
-| Step | author-service → publication-service (gRPC) | publication-service → author-service (Kafka `publication.events`) |
+| Step | author change (`AuthorAdminController`) | publication change (`PublicationAdminController`) |
 |---|---|---|
-| change (create / update / delete) | `ApplyAuthorPublicationsChanged` `{isni, added_isbns, removed_isbns}` | `PublicationAuthorsChanged` |
-| reply: added keys that exist (now linked) | `ConfirmPublicationAuthors` `{isbn, isnis}` | answer of `ApplyAuthorPublicationsChanged`: `confirmed_isbns` |
-| reply: added keys that don't exist | `RejectPublicationAuthors` `{isbn, isnis}` | answer of `ApplyAuthorPublicationsChanged`: `rejected_isbns` |
+| change (create / update / delete), Debezium | `author.events`: `AuthorPublicationsChanged` `{isni, …details, addedIsbns, removedIsbns, keptIsbns}` | `publication.events`: `PublicationAuthorsChanged` `{isbn, …details, addedIsnis, removedIsnis, keptIsnis}` |
+| reply: added keys that exist (now linked), relay | `publication.replies`: `AuthorPublicationsConfirmed` `{isni, confirmedIsbns, publications}` | `author.replies`: `PublicationAuthorsConfirmed` `{isbn, confirmedIsnis, authors}` |
+| reply: added keys that don't exist, relay | `publication.replies`: `AuthorPublicationsRejected` `{isni, rejectedIsbns}` | `author.replies`: `PublicationAuthorsRejected` `{isbn, rejectedIsnis}` |
 
 - References show their state in the API: `{"isbn":"…","status":"PENDING"}`. `status` is response-only; it is
   accepted but ignored on input, so a GET response can be PUT back unchanged.
@@ -98,49 +109,52 @@ POST /api/admin/books {authors:[I, Z]}           publication P -> [I PENDING, Z 
 - A rejection only removes a reference that is still `PENDING`. Confirmation, rejection and redelivered messages are
   idempotent, and replies are never answered.
 - Status changes are audited by Envers (`status` column in `*_aud`).
-- There is no timeout: a reference stays `PENDING` until its reply arrives (Kafka, the outbox and the relay deliver
+- There is no timeout: a reference stays `PENDING` until its reply arrives (Kafka, the outboxes and the relays deliver
   it once the other service is up again).
 
-### Resilience of the gRPC calls (author-service → publication-service)
+### Reply relay settings
 
-`PublicationGrpcClient` wraps every call in three layers (Resilience4j's own order, outermost first). Retry and
-circuit breaker are Resilience4j annotations (`@Retry`, `@CircuitBreaker`) on the client class, applied by the aspects
-of `resilience4j-spring-boot4`:
+`booksmanager.outbox.relay.*` in both `application.properties`: `enabled` (off in tests), `interval` (1 s between runs),
+`send-timeout` (10 s per record). A send that times out may still reach Kafka, so a reply can arrive twice: replies are
+idempotent. Every instance of a service runs a relay; each row is
+sent and deleted in a transaction that locks it, so the instances take turns and the order is kept. The producer gives up
+(`delivery.timeout.ms`, 9 s) before the relay does, so keep it below `send-timeout`.
 
-1. **Retry** (Resilience4j, instance `publication-service`): transient failures (`UNAVAILABLE`, `DEADLINE_EXCEEDED`, `ABORTED`,
-   `RESOURCE_EXHAUSTED`) are retried 3 times after 200 ms, 400 ms, 800 ms (at most 2 s). Other statuses and an open
-   circuit are not retried.
-2. **Circuit breaker** (Resilience4j, instance `publication-service`): when at least 50 %
-   of the last 10 calls (at least 5) failed on publication-service's side (unavailable, deadline exceeded, internal
-   error, …), it opens for 10 s: calls fail at once (`CallNotPermittedException`) instead of each waiting for its
-   deadline, and the relay leaves its rows for later. Then 2 trial calls decide between closing and opening again.
-   State changes are logged at WARN (`Circuit breaker publication-service: CLOSED_TO_OPEN`).
-3. **Deadline** of 2 s per attempt.
+### Replicas
 
-All values are properties in author-service's `application.properties` (`resilience4j.retry.instances.publication-service.*`,
-`resilience4j.circuitbreaker.instances.publication-service.*`, `booksmanager.grpc.publication.deadline`). The
-instance name contains a dash, which a plain environment variable can't express as a map key: override them with
-`SPRING_APPLICATION_JSON`, e.g. `{"resilience4j.circuitbreaker.instances.publication-service.wait-duration-in-open-state":"30s"}`.
-Whatever the client gives up on, the outbox keeps: the relay tries the row again on its next run. A row that can never be delivered (unparsable, or answered
-`INVALID_ARGUMENT`) is logged at ERROR with its payload and dropped, so it doesn't block the others.
+Both services run with three instances: `deploy.replicas` in compose (`x-service-deploy`), `services.replicas` in the Helm
+chart (at least 3, with a PodDisruptionBudget per service). The gateway balances over the healthy ones. The topics have
+6 partitions, two per instance, so a service can scale to six; a seventh instance would serve requests but consume no
+messages. Don't change the number on a cluster in use: keys would move to other partitions, which breaks the per-key
+order the saga relies on. Flyway serializes
+the migrations of instances that start together, and `data.sql` tolerates it (`on conflict do nothing`).
 
-The gRPC port (9090) is not published and not routed by Traefik; only author-service reaches it (compose network
-`bm-backend`, a NetworkPolicy in Kubernetes). Calls are not authenticated (like the Kafka topics, the network is the
-boundary). Inspect it from inside the network, e.g. with `grpcurl` (reflection is on):
-`docker run --rm --network bm-backend fullstorydev/grpcurl -plaintext publication-service:9090 list`.
+### Kafka cluster
+
+Three KRaft nodes (no ZooKeeper), each broker and controller: `kafka-1` to `kafka-3` in compose, the StatefulSet
+`kafka-broker` in the Helm chart (`kafka.replicas`, at least 3). Every topic, including the dead-letter topics, Kafka's
+internal ones and Connect's, has 3 replicas, and a write with `acks=all` needs 2 of them (`min.insync.replicas=2`): with
+one node down everything keeps working, with two down writes wait (the messages stay in the outboxes). All nodes
+of the compose stack share one host, so this covers the loss of a node, not of the machine.
+
+Moving from the former single node: the new nodes start with empty volumes, so let the outboxes and consumers drain
+first; records not yet consumed are not carried over. In compose start once with
+`docker compose up -d --build --remove-orphans` (the old `kafka` container holds port 29092). The old volume
+`kafka-data` stays until you delete it.
 
 ### Dead-letter topic
 
-A received Kafka event whose processing keeps failing is not skipped. It is retried 2 times, 1 s apart
-(`booksmanager.messaging.max-retries` / `retry-interval`), and then published to `publication.events.DLT` (written by
-author-service, the only consumer). Unparsable payloads go there at once. The consumer then moves on to the next event.
+A received Kafka record whose processing keeps failing is not skipped. It is retried 2 times, 1 s apart
+(`booksmanager.messaging.max-retries` / `retry-interval`), and then published to `<topic>.DLT` by the consumer
+(author-service: `publication.events.DLT`, `publication.replies.DLT`; publication-service: `author.events.DLT`,
+`author.replies.DLT`). Unparsable payloads go there at once. The consumer then moves on to the next event.
 
 A dead letter keeps key, value and the `eventType` header, plus `kafka_dlt-*` headers (original topic, partition,
 offset, consumer group, exception, stack trace). Until it is handled, the reference on the originating side stays
 `PENDING`. Inspect:
 
 ```bash
-docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:9092 \
+docker compose exec kafka-1 /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka-1:9092 \
   --topic publication.events.DLT --from-beginning --property print.key=true --property print.headers=true
 ```
 
@@ -167,30 +181,37 @@ H2 is a test-scope dependency, the images' AOT training run gets a PostgreSQL UR
 | compose support | yes | no | no |
 | trace sampling (`TRACING_SAMPLING_PROBABILITY`) | 1.0 | 1.0 | 0.1 |
 
+**Threads and shutdown** (both services, `application.properties`): HTTP requests, the Kafka listeners and the scheduled
+relay run on virtual threads (`spring.threads.virtual.enabled=true`); the Hikari pool (10 connections by default)
+limits concurrent database work. On SIGTERM a service refuses new requests and gives running ones up to 20 s per
+shutdown phase (`SHUTDOWN_TIMEOUT`). The runtime waits longer before it kills the JVM: `stop_grace_period: 30s` in
+compose, `terminationGracePeriodSeconds: 45` (after a 5 s `preStop` sleep) in the Helm chart.
+
 **A service run locally against the real infrastructure** (IDE or `spring-boot:run`, profile `dev`):
 `spring-boot-docker-compose` starts the containers that service needs from `docker-compose.yaml` before the context
-starts, and waits until they are healthy: author-service `author-db`, `kafka`, `keycloak`; publication-service
+starts, and waits until they are healthy: author-service `author-db`, `connect` (+ Kafka), `keycloak`; publication-service
 `publication-db`, `connect` (+ Kafka), `keycloak`; both `fluent-bit` (OTLP on localhost:4318) with `lgtm` (Grafana on :3000). It is the same compose project as `docker compose up`, so running
 containers are reused, and they keep running when the service stops (`lifecycle-management=start-only`). Stop the
-service's own container first (`docker compose stop author-service`), or both would consume the same Kafka group and
+service's own containers first (`docker compose stop author-service`), or both would consume the same Kafka group and
 relay the same outbox. The compose file is found relative to the working directory (`../docker-compose.yaml`, i.e.
 the module directory as with `spring-boot:run`); from another working directory set `BM_COMPOSE_FILE`. The containers
 are labelled `org.springframework.boot.ignore` (no service connections: both databases are in one file, the
 properties already point to their loopback ports). Stage, prod, tests and the images don't use it (the
-dependency is optional and left out of the boot jar). Two things compose doesn't do for a local publication-service:
-the author → publication gRPC calls need publication-service on localhost:9090 (run both locally), and Debezium's
-connector is registered by `connect-init` only together with the publication-service container; once its Flyway
-migration has created `bm.outbox`, register it by hand:
+dependency is optional and left out of the boot jar). What compose doesn't do for a locally run service:
+Debezium's connectors are registered by `connect-init` only together with the service containers; once a service's
+Flyway migration has created `bm.outbox`, register its connector by hand:
 
 ```bash
-curl -X PUT -H 'Content-Type: application/json' --data @debezium/publication-outbox-connector.json \
-  http://localhost:8083/connectors/publication-outbox-connector/config
+for c in author publication; do
+  curl -X PUT -H 'Content-Type: application/json' --data @debezium/$c-outbox-connector.json \
+    http://localhost:8083/connectors/$c-outbox-connector/config
+done
 ```
 
 The web UI exists in three variants, kept side by side for comparison: `frontend-spa/` (one Angular 22 single-page app)
 at http://localhost:4200, `frontend-spa-react/` (the same single-page app in React 19 + MUI 9, built with Vite) behind the
 same Traefik on its own host name http://react.localhost:4200, and `frontend-mfe/` (Angular 22 micro-frontends: a shell plus an authors and a publications
-remote, loaded with Native Federation) at http://localhost:4300. With docker compose the SPA runs behind
+remote, loaded with Native Federation) at http://localhost:4300. With docker compose both SPAs run behind
 **Traefik** (the API gateway: `/api/authors`, `/api/books`, `/api/admin/…`, the SPA on `/`; dashboard at
 http://localhost:8080/dashboard/; Swagger UI at http://author-service.localhost:4200/swagger-ui.html and
 http://publication-service.localhost:4200/swagger-ui.html; host port configurable with `BM_HTTP_PORT`). The
@@ -223,21 +244,20 @@ Tempo/Mimir/Loki (or a vendor); the services don't change.
 | Loki | labels `service_name`, `service_namespace`, `job`; structured metadata `level`, `trace_id`, `span_id`, `correlationId` (no label per id: cardinality); the line is the JSON as logged |
 | histogram buckets | `HistogramBucketsMeterFilter` (common) gives every timer explicit buckets (5 ms to 10 s). Without them percentiles can't be computed and Fluent Bit's OTLP input answers the whole metrics push with 400. Micrometer's `FunctionTimer`s can't have buckets: don't register any. Symptom: `Failed to publish metrics to OTLP receiver` in the service's log, `non-success cmetrics opentelemetry decode result` in Fluent Bit's |
 | Docker access | `fluent-bit` mounts Docker's container directory read-only (`DOCKER_CONTAINERS_DIR`, default `/var/lib/docker/containers`). It holds the logs and configuration (environment variables) of all containers on the host; only lines of containers with the logging tag `bm.<service>` are forwarded |
-| configuration | the "Observability" block of both `application.properties`: endpoints `${booksmanager.otlp.endpoint}/v1/{traces,metrics}`, sampling 100 % (`TRACING_SAMPLING_PROBABILITY`), OpenTelemetry semantic conventions (`management.observations.conventions=opentelemetry`: `http.server.request.duration`, `jvm.memory.used`, …), resource `service.namespace=booksmanagement`, `service.instance.id=$HOSTNAME` (Prometheus `job="booksmanagement/<service>"`, `instance`) |
-| on / off | `booksmanager.otlp.enabled`: off in the default H2 profile (tests, the image's AOT training run), on in `postgres`. Override with `BOOKSMANAGER_OTLP_ENABLED`; endpoint `OTLP_ENDPOINT` (default `http://localhost:4318`) |
-| left out | the actuator's requests (health checks, probes: `ActuatorObservationPredicate`), Spring Security's filter-chain spans, author-service's scheduled relay runs (each gRPC delivery is a trace of its own) |
+| configuration | the "Observability" block of both `application.properties`: endpoints `${booksmanager.otlp.endpoint}/v1/{traces,metrics}`, sampling 100 %, `prod` 10 % (`TRACING_SAMPLING_PROBABILITY`), OpenTelemetry semantic conventions (`management.observations.conventions=opentelemetry`: `http.server.request.duration`, `jvm.memory.used`, …), resource `service.namespace=booksmanagement`, `service.instance.id=$HOSTNAME` (Prometheus `job="booksmanagement/<service>"`, `instance`) |
+| on / off | `booksmanager.otlp.enabled`: on in every environment (`dev`, `stage`, `prod`), off in the tests and the image's AOT training run. Override with `BOOKSMANAGER_OTLP_ENABLED`; endpoint `OTLP_ENDPOINT` (default `http://localhost:4318`) |
+| left out | the actuator's requests (health checks, probes: `ActuatorObservationPredicate`), Spring Security's filter-chain spans, the outbox relays' scheduled runs (each reply sent is a trace of its own) |
 | gateway | Traefik exports its spans and metrics (`traefik/traefik.yml`, kind: `k8s/kind/traefik-values.yaml`): a trace starts at the gateway and continues in the service (W3C `traceparent`) |
 | dashboards | `observability/grafana/dashboards/*.json` (provisioned into the folder "Books management"), plus the image's "JVM Overview (OpenTelemetry)" and "RED Metrics" |
 
-What is traced: incoming HTTP requests, outgoing HTTP calls, author-service's gRPC calls and publication-service's gRPC
-server (one trace across both services), author-service's Kafka listener and its dead-letter publishing. Not linked:
-the Debezium path (publication-service's outbox row → Kafka → author-service) starts a new trace in the listener,
-because the outbox carries no trace context (Debezium's outbox router could propagate a `tracingspancontext`
-column), and author-service's relay delivers outbox rows in a trace of its own. No JDBC spans (that would need
+What is traced: incoming HTTP requests, outgoing HTTP calls, both Kafka listeners, the relays' sends (the reply's
+`traceparent` header links the send to the consumer's span) and the dead-letter publishing. Not linked: the Debezium
+path (a change's outbox row → Kafka → the other service) starts a new trace in the listener, because the outbox carries
+no trace context (Debezium's outbox router could propagate a `tracingspancontext` column). No JDBC spans (that would need
 `datasource-micrometer`).
 
 The JSON lines of `docker logs` carry `traceId`, a local run's console shows `[correlationId] [traceId-spanId]`: both lead
-to the trace in Tempo. Readable `docker logs`: `docker logs author-service | jq -r '"\(.["@timestamp"]) \(.log.level) \(.message)"'`.
+to the trace in Tempo. Readable `docker logs`: `docker compose logs --no-log-prefix author-service | jq -r '"\(.["@timestamp"]) \(.log.level) \(.message)"'`.
 In Grafana: a trace → "Logs for this span" (Loki by `trace_id`), a log line → its trace (derived field `trace_id`).
 Useful queries: Loki `{service_name="author-service"} | correlationId="<X-Request-Id>"`, TraceQL
 `{resource.service.namespace="booksmanagement" && status=error}`, PromQL
@@ -273,7 +293,7 @@ http://localhost:8180/admin, `admin`/`admin`):
 ### End-to-end tests (Playwright)
 
 `e2e-tests/` (Java, JUnit 5 + Spring Boot test + Playwright for Java) drives the UI in a real browser against a
-running stack, including the saga (Kafka + gRPC) confirming a new author ↔ publication link and sign-in through Keycloak's own
+running stack, including the saga (Kafka, Debezium and the reply relays) confirming a new author ↔ publication link and sign-in through Keycloak's own
 login page:
 
 ```bash
@@ -288,13 +308,14 @@ test creates uniquely named data and deletes it afterwards. Traces: `e2e-tests/t
 (`npx playwright show-trace <file>`). On a fresh Linux box the browser may need system libraries:
 `./mvnw -Pe2e -pl e2e-tests exec:java -e -Dexec.mainClass=com.microsoft.playwright.CLI -Dexec.args="install-deps chromium" -Dexec.classpathScope=test`.
 
-Keycloak's PostgreSQL (`keycloak-db-data`) and Kafka (`kafka-data`: unconsumed events, Debezium's offsets, consumer offsets)
+Keycloak's PostgreSQL (`keycloak-db-data`) and Kafka (`kafka-1-data` to `kafka-3-data`: unconsumed events, Debezium's offsets, consumer offsets)
 use named volumes. `author-db` and `publication-db` don't (commented out in `docker-compose.yaml`; `persistent` in the Helm
 values): `docker compose down` or a deleted pod discards their data, and they start with the seed data again. Kafka then
-still holds Debezium's offsets of the old `publication-db`: reset `kafka-data` too (`docker compose down -v`).
+still holds Debezium's offsets of the old databases: reset the Kafka volumes too (`docker compose down -v`).
 
-Schema changes are **Flyway** migrations in `<service>/src/main/resources/db/migration` (`V1__init_schema.sql`, then
-`V2__…`, `V3__…`), applied once per database on start-up (history: `bm.flyway_schema_history`). Never edit an applied
-migration; add a new one (in both services if the change is symmetric). `data.sql` (seed data, local evaluation only) is not a
+The schema is a **Flyway** migration, `<service>/src/main/resources/db/migration/V1__init_schema.sql`, applied once per
+database on start-up (history: `bm.flyway_schema_history`). Until the product is productive, every schema change edits
+this file (in both services if the change is symmetric) and no further migration is added; databases that ran the old
+version fail validation and must be recreated (`docker compose down -v`). `data.sql` (seed data, local evaluation only) is not a
 migration: Boot's SQL init runs it after Flyway on every start and it inserts only into empty tables (off:
 `SPRING_SQL_INIT_MODE=never`). `docker compose down -v` resets everything (deletes all data).

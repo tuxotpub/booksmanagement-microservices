@@ -13,8 +13,12 @@ paths:
 ## Flyway, H2, PostgreSQL
 
 - The schema is owned by **Flyway** migrations in `src/main/resources/db/migration` (`ddl-auto=none`).
-  `V1__init_schema.sql` is the initial schema. Changes go in new `V<n>__<description>.sql` files. **Never edit an
-  applied one:** checksum validation fails on start (a PreToolUse hook blocks it). Skill `flyway-migration`.
+  **Until the product is productive, `V1__init_schema.sql` is the only migration: every schema change edits it in place,
+  never add a `V2__…` file** (a PreToolUse hook blocks it). Skill `flyway-migration`.
+- After a V1 change, databases that ran the old V1 fail checksum validation on start and must be recreated:
+  `docker compose down -v` (deletes all data of the stack; Kafka's volumes hold Debezium's offsets of the old databases).
+- Once the product is productive (the user decides): V1 is frozen, changes go in new `V<n>__<description>.sql` files, and
+  `PRODUCTIVE = True` in `.claude/hooks/protect-migrations.py` makes the hook protect applied migrations instead.
 - `spring.flyway.schemas=bm,bm_aud` (Flyway creates both; history table `bm.flyway_schema_history`). H2 runs with
   `DATABASE_TO_LOWER=TRUE` so unquoted names are lower case like PostgreSQL (Flyway quotes the schema names; without
   it H2 would get both `"bm"` and `BM`). **Migrations must run on both H2 and PostgreSQL.**
@@ -33,7 +37,8 @@ paths:
 `data.sql` (local evaluation only) is not a migration. Boot's SQL init runs it on every start
 (`spring.sql.init.mode=always`, ordered after Flyway), so it must stay idempotent:
 `insert … select … where not exists (select 1 from <table>)`, child rows joined by natural key (email/ISBN), runnable
-on H2 and PostgreSQL (typed literals like `date '…'`). Turn it off with `SPRING_SQL_INIT_MODE=never`. Seed authors 1–5
+on H2 and PostgreSQL (typed literals like `date '…'`), and safe when several replicas start at once on an empty database
+(`on conflict do nothing`; the tests' H2 URLs have `MODE=PostgreSQL` for it). Turn it off with `SPRING_SQL_INIT_MODE=never`. Seed authors 1–5
 have the ISNIs `00000001210000{16,24,32,40,59}`. Tested by `config/SeedDataScriptTest`.
 
 ## Entities, projections, merge

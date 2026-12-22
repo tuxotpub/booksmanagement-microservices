@@ -14,18 +14,19 @@ Check each hunk against this list and report only real findings:
 
 1. **Dependency rule:** `domain` imports only the JDK. `application` only `domain` + `common.paging` (+ `@Service`/`@Transactional`).
    Adapters never import other adapters. No Spring Data types (`Page`, `Pageable`) in `application`.
-2. **No technical ids outside:** no `id` in DTOs, URLs, Kafka/outbox payloads, gRPC messages. The application layer never passes the database id.
+2. **No technical ids outside:** no `id` in DTOs, URLs, Kafka/outbox payloads. The application layer never passes the database id.
 3. **Errors:** no `e.message` of library exceptions in a `detail`. Client errors are domain exceptions + a
    `*WebExceptionHandler` mapping. No `IllegalArgumentException`/`IllegalStateException` for client input. Domain exception messages are client-safe.
 4. **Controllers:** annotations only on the `*Api` interface (no `@Valid`/constraints on overrides). Catalog = queries, admin = commands.
 5. **Validation:** in DTO annotations only (Kotlin `@field:`), not re-checked in use cases. Keys/text trimmed in the web mapping.
 6. **Paging:** list endpoints take `page`/`size`/`sort` and return `PageDto`. Sort whitelist pattern. No collection fetch in paged queries.
 7. **Persistence:** derived queries + projections (no `@Query`/`@EntityGraph`). `updateFrom` merges (never rebuilds the
-   collection). Entity constraints match the DTO's. Every schema change is a new migration that also alters `bm_aud.*_aud`,
-   H2 + PostgreSQL portable. No edits to existing migrations. `data.sql` stays idempotent.
-8. **Messaging/saga:** the publisher port is `MANDATORY`. publication-service keeps `saveAndFlush` before the delete. Sync
-   use cases don't publish `*Changed` (no echo) and are idempotent. Listeners rethrow (never swallow). Proto changes use
-   new field numbers only. Outbox payloads stay readable by the next version. gRPC status mapping is client-safe.
+   collection). Entity constraints match the DTO's. Every schema change edits `V1__init_schema.sql` in place and also changes `bm_aud.*_aud`,
+   H2 + PostgreSQL portable. No new migration files (`V2__…`) until the product is productive. `data.sql` stays idempotent.
+8. **Messaging/saga:** the publisher port is `MANDATORY`. publication-service keeps `saveAndFlush` before the delete of a
+   `bm.outbox` row (replies stay in `bm.reply_outbox` until the relay sent them). Sync use cases don't publish
+   `*Changed` (no echo) and are idempotent. Listeners rethrow (never swallow). Wire payloads change backwards
+   compatibly (add fields) and stay readable by the next version.
 9. **Logging:** `{}` placeholders, exception last, logged once. INFO for state changes only. No aggregates/DTOs/emails at INFO.
 10. **Common module:** no `@Component`. New beans go in `BooksManagementAutoConfiguration` with `@ConditionalOnMissingBean`.
 11. **Language idioms:** Java records/Lombok/MapStruct (`@IgnoreAuthorMethods` on new `Author`-returning methods).

@@ -14,39 +14,40 @@ import org.junit.jupiter.api.Test;
 
 class HistogramBucketsMeterFilterTest {
 
-    private final MeterRegistry registry = new SimpleMeterRegistry();
+  private final MeterRegistry registry = new SimpleMeterRegistry();
 
-    @BeforeEach
-    void addFilter() {
-        registry.config().meterFilter(new HistogramBucketsMeterFilter());
-    }
+  @BeforeEach
+  void addFilter() {
+    registry.config().meterFilter(new HistogramBucketsMeterFilter());
+  }
 
-    @Test
-    void configure_givesTimersBucketsFrom5MillisecondsTo10Seconds() {
-        Timer timer = registry.timer("http.server.request.duration");
+  @Test
+  void configure_givesTimersBucketsFrom5MillisecondsTo10Seconds() {
+    Timer timer = registry.timer("http.server.request.duration");
 
-        CountAtBucket[] buckets = timer.takeSnapshot().histogramCounts();
+    CountAtBucket[] buckets = timer.takeSnapshot().histogramCounts();
 
-        assertThat(buckets).hasSize(14);
-        assertThat(buckets[0].bucket(TimeUnit.MILLISECONDS)).isEqualTo(5);
-        assertThat(buckets[13].bucket(TimeUnit.SECONDS)).isEqualTo(10);
-    }
+    assertThat(buckets).hasSize(14);
+    assertThat(buckets[0].bucket(TimeUnit.MILLISECONDS)).isEqualTo(5);
+    assertThat(buckets[13].bucket(TimeUnit.SECONDS)).isEqualTo(10);
+  }
 
-    @Test
-    void configure_givesSummariesPlainBoundaries() {
-        DistributionSummary summary = registry.summary("payload.size");
+  @Test
+  void configure_givesSummariesPlainBoundaries() {
+    DistributionSummary summary = registry.summary("payload.size");
 
-        CountAtBucket[] buckets = summary.takeSnapshot().histogramCounts();
+    CountAtBucket[] buckets = summary.takeSnapshot().histogramCounts();
 
-        assertThat(buckets).hasSize(14);
-        assertThat(buckets[0].bucket()).isEqualTo(5);
-        assertThat(buckets[13].bucket()).isEqualTo(10_000);
-    }
+    assertThat(buckets).hasSize(14);
+    assertThat(buckets[0].bucket()).isEqualTo(5);
+    assertThat(buckets[13].bucket()).isEqualTo(10_000);
+  }
 
-    @Test
-    void configure_keepsConfiguredBuckets() {
-        Timer timer = Timer.builder("custom").serviceLevelObjectives(Duration.ofSeconds(1)).register(registry);
+  @Test
+  void configure_keepsConfiguredBuckets() {
+    Timer timer =
+        Timer.builder("custom").serviceLevelObjectives(Duration.ofSeconds(1)).register(registry);
 
-        assertThat(timer.takeSnapshot().histogramCounts()).hasSize(1);
-    }
+    assertThat(timer.takeSnapshot().histogramCounts()).hasSize(1);
+  }
 }

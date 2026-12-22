@@ -38,7 +38,7 @@ class PublicationTest {
     }
 
     @Test
-    fun refreshAuthor_replacesTheCopyOfAReferencedAuthorOnly() {
+    fun refreshAuthor_replacesTheCopyOfReferencedAuthorOnly() {
         val renamed = Author("a", "renamed")
         val publication =
             Publication(isbn = "i", authors = authors("a", "b"), pendingAuthorIsnis = setOf("a"))

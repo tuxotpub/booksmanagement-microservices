@@ -27,28 +27,38 @@ Shortcuts: `/test`, `/verify-changed`, `/e2e`, `/check-parity` (see `.claude/com
 The root pom does **not** inherit from `spring-boot-starter-parent`. It imports `kotlin-bom` and `spring-boot-dependencies`
 as BOMs:
 - Module poms declare BOM-managed dependencies **without versions**. Only libraries outside the BOMs (springdoc,
-  Spring Boot Admin, MapStruct, mockito-kotlin, Playwright, Resilience4j) get a version, in the root `dependencyManagement` via a
-  property. `protobuf.version`/`grpc.version` must match the `protobuf-java`/`grpc-java` of the Boot BOM.
+  Spring Boot Admin, MapStruct, mockito-kotlin, Playwright, ArchUnit) get a version, in the root `dependencyManagement` via a
+  property.
 - Upgrading Spring Boot = bump `spring-boot.version`, then align `kotlin.version` (libraries + compiler plugin) and
   the `maven-*-plugin.version` properties with that release's `spring-boot-dependencies` pom.
 - What starter-parent provided is in the root `pluginManagement`: `maven.compiler.release`, `-parameters`, the
   `repackage` execution, plugin versions. No `@…@` resource filtering.
 
-JaCoCo checks 80% instruction coverage on `*.application.*` and `*.adapter.inbound.*` methods (`haltOnFailure=false`, report only).
+JaCoCo checks 80% instruction coverage on `*.application.*` and `*.adapter.inbound.*` classes
+(per class, Kotlin's `DefaultImpls` excluded; `haltOnFailure=false`, report only).
 Style, also report only (warnings in the build log, the build doesn't fail): Checkstyle with Google Java Style
 (`google_checks.xml`, `validate` phase, every Java module, generated sources excluded) and ktlint for
 publication-service (`verify` phase, `ktlint_code_style = android_studio` in the root `.editorconfig`, i.e. Google's
 Android Kotlin style). `./mvnw -pl publication-service ktlint:format` fixes the Kotlin formatting. Frontends: ESLint
 (angular-eslint, `npm run lint`, fails on errors; also run by CI).
 
+**Rule: always check the style of new or changed code** (main and test) before calling a change done. Write it in the
+module's style from the start, then run the matching check and fix every finding in the files you touched. A green
+build proves nothing here, because Checkstyle and ktlint only report:
+- Java: `./mvnw -pl <module> validate` → no Checkstyle `[WARN]` lines.
+- Kotlin: `./mvnw -pl publication-service ktlint:format`, then `./mvnw -pl publication-service ktlint:check@ktlint-check`
+  → no `[ERROR]` lines (`format` can't break long strings and comments: do that by hand, and tidy awkward breaks).
+- Frontends: `npm run lint` in each frontend you changed.
+
+Don't silence a finding (suppression, `@Suppress`, `eslint-disable`, config change) without asking.
+
 ## Repository map
 
 | Path | What | Details |
 |---|---|---|
 | `booksmanagement-common/` | Java + Lombok: `BaseEntity`, error handling, paging, security, logging, correlation id (auto-configuration) | `booksmanagement-common/CLAUDE.md` |
-| `publication-grpc-api/` | gRPC contract `AuthorSync` (`.proto` only, Java generated at build time) | `.claude/rules/messaging.md` |
-| `author-service/` | **Java**, port 8081, `/api/authors` + `/api/admin/authors`, DB `author_db`, gRPC client | `author-service/CLAUDE.md` |
-| `publication-service/` | **Kotlin**, port 8082, `/api/books` + `/api/admin/books`, DB `publication_db`, gRPC server :9090 | `publication-service/CLAUDE.md` |
+| `author-service/` | **Java**, port 8081, `/api/authors` + `/api/admin/authors`, DB `author_db`, Kafka (`author.events`/`.replies`) | `author-service/CLAUDE.md` |
+| `publication-service/` | **Kotlin**, port 8082, `/api/books` + `/api/admin/books`, DB `publication_db`, Kafka (`publication.events`/`.replies`) | `publication-service/CLAUDE.md` |
 | `e2e-tests/` | Java Playwright E2E, only in the `e2e` profile | `.claude/rules/testing.md` |
 | `frontend-spa/` | Angular 22 single-page app (not in the Maven build) | `frontend-spa/CLAUDE.md` |
 | `frontend-spa-react/` | the same UI as a React 19 + MUI 9 single-page app (Vite), compose: http://react.localhost:4200 | `frontend-spa-react/CLAUDE.md` |
@@ -66,7 +76,7 @@ Android Kotlin style). `./mvnw -pl publication-service ktlint:format` fixes the 
 - **A compose change usually needs the symmetric change in the Helm chart** (env vars, images, ports, CORS headers,
   realm origins). Agent `deployment-parity-checker`.
 - **The pipelines `.github/workflows/ci.yml` and `.gitlab-ci.yml` stay in step**; their logic lives in `ci/*.py`.
-- Adding a field to an aggregate touches about 10 places: skill `add-field`. A new Flyway migration: skill `flyway-migration`.
+- Adding a field to an aggregate touches about 10 places: skill `add-field`. A schema change: skill `flyway-migration`.
 
 ## Architecture (per service, e.g. `org.tuxotpub.booksmanager.author`)
 
@@ -76,9 +86,9 @@ application/port/inbound/        AuthorQueryUseCase (reads), AuthorCommandUseCas
 application/port/outbound/       AuthorRepositoryPort, AuthorEventPublisherPort
 application/service/             AuthorService (both use cases, @Transactional boundary), PublicationSyncService
 adapter/inbound/web/             AuthorCatalogApi/AuthorAdminApi (HTTP contract), *Controller, AuthorDto/PublicationRefDto, AuthorDtoMapper, AuthorWebExceptionHandler
-adapter/inbound/messaging|grpc/  Kafka listener (author-service) / gRPC server (publication-service)
+adapter/inbound/messaging/       Kafka listener of the other side's topics (`*.events` + `*.replies`)
 adapter/outbound/persistence/    AuthorEntity/AuthorPublicationEntity, AuthorJpaRepository, AuthorEntityMapper, AuthorPersistenceAdapter
-adapter/outbound/messaging/      outbox entity + publisher (+ relay and gRPC client in author-service)
+adapter/outbound/messaging/      outbox entities (changes: Debezium; replies: OutboxRelay) + publisher + relay
 config/                          OpenApiConfig, SecurityConfig, messaging config
 ```
 
@@ -97,13 +107,15 @@ config/                          OpenApiConfig, SecurityConfig, messaging config
 
 ## Domain-wide rules
 
-- **Public keys, no technical ids outside the service.** DTOs, URLs, Kafka messages and gRPC calls never carry the
+- **Public keys, no technical ids outside the service.** DTOs, URLs, Kafka messages and outbox rows never carry the
   database id. An author is identified by its **ISNI**, a publication by its **ISBN**: plain trimmed strings with no
   format check, `@NaturalId`, unique, required and immutable. A duplicate is an `*AlreadyExistsException` → 409.
   `update` finds the aggregate by the key in the body (unknown → 404).
 - **No cross-service foreign keys.** Each service stores the other side's public keys plus a read-only **copy of
   its details** in its own child table (`author_publication`, `publication_author`). Kept in sync asynchronously by a
-  saga: publication → author over Kafka (Debezium outbox), author → publication over gRPC (outbox relay).
+  saga over Kafka in both directions: each service's changes go through `bm.outbox` + Debezium (`<service>.events`), its
+  saga replies through `bm.reply_outbox` + its own `OutboxRelay` (Kafka producer, `<service>.replies`, keyed by the other
+  side's key).
   References added by a client are `PENDING` until the other side confirms. Details: `.claude/rules/messaging.md`.
 - **The REST API is stable** (paths, JSON shape, `releaseDate` as `dd.MM.yyyy`), defined by the DTOs. Lists are
   paged (`page`/`size`/`sort` → `PageDto`). Unknown JSON fields → 400 (`fail-on-unknown-properties=true`).
@@ -117,8 +129,10 @@ config/                          OpenApiConfig, SecurityConfig, messaging config
   `application.properties` = shared, prod-like settings). **Only the tests use H2** (profile `test`, activated by
   `src/test/resources/config/application.properties`; H2 is a test-scope dependency). Compose and the Helm chart
   (`services.environment`) run `dev`.
-- **Schema = Flyway** (`ddl-auto=none`). Never edit an applied migration (a hook blocks it). Every table change also
-  alters its `bm_aud.<table>_aud`. Migrations must run on both H2 and PostgreSQL. Details: `.claude/rules/persistence.md`.
+- **Schema = Flyway** (`ddl-auto=none`). **The product is not productive yet: until it is, every schema change goes
+  directly into `V1__init_schema.sql`. Never add another migration file (`V2__…`; a hook blocks it).** Existing databases
+  are recreated. Every table change also changes its `bm_aud.<table>_aud`. The SQL must run on both H2 and PostgreSQL.
+  Details: `.claude/rules/persistence.md`.
 
 ## Logging
 
@@ -126,20 +140,19 @@ config/                          OpenApiConfig, SecurityConfig, messaging config
   (publication-service). Use parameterized `{}` messages, never concatenation. The exception goes last, without a placeholder.
 - INFO for state changes (created/updated/deleted, saga rejection/compensation). DEBUG for flow detail (received/ignored
   Kafka records, delivered outbox rows). 4xx → WARN, message only (`ApiProblems.log`). Unexpected → ERROR with stack trace.
-- Log an exception once, where it is handled. Listeners rethrow without logging. The relay logs a failed delivery at
-  WARN (DEBUG while the circuit is open), and circuit breaker transitions at WARN.
+- Log an exception once, where it is handled. Listeners rethrow without logging. The relay logs a failed send at WARN
+  (an undeliverable row it drops at ERROR).
 - `LogAop` traces public methods of `..application.service..`: DEBUG = arguments + duration, TRACE = results. Off by
   default (`LOGGING_LEVEL_ORG_TUXOTPUB_BOOKSMANAGER=DEBUG`).
-- MDC `correlationId`: `CorrelationIdFilter` (`X-Request-Id`, validated, else a UUID, echoed), the Kafka listener
-  (`topic-partition@offset`), `OutboxRelay` (`outbox-<row id>`, sent as gRPC metadata `x-request-id`) and
-  publication-service's `CorrelationIdServerInterceptor` (set around each listener callback: gRPC switches threads).
+- MDC `correlationId`: `CorrelationIdFilter` (`X-Request-Id`, validated, else a UUID, echoed), the Kafka listeners
+  (`topic-partition@offset`) and `OutboxRelay` (`outbox-<row id>`).
   Shown by `logging.pattern.correlation`. JSON logs: `LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs`.
 - Logback setup of both services: common's `logback-spring.xml` (console only: readable pattern or JSON). Levels stay in
   `application.properties`. A `logback-spring.xml` in a service would replace the shared one: don't add one.
 - **Observability** (common: `spring-boot-starter-opentelemetry`): traces and metrics over OTLP, logs as ECS JSON on stdout
   (`LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs` in compose/Helm); Fluent Bit (`observability/fluent-bit/`) receives/tails all
-  three and forwards them to `lgtm` (grafana/otel-lgtm, Grafana :3000). No Logback OTLP appender. OTLP is on in the
-  `postgres` profile only (`booksmanager.otlp.enabled`). Never register a Micrometer `FunctionTimer`: Fluent Bit rejects
+  three and forwards them to `lgtm` (grafana/otel-lgtm, Grafana :3000). No Logback OTLP appender. OTLP is on in
+  every environment, off in tests and the AOT training run (`booksmanager.otlp.enabled`). Never register a Micrometer `FunctionTimer`: Fluent Bit rejects
   bucketless histograms and with them the whole metrics push (`HistogramBucketsMeterFilter` covers all other timers).
   Console pattern of local runs: `[correlationId] [traceId-spanId]`. Details: `docs/technical-reference.md#observability-opentelemetry`.
 - No `spring.jpa.show-sql`: use `logging.level.org.hibernate.SQL=DEBUG` (+ `org.hibernate.orm.jdbc.bind=TRACE`).
@@ -148,7 +161,7 @@ config/                          OpenApiConfig, SecurityConfig, messaging config
 ## Tests (summary)
 
 Per layer, mirroring the main packages: `domain/*Test` (plain), `application/service/*ServiceTest` (Mockito, ports
-mocked), `adapter/inbound/web/*ControllerTest` (standalone MockMvc), `*EntityMapperTest`, messaging/gRPC tests,
+mocked), `adapter/inbound/web/*ControllerTest` (standalone MockMvc), `*EntityMapperTest`, messaging tests,
 `*ServiceIntegrationTest` (`@SpringBootTest` on seeded H2), `*ControllerTestIT` (failsafe, real HTTP + security
 chain), `HexagonalArchitectureTest` (ArchUnit, enforces the dependency rule). Mutating tests use their own keys so
 the seed data stays intact. Details, fixtures and pitfalls: `.claude/rules/testing.md`.
@@ -165,7 +178,7 @@ matching their `paths:` is read.
 | `booksmanagement-common/CLAUDE.md` | common | auto-configuration, shared beans |
 | `.claude/rules/web-api.md` | web adapters, common, security config | controllers, validation, errors, paging, security, OpenAPI |
 | `.claude/rules/persistence.md` | persistence adapters, migrations, `data.sql`, application properties | Flyway, seed data, Envers, projections, merge-on-update |
-| `.claude/rules/messaging.md` | domain, application, messaging/grpc, proto, debezium | outbox, Kafka, gRPC, saga, resilience, DLT |
+| `.claude/rules/messaging.md` | domain, application, messaging, debezium | outboxes, Debezium, relay, Kafka, saga, DLT |
 | `.claude/rules/testing.md` | `src/test`, `e2e-tests` | per-layer tests, ITs, fixtures, E2E |
 | `.claude/rules/deployment.md` | Dockerfiles, compose, traefik, keycloak, Jenkinsfile | images, networks, gateway, Keycloak, Kafka |
 | `.claude/rules/kubernetes-ci.md` | `k8s/`, `ci/`, CI pipelines | kind, Helm, Argo CD, GitOps |
@@ -174,6 +187,6 @@ Automation in `.claude/`:
 - **Skills** (model- and user-invocable): `add-field`, `flyway-migration`, `mirror-change`, `add-list-endpoint`.
 - **Commands** (user-invoked): `/test`, `/verify-changed`, `/e2e`, `/check-parity`.
 - **Subagents** (read-only reviewers): `service-parity-checker`, `conventions-reviewer`, `deployment-parity-checker`.
-- **Hooks** (`settings.json`): JDK 25 at session start, block edits to applied migrations, symmetry reminders after edits.
+- **Hooks** (`settings.json`): JDK 25 at session start, block new migration files (pre-production: only V1), symmetry reminders after edits.
 
 Human-facing docs: `readme.md`, `docs/technical-reference.md`, `docs/arc42/`.

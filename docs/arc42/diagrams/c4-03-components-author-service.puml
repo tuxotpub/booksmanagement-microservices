@@ -5,13 +5,14 @@ title Components – author-service
 
 Container(gw, "API gateway", "Traefik")
 ContainerDb(adb, "author_db", "PostgreSQL")
-ContainerQueue(kafka, "Kafka", "publication.events")
-Container(ps, "publication-service", "gRPC server AuthorSync")
+ContainerQueue(kafka, "Kafka", "publication.events, publication.replies (in); author.replies (out)")
+Container(cdc, "Debezium Connect", "Outbox Event Router", "bm.outbox -> author.events")
 
 Container_Boundary(as, "author-service") {
   Boundary(inb, "adapter.inbound") {
     Component(ctrl, "Author controllers", "Spring MVC, DTOs + MapStruct mapper", "REST: AuthorCatalogController /api/authors (public), AuthorAdminController /api/admin/authors (librarians); OpenAPI groups catalog (public) + admin (librarians); problems via AuthorWebExceptionHandler")
-    Component(lsn, "PublicationEventListener", "@KafkaListener", "Dispatches publication.events by eventType")
+    Component(lsn, "PublicationEventListener", "@KafkaListener", "Consumes publication.events (group author-service-events)")
+    Component(rlsn, "PublicationReplyListener", "@KafkaListener", "Consumes publication.replies (group author-service-replies)")
   }
   Boundary(app, "application") {
     Component(uc, "AuthorService", "AuthorQueryUseCase, AuthorCommandUseCase", "Paged reads, save/update/delete, reference diff; @Transactional")
@@ -22,17 +23,18 @@ Container_Boundary(as, "author-service") {
   }
   Boundary(outb, "adapter.outbound") {
     Component(pers, "AuthorPersistenceAdapter", "JPA, Envers, MapStruct", "AuthorRepositoryPort; projections for reads, merges onto managed entity")
-    Component(pub, "AuthorOutboxEventPublisher", "JPA", "AuthorEventPublisherPort; inserts the bm.outbox row (MANDATORY tx)")
-    Component(relay, "OutboxRelay", "scheduled (OutboxRelayConfig)", "Delivers bm.outbox in seq order, applies the answers, deletes delivered rows; stops at the first failure")
-    Component(grpc, "PublicationGrpcClient", "gRPC stub, Resilience4j @Retry + @CircuitBreaker", "Retry -> circuit breaker -> deadline per attempt")
+    Component(pub, "AuthorOutboxEventPublisher", "JPA", "AuthorEventPublisherPort (MANDATORY tx); changes: insert + delete bm.outbox; replies: insert bm.reply_outbox")
+    Component(relay, "OutboxRelay", "scheduled (OutboxRelayConfig), KafkaTemplate", "Sends bm.reply_outbox in seq order to author.replies (key = ISBN), deletes acknowledged rows; stops at the first failure")
   }
-  Component(cfg, "config", "Spring @Configuration", "SecurityConfig, KafkaErrorHandlingConfig (DLT), PublicationGrpcClientConfig, OutboxRelayConfig, OpenAPI")
+  Component(cfg, "config", "Spring @Configuration", "SecurityConfig, KafkaErrorHandlingConfig (DLT), OutboxRelayConfig, OpenAPI")
 }
 
 Rel(gw, ctrl, "HTTP JSON")
 Rel(kafka, lsn, "Records")
+Rel(kafka, rlsn, "Records")
 Rel(ctrl, uc, "uses")
 Rel(lsn, sync, "uses")
+Rel(rlsn, sync, "uses")
 Rel(uc, model, "uses")
 Rel(sync, model, "uses")
 Rel(uc, pers, "AuthorRepositoryPort")
@@ -40,9 +42,9 @@ Rel(uc, pub, "AuthorEventPublisherPort")
 Rel(sync, pers, "AuthorRepositoryPort")
 Rel(sync, pub, "AuthorEventPublisherPort (replies)")
 Rel(pers, adb, "JDBC")
-Rel(pub, adb, "JDBC (bm.outbox)")
-Rel(relay, adb, "JDBC (bm.outbox)")
-Rel(relay, grpc, "uses")
-Rel(relay, sync, "PublicationSyncUseCase (answers)")
-Rel(grpc, ps, "AuthorSync", "gRPC :9090")
+Rel(pub, adb, "JDBC (bm.outbox, bm.reply_outbox)")
+Rel(cdc, adb, "WAL (bm.outbox)")
+Rel(cdc, kafka, "author.events")
+Rel(relay, adb, "JDBC (bm.reply_outbox)")
+Rel(relay, kafka, "author.replies")
 @enduml

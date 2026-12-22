@@ -13,23 +13,24 @@ Deployment_Node(host, "Docker host", "Linux, Docker Compose") {
     Container(pmfe, "publications-mfe", "nginx")
   }
   Deployment_Node(edge, "bm-edge", "network") {
-    Container(traefik, "traefik", "Traefik v3", ":4200 SPA + /api; dashboard 127.0.0.1:8080")
+    Container(traefik, "traefik", "Traefik v3", ":4200 SPAs + /api; dashboard 127.0.0.1:8080")
     Container(spa, "frontend-spa", "nginx")
+    Container(rspa, "frontend-spa-react", "nginx", "host react.localhost")
   }
   Deployment_Node(backend, "bm-backend", "network, internal") {
     Container(as, "author-service", "JRE 25 alpine, AOT cache")
     Container(ps, "publication-service", "JRE 25 alpine, AOT cache")
   }
   Deployment_Node(adata, "bm-author-data", "network") {
-    ContainerDb(adb, "author-db", "postgres:17-alpine", "no named volume")
+    ContainerDb(adb, "author-db", "postgres:17-alpine, wal_level=logical", "no named volume")
   }
   Deployment_Node(pdata, "bm-publication-data", "network") {
     ContainerDb(pdb, "publication-db", "postgres:17-alpine, wal_level=logical", "no named volume")
   }
   Deployment_Node(msg, "bm-messaging", "network") {
-    ContainerQueue(kafka, "kafka", "apache/kafka 4.1 (KRaft)", "volume kafka-data")
+    ContainerQueue(kafka, "kafka-1, kafka-2, kafka-3", "apache/kafka 4.1 (KRaft)", "3 brokers + controllers; volumes kafka-<n>-data")
     Container(connect, "connect", "debezium/connect 3.4", "Outbox Event Router")
-    Container(cinit, "connect-init", "curl", "registers the connector, exits")
+    Container(cinit, "connect-init", "curl", "registers both connectors, exits")
   }
   Deployment_Node(idnet, "bm-identity", "network") {
     Container(kc, "keycloak", "Keycloak 26", ":8180")
@@ -38,16 +39,21 @@ Deployment_Node(host, "Docker host", "Linux, Docker Compose") {
   Deployment_Node(kcdata, "bm-keycloak-data", "network, internal") {
     ContainerDb(kcdb, "keycloak-db", "postgres:17-alpine", "volume keycloak-db-data")
   }
+  Deployment_Node(obs, "bm-observability", "network") {
+    Container(fb, "fluent-bit", "Fluent Bit", "OTLP 127.0.0.1:4318; tails the services' logs")
+    Container(lgtm, "lgtm", "grafana/otel-lgtm", "Grafana 127.0.0.1:3000; volume lgtm-data")
+  }
   Deployment_Node(sp, "socket-proxy", "network, internal") {
     Container(proxy, "socket-proxy", "docker-socket-proxy", "read-only CONTAINERS/EVENTS")
   }
 }
 
-Rel(user, traefik, "SPA + /api (MFE pages call it cross-origin, CORS)", ":4200")
+Rel(user, traefik, "SPAs + /api (MFE pages call it cross-origin, CORS)", ":4200")
 Rel(user, mtraefik, "MFE", ":4300")
 Rel(mtraefik, shell, "/")
 Rel(user, kc, "OIDC", ":8180")
 Rel(traefik, spa, "/")
+Rel(traefik, rspa, "/ (react.localhost)")
 Rel(mtraefik, amfe, "/mfe/authors/")
 Rel(mtraefik, pmfe, "/mfe/publications/")
 Rel(traefik, as, "/api/authors, /api/admin/authors")
@@ -55,19 +61,25 @@ Rel(traefik, ps, "/api/books, /api/admin/books")
 Rel(traefik, proxy, "Docker API")
 Rel(as, adb, "JDBC")
 Rel(ps, pdb, "JDBC")
+Rel(connect, adb, "WAL")
 Rel(connect, pdb, "WAL")
 Rel(connect, kafka, "events")
-Rel(as, kafka, "consume")
-Rel(as, ps, "gRPC :9090 (outbox relay)")
+Rel(as, kafka, "consume, send replies")
+Rel(ps, kafka, "consume, send replies")
 Rel(cinit, connect, "PUT connector config")
 Rel(as, kc, "JWKS")
 Rel(ps, kc, "JWKS")
 Rel(kc, kcdb, "JDBC")
 Rel(kc, mail, "SMTP")
+Rel(as, fb, "OTLP")
+Rel(ps, fb, "OTLP")
+Rel(fb, lgtm, "OTLP, Loki")
+Rel(traefik, lgtm, "OTLP")
 note as N
   Containers on several networks are drawn in their main one:
-  author-service also joins bm-author-data, bm-messaging, bm-identity;
-  publication-service bm-publication-data, bm-identity; traefik bm-backend, socket-proxy;
-  connect bm-publication-data.
+  author-service also joins bm-author-data, bm-messaging, bm-identity, bm-observability;
+  publication-service bm-publication-data, bm-messaging, bm-identity, bm-observability;
+  traefik bm-backend, bm-observability, socket-proxy; keycloak bm-keycloak-data;
+  connect bm-author-data, bm-publication-data.
 end note
 @enduml

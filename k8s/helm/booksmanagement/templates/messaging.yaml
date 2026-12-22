@@ -1,29 +1,53 @@
 {{- /*
-Messaging (transactional outbox): Kafka (KRaft, single node), Kafka Connect with Debezium, and a Job that
-registers publication-service's outbox connector (debezium/) once it has run its Flyway migrations.
-(author-service delivers its own outbox to publication-service over gRPC, without Kafka.)
+Messaging (transactional outbox): Kafka (KRaft, kafka.replicas nodes), Kafka Connect with Debezium, and a Job that
+registers both services' outbox connectors (debezium/) once they have run their Flyway migrations.
+(Their saga replies don't go through Debezium: each service's outbox relay sends them with a Kafka producer.)
 */}}
+{{- $replicas := int .Values.kafka.replicas }}
+{{- if lt $replicas 3 }}{{ fail "kafka.replicas must be at least 3: the topics have three replicas" }}{{ end }}
+{{- $voters := list }}
+{{- range $i := until $replicas }}{{ $voters = append $voters (printf "%d@kafka-broker-%d.kafka-headless:9093" (add1 $i) $i) }}{{ end }}
+# Gives every node its own DNS name: kafka-broker-<n>.kafka-headless
 apiVersion: v1
 kind: Service
 metadata:
-  {{- include "bm.metadata" (dict "ctx" $ "name" "kafka") | nindent 2 }}
+  {{- include "bm.metadata" (dict "ctx" $ "name" "kafka-headless") | nindent 2 }}
 spec:
   selector:
     {{- include "bm.selector" "kafka" | nindent 4 }}
-  # the advertised listener (kafka:9092) must resolve while the broker is still starting
+  clusterIP: None
+  # the nodes must find each other while they are still starting (controller quorum)
   publishNotReadyAddresses: true
   ports:
     - name: plaintext
       port: 9092
       targetPort: plaintext
+    - name: controller
+      port: 9093
+      targetPort: controller
+---
+# Voluntary disruptions (node drain) take down one node at a time: two of three stay in sync
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "kafka") | nindent 2 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      {{- include "bm.selector" "kafka" | nindent 6 }}
 ---
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
-  {{- include "bm.metadata" (dict "ctx" $ "name" "kafka") | nindent 2 }}
+  {{- include "bm.metadata" (dict "ctx" $ "name" "kafka-broker") | nindent 2 }}
 spec:
-  serviceName: kafka
-  replicas: 1
+  serviceName: kafka-headless
+  replicas: {{ $replicas }}
+  # all at once: the first node only gets ready when it finds a quorum. Updates still roll one node at a time.
+  podManagementPolicy: Parallel
+  # after an update, time for a restarted node's replicas to catch up before the next one restarts
+  minReadySeconds: 10
   selector:
     matchLabels:
       {{- include "bm.selector" "kafka" | nindent 6 }}
@@ -34,57 +58,81 @@ spec:
       {{- include "bm.podDefaults" $ | nindent 6 }}
       securityContext:
         fsGroup: 1000   # appuser of apache/kafka
+      # on different machines where there are several
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    {{- include "bm.selector" "kafka" | nindent 20 }}
       containers:
         - name: kafka
           image: {{ .Values.kafka.image }}
           imagePullPolicy: {{ .Values.imagePullPolicy }}
+          # node id and advertised addresses from the pod's ordinal, then the image's own start script.
+          # PLAINTEXT: the cluster; EXTERNAL: localhost:29092, 29093, ... with
+          # kubectl port-forward pod/kafka-broker-<n> <29092+n>:29092 (only while compose's Kafka doesn't hold the ports)
+          command:
+            - bash
+            - -c
+            - |
+              ordinal="${HOSTNAME##*-}"
+              export KAFKA_NODE_ID="$((ordinal + 1))"
+              export KAFKA_ADVERTISED_LISTENERS="PLAINTEXT://${HOSTNAME}.kafka-headless:9092,EXTERNAL://localhost:$((29092 + ordinal))"
+              exec /__cacert_entrypoint.sh /etc/kafka/docker/run
           env:
-            - name: KAFKA_NODE_ID
-              value: "1"
             - name: CLUSTER_ID
               value: {{ .Values.kafka.clusterId | quote }}
             - name: KAFKA_LOG_DIRS
               value: /var/lib/kafka/data
             - name: KAFKA_PROCESS_ROLES
               value: broker,controller
-            # combined single node: the controller is this process
             - name: KAFKA_CONTROLLER_QUORUM_VOTERS
-              value: 1@localhost:9093
+              value: {{ join "," $voters }}
             - name: KAFKA_CONTROLLER_LISTENER_NAMES
               value: CONTROLLER
-            # PLAINTEXT: the cluster (kafka:9092); EXTERNAL: localhost:29092 with
-            # kubectl port-forward svc/kafka 29092 (only while compose's Kafka doesn't hold that port)
             - name: KAFKA_LISTENERS
               value: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:29092
-            - name: KAFKA_ADVERTISED_LISTENERS
-              value: PLAINTEXT://kafka:9092,EXTERNAL://localhost:29092
             - name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP
               value: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT
             - name: KAFKA_INTER_BROKER_LISTENER_NAME
               value: PLAINTEXT
+            # replication: three copies of everything, acks=all waits for two
+            - name: KAFKA_DEFAULT_REPLICATION_FACTOR
+              value: "3"
+            - name: KAFKA_MIN_INSYNC_REPLICAS
+              value: "2"
             - name: KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR
-              value: "1"
+              value: "3"
             - name: KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR
-              value: "1"
+              value: "3"
             - name: KAFKA_TRANSACTION_STATE_LOG_MIN_ISR
-              value: "1"
+              value: "2"
             - name: KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS
               value: "0"
+            # more than the services' replicas, so they can scale to 6 without repartitioning (which would break the
+            # per-key order)
             - name: KAFKA_NUM_PARTITIONS
-              value: "3"
+              value: "6"
             - name: KAFKA_HEAP_OPTS
               value: {{ .Values.kafka.heapOpts | quote }}
           ports:
             - name: plaintext
               containerPort: 9092
+            - name: controller
+              containerPort: 9093
             - name: external
               containerPort: 29092
           readinessProbe:
             tcpSocket: {port: plaintext}
             initialDelaySeconds: 10
             periodSeconds: 10
+          # the controller port: the broker port stays closed without a quorum, and a restart wouldn't help then
           livenessProbe:
-            tcpSocket: {port: plaintext}
+            tcpSocket: {port: controller}
             initialDelaySeconds: 60
             periodSeconds: 20
           securityContext:
@@ -142,7 +190,7 @@ spec:
           imagePullPolicy: {{ .Values.imagePullPolicy }}
           env:
             - name: BOOTSTRAP_SERVERS
-              value: kafka:9092
+              value: {{ include "bm.kafkaBootstrap" $ | quote }}
             - name: GROUP_ID
               value: bm-connect
             - name: CONFIG_STORAGE_TOPIC
@@ -151,6 +199,12 @@ spec:
               value: bm_connect_offsets
             - name: STATUS_STORAGE_TOPIC
               value: bm_connect_statuses
+            - name: CONNECT_CONFIG_STORAGE_REPLICATION_FACTOR
+              value: "3"
+            - name: CONNECT_OFFSET_STORAGE_REPLICATION_FACTOR
+              value: "3"
+            - name: CONNECT_STATUS_STORAGE_REPLICATION_FACTOR
+              value: "3"
             - name: HEAP_OPTS
               value: {{ .Values.connect.heapOpts | quote }}
           ports:
@@ -172,7 +226,7 @@ spec:
 ---
 {{- /* The connector configs of debezium/, with the database password of this release. */}}
 {{- $connectors := dict }}
-{{- range $c := list "publication" }}
+{{- range $c := list "author" "publication" }}
 {{- $cfg := $.Files.Get (printf "files/debezium/%s-outbox-connector.json" $c) | fromJson }}
 {{- if not $cfg }}{{ fail (printf "files/debezium/%s-outbox-connector.json missing (a symlink to debezium/)" $c) }}{{ end }}
 {{- $db := index $.Values.postgres.instances (get $cfg "database.hostname") }}
@@ -191,10 +245,8 @@ stringData:
     {{- $json | nindent 4 }}
   {{- end }}
 ---
-# Registers (or updates: PUT is idempotent) the outbox connector once Connect is up and both services are ready
-# (Flyway has created bm.outbox), then exits. Also removes the author-outbox-connector of releases from before
-# author-service delivered its outbox over gRPC (404 when absent). A new Job per release revision; finished Jobs are
-# removed after an hour.
+# Registers (or updates: PUT is idempotent) the outbox connectors once Connect is up and both services are ready
+# (Flyway has created bm.outbox), then exits. A new Job per release revision; finished Jobs are removed after an hour.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -236,8 +288,7 @@ spec:
               {{- range $name, $svc := .Values.services.instances }}
               wait_for http://{{ $name }}:{{ $svc.port }}/actuator/health/readiness
               {{- end }}
-              curl -sS -o /dev/null -X DELETE http://connect:8083/connectors/author-outbox-connector
-              for c in publication; do
+              for c in author publication; do
                 curl -sSf -X PUT -H 'Content-Type: application/json' \
                   --data @/debezium/$c-outbox-connector.json http://connect:8083/connectors/$c-outbox-connector/config || exit 1
                 echo
