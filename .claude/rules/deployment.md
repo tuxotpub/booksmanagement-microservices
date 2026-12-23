@@ -39,6 +39,10 @@ address them by service name (`docker compose logs author-service`), containers 
 `booksmanagement-microservices-author-service-<n>`. Traefik balances over the healthy ones. Anything scheduled or run at
 start-up must tolerate several instances.
 
+**Resource limits:** every container in both compose files has `deploy.resources.limits` (CPU + memory); a new container
+needs them too. The memory limits equal the chart's (`resources` in `values.yaml`): change both. JVM heaps
+(`JAVA_OPTS`, `KAFKA_HEAP_OPTS`, Connect's `HEAP_OPTS`) must fit into them. The chart sets no CPU limits.
+
 ## The three UIs
 
 - `frontend-spa` (from `frontend-spa/Dockerfile`) is part of `docker-compose.yaml`, **behind** the API gateway (same
@@ -82,26 +86,37 @@ and both SPAs publish no host ports.
 
 ## Networks (split by tier; a container joins only the networks it talks on)
 
-`bm-edge` (traefik + frontend-spa + frontend-spa-react), `bm-backend` (traefik + both services, `internal`), `bm-author-data`/`bm-publication-data` (service + its DB +
+`bm-edge` (traefik + frontend-spa + frontend-spa-react), `bm-backend` (traefik + both services, `internal`), `bm-author-data`/`bm-publication-data` (service + `postgres` +
 `connect`, which reads both WALs), `bm-messaging` (kafka-1..3, connect, connect-init, both services), `bm-identity` (keycloak, mailpit,
-both services), `bm-keycloak-data` (internal) and `socket-proxy`. Traefik is the only bridge between the SPAs and the
+both services), `bm-keycloak-data` (keycloak + `postgres`, internal) and `socket-proxy`. Traefik is the only bridge between the SPAs and the
 services: no UI container can reach the services, DBs, Kafka or Connect. The data and messaging networks aren't
-`internal` because the DBs, Kafka and Connect publish loopback ports for local tooling (Docker ignores published ports
+`internal` because PostgreSQL, Kafka and Connect publish loopback ports for local tooling (Docker ignores published ports
 on internal-only containers). `providers.docker.network` is `bm-edge`. Containers routed over another network need the
 label `traefik.docker.network` (the services: `bm-backend`). That's why these networks have fixed `name:`s in compose.
+
+## PostgreSQL
+
+Compose runs **one server, `postgres`** (loopback port 5432, volume `postgres-data`), for everything that needs PostgreSQL. **Every
+service keeps its own database with its own schemas**: `author_db` and `publication_db` (each `bm` + `bm_aud`, from its
+Flyway migration), `keycloak` (own login, no access to the other two). Never let services share a database or schema.
+- The inline config `postgres-init` creates databases and logins, on an empty volume only. A new service that needs
+  PostgreSQL: add its database there, then `docker compose down -v` (or create it by hand).
+- The chart does the same (`templates/postgres.yaml`, `postgres.databases`): a new database goes into both.
+- The connectors' heartbeat (`pg_logical_emit_message`) is needed: replication slots are per database but the WAL is per
+  server, so the slot of an idle database would hold back the WAL the others write.
 
 ## Keycloak, Kafka, Debezium
 
 - `keycloak` (`quay.io/keycloak/keycloak`, production mode `start --import-realm`, own origin
   `http://${BM_PUBLIC_HOST:-localhost}:${KEYCLOAK_HTTP_PORT:-8180}` = `KC_HOSTNAME`, not behind Traefik; health on
-  management port 9000, checked with bash `/dev/tcp` since the image has no curl), `keycloak-db`, and `mailpit`
+  management port 9000, checked with bash `/dev/tcp` since the image has no curl; database `keycloak` on `postgres`), and `mailpit`
   (Keycloak's SMTP for password-reset emails, UI on 8025). The UI containers get `BM_AUTH_URL` (written into `config.js`).
-  The realm is imported on first start only (recreate the `keycloak-db` volume after changing it).
+  The realm is imported on first start only (after changing it delete the realm in the admin console and restart Keycloak).
 - `kafka-1`, `kafka-2`, `kafka-3` (KRaft, each broker + controller, shared settings in `x-kafka-environment`/`x-kafka-broker`;
   volumes `kafka-<n>-data` with a fixed `CLUSTER_ID` so the formatted storage is reused; host ports 29092-29094; replication
   factor 3, `min.insync.replicas` 2: one node may be down), `connect` (`quay.io/debezium/connect`, REST on 8083) and `connect-init` (curl: it `PUT`s both outbox
   connector configs once Connect and both services are healthy, then exits).
-- Both services get `KAFKA_BOOTSTRAP_SERVERS` with all three brokers. Both databases run with `wal_level=logical` (compose
+- Both services get `KAFKA_BOOTSTRAP_SERVERS` with all three brokers. `postgres` runs with `wal_level=logical` (compose
   `command`); `connect-init` registers `author-outbox-connector` and `publication-outbox-connector` (`debezium/`) once
   Connect and both services (their Flyway migrations) are healthy.
 

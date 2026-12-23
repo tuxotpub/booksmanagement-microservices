@@ -67,7 +67,7 @@ What each part is:
 | **frontend-spa** | The website you click on. |
 | **frontend-spa-react** | The *same* website, written with React and Material UI instead of Angular. In Docker: http://react.localhost:4200. |
 | **frontend-mfe** | The *same* website, built in a different way (split into small pieces). Kept for comparison. |
-| **PostgreSQL** | The databases. Each service has its own. |
+| **PostgreSQL** | The databases. Each service has its own (in Docker Compose they all run in one PostgreSQL container). |
 | **Kafka** | A message system. Each service uses it to tell the other about changes, and to answer them. |
 | **Debezium** | A helper that reads new change messages from each database and puts them into Kafka. (The answers are sent by the services themselves.) |
 | **Keycloak** | The login server. It handles login and passwords. Only librarians log in. |

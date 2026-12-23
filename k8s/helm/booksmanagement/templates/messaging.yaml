@@ -224,14 +224,14 @@ spec:
           resources:
             {{- toYaml .Values.connect.resources | nindent 12 }}
 ---
-{{- /* The connector configs of debezium/, with the database password of this release. */}}
+{{- /* The connector configs of debezium/, with the database login of this release. */}}
 {{- $connectors := dict }}
 {{- range $c := list "author" "publication" }}
 {{- $cfg := $.Files.Get (printf "files/debezium/%s-outbox-connector.json" $c) | fromJson }}
 {{- if not $cfg }}{{ fail (printf "files/debezium/%s-outbox-connector.json missing (a symlink to debezium/)" $c) }}{{ end }}
-{{- $db := index $.Values.postgres.instances (get $cfg "database.hostname") }}
-{{- $_ := set $cfg "database.user" $db.username }}
-{{- $_ := set $cfg "database.password" $db.password }}
+{{- $_ := include "bm.dbSecret" (dict "ctx" $ "database" (get $cfg "database.dbname")) }}
+{{- $_ := set $cfg "database.user" $.Values.postgres.username }}
+{{- $_ := set $cfg "database.password" $.Values.postgres.password }}
 {{- $_ := set $connectors (printf "%s-outbox-connector.json" $c) (toPrettyJson $cfg) }}
 {{- end }}
 apiVersion: v1

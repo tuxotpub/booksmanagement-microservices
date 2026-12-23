@@ -18,6 +18,9 @@ services:
     container_name: mfe-traefik
     image: traefik:v3.6
     restart: always
+    deploy:
+      resources:
+        limits: {cpus: "0.5", memory: 256M}
     volumes:
       - ./traefik/mfe:/etc/traefik:ro
     ports:
@@ -46,6 +49,9 @@ services:
       target: shell
     image: bm/shell:1.0
     restart: always
+    deploy:
+      resources:
+        limits: {cpus: "0.25", memory: 64M}
     environment:
       # where the browser reaches the APIs (another origin: the application's gateway) and Keycloak; written into
       # config.js at start
@@ -63,6 +69,9 @@ services:
       target: authors
     image: bm/authors-mfe:1.0
     restart: always
+    deploy:
+      resources:
+        limits: {cpus: "0.25", memory: 64M}
     # no host port: reached only through mfe-traefik (/mfe/authors/)
     logging: *logging
     networks:
@@ -75,6 +84,9 @@ services:
       target: publications
     image: bm/publications-mfe:1.0
     restart: always
+    deploy:
+      resources:
+        limits: {cpus: "0.25", memory: 64M}
     # no host port: reached only through mfe-traefik (/mfe/publications/)
     logging: *logging
     networks:

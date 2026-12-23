@@ -23,11 +23,13 @@ CORS headers, the realm's origins). Agent `deployment-parity-checker`.
 - `services.replicas` (3, at least 3, else the chart fails): pods of each service, with a PodDisruptionBudget each (one
   pod at a time). Compose: `x-service-deploy`.
 - Per-service values in `services.instances.<name>`: `kafka: true` (both: gets `KAFKA_BOOTSTRAP_SERVERS`, may reach
-  Kafka), `env` (extra variables). `logicalDecoding` on a database (both) sets `wal_level=logical` and lets `connect`
-  reach it. The `connect-init` Job registers the connectors of `files/debezium` (symlinks to `debezium/`).
+  Kafka), `env` (extra variables). `database` = its key in `postgres.databases`.
+- PostgreSQL: one StatefulSet `postgres` with a volume, one database per service (`postgres.databases`, created by the
+  ConfigMap `postgres-init` on an empty volume only; compose: the inline config `postgres-init`).
+- The `connect-init` Job registers the connectors of `files/debezium` (symlinks to `debezium/`).
 - Kafka: StatefulSet `kafka-broker` (`kafka.replicas`, at least 3, else the chart fails), pods addressed as
   `kafka-broker-<n>.kafka-headless` (helper `bm.kafkaBootstrap`), node id from the pod ordinal, static controller quorum.
-- Fixed resource names (one release per namespace): `debezium/*.json` and the realm refer to `author-db`, `mailpit`, ….
+- Fixed resource names (one release per namespace): `debezium/*.json` and the realm refer to `postgres`, `mailpit`, ….
   `files/` holds symlinks to `keycloak/realm-booksmanagement.json` and `debezium/*.json` (no copies). The chart
   substitutes the connectors' DB credentials.
 - Traefik comes from its own chart, twice, like compose: release `traefik` (ingress class `traefik`, the SPA + APIs) and

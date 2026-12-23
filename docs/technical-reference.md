@@ -166,7 +166,7 @@ consumer is idempotent. Watch the DLT (e.g. alert when it is not empty).
 ```bash
 ./mvnw clean verify                       # build + tests (profile test: in-memory H2)
 ./mvnw -pl author-service spring-boot:run # profile dev: PostgreSQL etc. from docker-compose.yaml, see below
-docker compose up -d --build              # both services (built from source) + one PostgreSQL per service + Kafka + Debezium + Keycloak + Mailpit + UI
+docker compose up -d --build              # both services (built from source) + one PostgreSQL with a database per service + Kafka + Debezium + Keycloak + Mailpit + UI
 ```
 
 **Environments** (Spring profiles, `application-<profile>.properties`; `application.properties` holds the shared,
@@ -189,14 +189,14 @@ compose, `terminationGracePeriodSeconds: 45` (after a 5 s `preStop` sleep) in th
 
 **A service run locally against the real infrastructure** (IDE or `spring-boot:run`, profile `dev`):
 `spring-boot-docker-compose` starts the containers that service needs from `docker-compose.yaml` before the context
-starts, and waits until they are healthy: author-service `author-db`, `connect` (+ Kafka), `keycloak`; publication-service
-`publication-db`, `connect` (+ Kafka), `keycloak`; both `fluent-bit` (OTLP on localhost:4318) with `lgtm` (Grafana on :3000). It is the same compose project as `docker compose up`, so running
+starts, and waits until they are healthy: `postgres`, `connect` (+ Kafka), `keycloak`,
+`fluent-bit` (OTLP on localhost:4318) with `lgtm` (Grafana on :3000). It is the same compose project as `docker compose up`, so running
 containers are reused, and they keep running when the service stops (`lifecycle-management=start-only`). Stop the
 service's own containers first (`docker compose stop author-service`), or both would consume the same Kafka group and
 relay the same outbox. The compose file is found relative to the working directory (`../docker-compose.yaml`, i.e.
 the module directory as with `spring-boot:run`); from another working directory set `BM_COMPOSE_FILE`. The containers
-are labelled `org.springframework.boot.ignore` (no service connections: both databases are in one file, the
-properties already point to their loopback ports). Stage, prod, tests and the images don't use it (the
+are labelled `org.springframework.boot.ignore` (no service connections: both databases are on one server, the
+properties already point to its loopback port). Stage, prod, tests and the images don't use it (the
 dependency is optional and left out of the boot jar). What compose doesn't do for a locally run service:
 Debezium's connectors are registered by `connect-init` only together with the service containers; once a service's
 Flyway migration has created `bm.outbox`, register its connector by hand:
@@ -288,7 +288,7 @@ http://localhost:8180/admin, `admin`/`admin`):
   deployment remove the `bm-e2e` client and the demo user, put
   Keycloak behind HTTPS (`KC_HOSTNAME=https://…`) and adjust the redirect URIs/web origins of `bm-ui`.
 - The realm is imported on Keycloak's **first** start only. After changing the realm file, delete the realm in the
-  admin console (or the `keycloak-db-data` volume) and restart Keycloak.
+  admin console and restart Keycloak.
 
 ### End-to-end tests (Playwright)
 
@@ -308,10 +308,11 @@ test creates uniquely named data and deletes it afterwards. Traces: `e2e-tests/t
 (`npx playwright show-trace <file>`). On a fresh Linux box the browser may need system libraries:
 `./mvnw -Pe2e -pl e2e-tests exec:java -e -Dexec.mainClass=com.microsoft.playwright.CLI -Dexec.args="install-deps chromium" -Dexec.classpathScope=test`.
 
-Keycloak's PostgreSQL (`keycloak-db-data`) and Kafka (`kafka-1-data` to `kafka-3-data`: unconsumed events, Debezium's offsets, consumer offsets)
-use named volumes. `author-db` and `publication-db` don't (commented out in `docker-compose.yaml`; `persistent` in the Helm
-values): `docker compose down` or a deleted pod discards their data, and they start with the seed data again. Kafka then
-still holds Debezium's offsets of the old databases: reset the Kafka volumes too (`docker compose down -v`).
+Compose runs one PostgreSQL server, `postgres` (localhost:5432), with one database per service: `author_db` and
+`publication_db` (each with its own schemas `bm` and `bm_aud`) and `keycloak`. The Helm chart does the same (`postgres.databases`).
+PostgreSQL (`postgres-data`, all three databases) and Kafka (`kafka-1-data` to `kafka-3-data`: unconsumed events, Debezium's
+offsets, consumer offsets) use named volumes, so `docker compose down` keeps the data. Delete them only together
+(`docker compose down -v`): Debezium's offsets in Kafka belong to these databases (in the chart: `k8s/kind/down.py`).
 
 The schema is a **Flyway** migration, `<service>/src/main/resources/db/migration/V1__init_schema.sql`, applied once per
 database on start-up (history: `bm.flyway_schema_history`). Until the product is productive, every schema change edits

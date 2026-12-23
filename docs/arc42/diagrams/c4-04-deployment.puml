@@ -21,11 +21,8 @@ Deployment_Node(host, "Docker host", "Linux, Docker Compose") {
     Container(as, "author-service", "JRE 25 alpine, AOT cache")
     Container(ps, "publication-service", "JRE 25 alpine, AOT cache")
   }
-  Deployment_Node(adata, "bm-author-data", "network") {
-    ContainerDb(adb, "author-db", "postgres:17-alpine, wal_level=logical", "no named volume")
-  }
-  Deployment_Node(pdata, "bm-publication-data", "network") {
-    ContainerDb(pdb, "publication-db", "postgres:17-alpine, wal_level=logical", "no named volume")
+  Deployment_Node(data, "bm-author-data, bm-publication-data, bm-keycloak-data", "networks") {
+    ContainerDb(pg, "postgres", "postgres:17-alpine, wal_level=logical", "databases author_db, publication_db, keycloak; volume postgres-data")
   }
   Deployment_Node(msg, "bm-messaging", "network") {
     ContainerQueue(kafka, "kafka-1, kafka-2, kafka-3", "apache/kafka 4.1 (KRaft)", "3 brokers + controllers; volumes kafka-<n>-data")
@@ -35,9 +32,6 @@ Deployment_Node(host, "Docker host", "Linux, Docker Compose") {
   Deployment_Node(idnet, "bm-identity", "network") {
     Container(kc, "keycloak", "Keycloak 26", ":8180")
     Container(mail, "mailpit", "Mailpit", ":8025")
-  }
-  Deployment_Node(kcdata, "bm-keycloak-data", "network, internal") {
-    ContainerDb(kcdb, "keycloak-db", "postgres:17-alpine", "volume keycloak-db-data")
   }
   Deployment_Node(obs, "bm-observability", "network") {
     Container(fb, "fluent-bit", "Fluent Bit", "OTLP 127.0.0.1:4318; tails the services' logs")
@@ -59,17 +53,16 @@ Rel(mtraefik, pmfe, "/mfe/publications/")
 Rel(traefik, as, "/api/authors, /api/admin/authors")
 Rel(traefik, ps, "/api/books, /api/admin/books")
 Rel(traefik, proxy, "Docker API")
-Rel(as, adb, "JDBC")
-Rel(ps, pdb, "JDBC")
-Rel(connect, adb, "WAL")
-Rel(connect, pdb, "WAL")
+Rel(as, pg, "JDBC (author_db)")
+Rel(ps, pg, "JDBC (publication_db)")
+Rel(connect, pg, "WAL")
 Rel(connect, kafka, "events")
 Rel(as, kafka, "consume, send replies")
 Rel(ps, kafka, "consume, send replies")
 Rel(cinit, connect, "PUT connector config")
 Rel(as, kc, "JWKS")
 Rel(ps, kc, "JWKS")
-Rel(kc, kcdb, "JDBC")
+Rel(kc, pg, "JDBC (keycloak)")
 Rel(kc, mail, "SMTP")
 Rel(as, fb, "OTLP")
 Rel(ps, fb, "OTLP")

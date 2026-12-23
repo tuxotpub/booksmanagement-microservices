@@ -75,8 +75,8 @@ Authors `{isni, name, surname, email, publications:[{isbn, title, …, status}]}
 
 ## Security (Keycloak, OAuth2 resource servers)
 
-- Keycloak (compose service `keycloak`, own `keycloak-db`, realm file `keycloak/realm-booksmanagement.json`) issues the
-  tokens. The realm is **imported on first start only**: after changing the realm, recreate the `keycloak-db` volume.
+- Keycloak (compose service `keycloak`, own database `keycloak`, realm file `keycloak/realm-booksmanagement.json`) issues the
+  tokens. The realm is **imported on first start only**: after changing the realm, delete it in the admin console and restart Keycloak.
 - **One realm role: `librarian`.** It adds, edits and deletes authors and publications. Reading is public, so there is
   no other role. Users are created by a Keycloak admin (no self sign-up). Demo user: `librarian@bm.local` / `librarian`.
   Clients: public `bm-ui` (UIs, code + PKCE; mapper: audience `bm-api`) and confidential `bm-e2e` (dev/test only; its

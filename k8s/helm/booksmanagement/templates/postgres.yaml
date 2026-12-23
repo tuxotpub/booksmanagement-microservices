@@ -1,21 +1,59 @@
-{{- /* One PostgreSQL per service (author-db, publication-db) and Keycloak's (keycloak-db). */}}
-{{- range $name, $db := .Values.postgres.instances }}
+{{- /*
+One PostgreSQL server for everything that needs one, as in compose. Each service still owns its database with its own
+schemas (postgres.databases). The init script creates the databases and logins on the first start only (empty volume).
+*/}}
+{{- $pg := .Values.postgres }}
 apiVersion: v1
 kind: Secret
 metadata:
-  {{- include "bm.metadata" (dict "ctx" $ "name" $name) | nindent 2 }}
+  {{- include "bm.metadata" (dict "ctx" $ "name" "postgres") | nindent 2 }}
+type: Opaque
+stringData:
+  username: {{ $pg.username | quote }}
+  password: {{ $pg.password | quote }}
+---
+{{- range $name, $db := $pg.databases }}
+{{- if $db.username }}
+# the database's own login
+apiVersion: v1
+kind: Secret
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" (include "bm.dbSecret" (dict "ctx" $ "database" $name))) | nindent 2 }}
 type: Opaque
 stringData:
   username: {{ $db.username | quote }}
   password: {{ $db.password | quote }}
 ---
+{{- end }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "postgres-init") | nindent 2 }}
+data:
+  init-databases.sh: |
+    {{- range $name, $db := $pg.databases }}
+    {{- if $db.username }}
+    psql -v ON_ERROR_STOP=1 -v password="${{ include "bm.dbPasswordVar" $name }}" -U "$POSTGRES_USER" -d postgres <<'SQL'
+    create role "{{ $db.username }}" login password :'password';
+    create database "{{ $name }}" owner "{{ $db.username }}";
+    revoke connect on database "{{ $name }}" from public;
+    SQL
+    {{- else }}
+    psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres <<'SQL'
+    create database "{{ $name }}";
+    revoke connect on database "{{ $name }}" from public;
+    SQL
+    {{- end }}
+    {{- end }}
+---
 apiVersion: v1
 kind: Service
 metadata:
-  {{- include "bm.metadata" (dict "ctx" $ "name" $name) | nindent 2 }}
+  {{- include "bm.metadata" (dict "ctx" $ "name" "postgres") | nindent 2 }}
 spec:
   selector:
-    {{- include "bm.selector" $name | nindent 4 }}
+    {{- include "bm.selector" "postgres" | nindent 4 }}
   ports:
     - name: postgres
       port: 5432
@@ -24,73 +62,76 @@ spec:
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
-  {{- include "bm.metadata" (dict "ctx" $ "name" $name) | nindent 2 }}
+  {{- include "bm.metadata" (dict "ctx" $ "name" "postgres") | nindent 2 }}
 spec:
-  serviceName: {{ $name }}
+  serviceName: postgres
   replicas: 1
   selector:
     matchLabels:
-      {{- include "bm.selector" $name | nindent 6 }}
+      {{- include "bm.selector" "postgres" | nindent 6 }}
   template:
     metadata:
-      {{- include "bm.podMetadata" (dict "ctx" $ "name" $name "image" $.Values.postgres.image) | nindent 6 }}
+      {{- include "bm.podMetadata" (dict "ctx" $ "name" "postgres" "image" $pg.image) | nindent 6 }}
     spec:
       {{- include "bm.podDefaults" $ | nindent 6 }}
       containers:
         - name: postgres
-          image: {{ $.Values.postgres.image }}
-          imagePullPolicy: {{ $.Values.imagePullPolicy }}
-          {{- if $db.logicalDecoding }}
-          # logical decoding for Debezium
-          args: ["postgres", "-c", "wal_level=logical"]
-          {{- end }}
+          image: {{ $pg.image }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          # wal_level: logical decoding for Debezium
+          args: ["postgres", "-c", "wal_level=logical", "-c", "max_connections={{ int $pg.maxConnections }}"]
           env:
-            - name: POSTGRES_DB
-              value: {{ $db.database | quote }}
             - name: POSTGRES_USER
               valueFrom:
-                secretKeyRef: {name: {{ $name }}, key: username}
+                secretKeyRef: {name: postgres, key: username}
             - name: POSTGRES_PASSWORD
               valueFrom:
-                secretKeyRef: {name: {{ $name }}, key: password}
+                secretKeyRef: {name: postgres, key: password}
+            {{- range $name, $db := $pg.databases }}
+            {{- if $db.username }}
+            - name: {{ include "bm.dbPasswordVar" $name }}
+              valueFrom:
+                secretKeyRef: {name: {{ include "bm.dbSecret" (dict "ctx" $ "database" $name) }}, key: password}
+            {{- end }}
+            {{- end }}
             # a sub-directory: the volume's root may hold lost+found
             - name: PGDATA
               value: /var/lib/postgresql/data/pgdata
           ports:
             - name: postgres
               containerPort: 5432
+          # over TCP: the temporary server that runs the init script listens on the Unix socket only
           readinessProbe:
             exec:
-              command: ["pg_isready", "-U", {{ $db.username | quote }}, "-d", {{ $db.database | quote }}]
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", {{ $pg.username | quote }}]
             periodSeconds: 5
           livenessProbe:
             exec:
-              command: ["pg_isready", "-U", {{ $db.username | quote }}, "-d", {{ $db.database | quote }}]
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", {{ $pg.username | quote }}]
             initialDelaySeconds: 30
             periodSeconds: 20
           securityContext:
             allowPrivilegeEscalation: false
           resources:
-            {{- toYaml $.Values.postgres.resources | nindent 12 }}
+            {{- toYaml $pg.resources | nindent 12 }}
           volumeMounts:
             - name: data
               mountPath: /var/lib/postgresql/data
-      {{- if not $db.persistent }}
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d
+              readOnly: true
       volumes:
-        - name: data
-          emptyDir: {}
-      {{- else }}
+        - name: init
+          configMap:
+            name: postgres-init
   volumeClaimTemplates:
     - metadata:
         name: data
       spec:
         accessModes: ["ReadWriteOnce"]
-        {{- with $.Values.persistence.storageClass }}
+        {{- with .Values.persistence.storageClass }}
         storageClassName: {{ . }}
         {{- end }}
         resources:
           requests:
-            storage: {{ $.Values.postgres.size }}
-      {{- end }}
----
-{{- end }}
+            storage: {{ $pg.size }}

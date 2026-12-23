@@ -1,7 +1,7 @@
 # Books management on Kubernetes (the counterpart of docker-compose.yaml and docker-compose.mfe.yaml; see
 # k8s/README.md).
 #
-# One release per namespace: the resources have fixed names (author-db, kafka, keycloak, mailpit, ...) like the
+# One release per namespace: the resources have fixed names (postgres, kafka, keycloak, mailpit, ...) like the
 # compose services, because the Debezium connector configs (debezium/*.json) and the realm (keycloak/, SMTP host
 # "mailpit") refer to those host names.
 #
@@ -66,33 +66,27 @@ persistence:
   # empty = the cluster's default StorageClass (kind: local-path "standard")
   storageClass: ""
 
+# One server for everything that needs PostgreSQL (compose: postgres), with a volume of `size`.
 postgres:
   image: postgres:17-alpine
-  size: 1Gi
+  size: 2Gi
+  # superuser; the services and Debezium use it
+  username: postgres
+  password: postgres
+  # 6 service pods with 10 connections each, Keycloak's pool (up to 100) and Debezium
+  maxConnections: 200
   resources:
-    requests: {cpu: 50m, memory: 128Mi}
-    limits: {memory: 512Mi}
-  # one StatefulSet + Service per entry; the key is the host name. persistent: true = a volume claim of `size`;
-  # otherwise an emptyDir: the data is gone when the pod is deleted. Switching it on an installed release needs the
-  # StatefulSet deleted first (volumeClaimTemplates is immutable).
-  instances:
-    author-db:
-      database: author_db
-      username: postgres
-      password: postgres
-      logicalDecoding: true   # wal_level=logical for Debezium (it publishes author-service's outbox)
-      # persistent: true
-    publication-db:
-      database: publication_db
-      username: postgres
-      password: postgres
-      logicalDecoding: true   # wal_level=logical for Debezium (it publishes publication-service's outbox)
-      # persistent: true
-    keycloak-db:
-      database: keycloak
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 1Gi}
+  # One database per service, never shared; the services' Flyway migrations create the schemas bm and bm_aud in theirs.
+  # username/password = its own login, which owns it and can't connect to the others; without them it belongs to the
+  # superuser. Created on the first start only (empty volume): add a later one by hand, or delete the volume.
+  databases:
+    author_db: {}
+    publication_db: {}
+    keycloak:
       username: keycloak
       password: keycloak
-      persistent: true
 
 keycloak:
   image: quay.io/keycloak/keycloak:26.4.7
@@ -129,7 +123,7 @@ connect:
   resources:
     requests: {cpu: 100m, memory: 512Mi}
     limits: {memory: 1Gi}
-  # registers the connectors (files/debezium = debezium/*.json, database password from postgres.instances)
+  # registers the connectors (files/debezium = debezium/*.json, database login from postgres.username/.password)
   init:
     image: curlimages/curl:8.17.0
 
@@ -156,13 +150,13 @@ services:
     author-service:
       image: bm/author-service:1.0
       port: 8081
-      database: author-db
+      database: author_db
       apiPaths: [/api/authors, /api/admin/authors]
       kafka: true   # consumes publication.events/.replies, sends author.replies
     publication-service:
       image: bm/publication-service:1.0
       port: 8082
-      database: publication-db
+      database: publication_db
       apiPaths: [/api/books, /api/admin/books]
       kafka: true   # consumes author.events/.replies, sends publication.replies
   # extra environment for both (per service: instances.<name>.env), e.g. LOGGING_LEVEL_ORG_TUXOTPUB_BOOKSMANAGER: DEBUG

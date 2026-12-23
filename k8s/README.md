@@ -49,7 +49,7 @@ Same demo login as compose: `librarian@bm.local` / `librarian`.
 Databases, Kafka and Connect have no host port; use port-forwards (pick free local ports while compose runs):
 
 ```bash
-kubectl -n booksmanagement port-forward svc/author-db 15432:5432
+kubectl -n booksmanagement port-forward svc/postgres 15432:5432   # databases author_db, publication_db, keycloak
 kubectl -n booksmanagement port-forward svc/connect 18083:8083     # curl localhost:18083/connectors
 kubectl -n booksmanagement logs -f deploy/author-service
 ```
@@ -112,7 +112,7 @@ http://argocd.localhost:14200 (through the application's Traefik), user `admin`,
 
 | compose | chart |
 |---|---|
-| `author-db`, `publication-db`, `keycloak-db` | StatefulSets (`postgres.instances`); only `keycloak-db` has a volume (`persistent: true`), the others start empty in a new pod |
+| `postgres` | StatefulSet `postgres` with a volume; one database per service (`postgres.databases`: `author_db`, `publication_db`, `keycloak`), created by the ConfigMap `postgres-init` on the first start |
 | `kafka-1`, `kafka-2`, `kafka-3` | StatefulSet `kafka-broker` (KRaft, `kafka.replicas: 3`, the minimum; each pod broker and controller with its own volume, fixed `CLUSTER_ID`), headless Service `kafka-headless`, PodDisruptionBudget (one node at a time) |
 | `connect` | Deployment (offsets/configs in Kafka topics) |
 | `connect-init` | Job `connect-init-<revision>`. It waits for Connect and both services' readiness, then `PUT`s both outbox connectors (`author`, `publication`) |
@@ -130,20 +130,23 @@ http://argocd.localhost:14200 (through the application's Traefik), user `admin`,
 
 Notes:
 
-- **One release per namespace.** Resources have fixed names (`author-db`, `kafka-headless`, `keycloak`, `mailpit`, …)
+- **One release per namespace.** Resources have fixed names (`postgres`, `kafka-headless`, `keycloak`, `mailpit`, …)
   because `debezium/*.json` and the realm (SMTP host) use those host names.
 - **Single source of truth.** `files/realm-booksmanagement.json` and `files/debezium/*.json` are symlinks to
   `keycloak/` and `debezium/`. Helm follows them and logs one INFO line per link. The chart replaces the
-  connectors' database user and password with those of `postgres.instances`.
+  connectors' database user and password with `postgres.username`/`.password`.
 - **URLs.** `publicUrls` (browser origins) drives `KC_HOSTNAME`, the services' issuer URI, the CORS
   origin, the UIs' `config.js` and the realm's `bm-ui` origins (redirect URIs, web origins, post-logout URIs:
   placeholders in the realm file, filled from Keycloak's `BM_SPA_ORIGIN`/`BM_MFE_ORIGIN`/`BM_REACT_ORIGIN`, as in compose). Keycloak
-  imports the realm on its **first** start only: after changing an origin, delete the realm or keycloak-db's volume.
+  imports the realm on its **first** start only: after changing an origin, delete the realm in the admin console and restart Keycloak.
 - **Two ingress controllers.** `traefik` serves the Ingresses of class `traefik` (both SPAs, APIs, service hosts),
   `traefik-mfe` those of class `traefik-mfe` (`ingress.mfeClassName`: shell and remotes). Both IngressClasses name
   the same controller, so each release filters by its own class (`providers.kubernetesIngress.ingressClass`). The
   remotes need the `mfe-strip-prefix` middleware (`ingress.traefikMiddlewares`). The MFE's dashboard isn't mapped to
   the host: `kubectl -n traefik-mfe port-forward deploy/traefik-mfe 18088:8080`.
+- **Upgrading from one PostgreSQL per database.** The StatefulSets `author-db`, `publication-db` and `keycloak-db` are replaced
+  by `postgres` with a new, empty volume; no data is carried over, and Kafka still holds Debezium's offsets of the old
+  databases. Recreate the cluster: `k8s/kind/down.py`, then `k8s/kind/up.py` (deletes all its data).
 - **Upgrading from the single-node Kafka.** The StatefulSet `kafka` is replaced by `kafka-broker` with new, empty volumes:
   let the outboxes and consumers drain first, records not yet consumed are not carried over. The old volume stays until
   you delete it (`kubectl -n booksmanagement delete pvc data-kafka-0`).

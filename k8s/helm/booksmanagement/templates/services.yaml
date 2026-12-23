@@ -3,7 +3,7 @@
 {{- $replicas := int .Values.services.replicas }}
 {{- if lt $replicas 3 }}{{ fail "services.replicas must be at least 3" }}{{ end }}
 {{- range $name, $svc := .Values.services.instances }}
-{{- $db := index $.Values.postgres.instances $svc.database }}
+{{- $dbSecret := include "bm.dbSecret" (dict "ctx" $ "database" $svc.database) }}
 apiVersion: v1
 kind: Service
 metadata:
@@ -49,7 +49,7 @@ spec:
       terminationGracePeriodSeconds: {{ $.Values.services.terminationGracePeriodSeconds }}
       # like compose's depends_on: Flyway needs the database at start-up
       initContainers:
-        {{- include "bm.waitForDb" (dict "ctx" $ "host" $svc.database) | nindent 8 }}
+        {{- include "bm.waitForDb" $ | nindent 8 }}
       containers:
         - name: {{ $name }}
           image: {{ include "bm.image" (dict "ctx" $ "image" $svc.image) }}
@@ -60,13 +60,13 @@ spec:
             - name: JAVA_OPTS
               value: {{ $.Values.services.javaOpts | quote }}
             - name: DATASOURCE_URL
-              value: jdbc:postgresql://{{ $svc.database }}:5432/{{ $db.database }}
+              value: jdbc:postgresql://postgres:5432/{{ $svc.database }}
             - name: DATASOURCE_USERNAME
               valueFrom:
-                secretKeyRef: {name: {{ $svc.database }}, key: username}
+                secretKeyRef: {name: {{ $dbSecret }}, key: username}
             - name: DATASOURCE_PASSWORD
               valueFrom:
-                secretKeyRef: {name: {{ $svc.database }}, key: password}
+                secretKeyRef: {name: {{ $dbSecret }}, key: password}
             {{- if $svc.kafka }}
             - name: KAFKA_BOOTSTRAP_SERVERS
               value: {{ include "bm.kafkaBootstrap" $ | quote }}

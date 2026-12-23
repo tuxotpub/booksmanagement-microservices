@@ -3,11 +3,11 @@ Who may connect to whom, the counterpart of compose's tier networks (ingress sid
   ingress controller -> frontend-spa, frontend-spa-react, author-service, publication-service (the only way in to the services)
                         (the UI pods can't reach the services, DBs, Kafka, Connect)
   MFE ingress controller -> shell, authors-mfe, publications-mfe (the micro-frontends' own Traefik)
-  <service>          -> its database, keycloak; kafka (services.instances.<name>.kafka)
-  connect            -> the databases with logicalDecoding (author-db, publication-db), kafka
+  <service>          -> postgres, keycloak; kafka (services.instances.<name>.kafka)
+  connect            -> postgres, kafka
   kafka              -> kafka (replication 9092, controller quorum 9093)
   connect-init       -> connect, both services (readiness)
-  keycloak           -> keycloak-db, mailpit (SMTP)
+  keycloak           -> postgres, mailpit (SMTP)
   anyone             -> keycloak:8080, mailpit:8025 (the browser, via their node ports)
   both services      -> fluent-bit (OTLP 4318), if observability.enabled
   ingress controller, fluent-bit -> lgtm (OTLP 4318, Loki 3100; Grafana 3000 via the ingress), if observability.enabled
@@ -28,7 +28,7 @@ Probes come from the kubelet on the node and are not subject to these policies.
       "kafka" (dict "ports" (list 9092) "from" (append $kafkaClients "connect"))
       "connect" (dict "ports" (list 8083) "from" (list "connect-init"))
       "keycloak" (dict "ports" (list 8080) "from" (list "*"))
-      "keycloak-db" (dict "ports" (list 5432) "from" (list "keycloak"))
+      "postgres" (dict "ports" (list 5432) "from" (concat (keys .Values.services.instances | sortAlpha) (list "connect" "keycloak")))
       "mailpit" (dict "ports" (list 8025) "from" (list "*")) }}
 {{- if .Values.observability.enabled }}
 {{- $_ := set $rules "fluent-bit" (dict "ports" (list 4318) "from" (keys .Values.services.instances | sortAlpha)) }}
@@ -36,10 +36,6 @@ Probes come from the kubelet on the node and are not subject to these policies.
 {{- end }}
 {{- range $name, $svc := .Values.services.instances }}
 {{- $_ := set $rules $name (dict "ports" (list $svc.port) "from" (list "ingress" "connect-init")) }}
-{{- $dbFrom := list }}
-{{- if (index $.Values.postgres.instances $svc.database).logicalDecoding }}{{ $dbFrom = append $dbFrom "connect" }}{{ end }}
-{{- range $other, $o := $.Values.services.instances }}{{ if eq $o.database $svc.database }}{{ $dbFrom = append $dbFrom $other }}{{ end }}{{ end }}
-{{- $_ := set $rules $svc.database (dict "ports" (list 5432) "from" $dbFrom) }}
 {{- end }}
 # default: nothing may connect to the pods of this release unless a policy below allows it
 apiVersion: networking.k8s.io/v1

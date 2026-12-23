@@ -82,12 +82,27 @@ once images.registry is set (other images unchanged). Call with (dict "ctx" $ "i
 {{- end }}
 {{- end }}
 
-{{/* Init container that waits for a PostgreSQL Service. Call with (dict "ctx" $ "host" "author-db"). */}}
+{{/*
+Name of the Secret (username, password) for a database of postgres.databases: its own login or the superuser. Fails for
+an unknown database. Call with (dict "ctx" $ "database" "author_db").
+*/}}
+{{- define "bm.dbSecret" -}}
+{{- if not (hasKey .ctx.Values.postgres.databases .database) }}{{ fail (printf "postgres.databases has no %s" .database) }}{{ end }}
+{{- $db := index .ctx.Values.postgres.databases .database | default dict }}
+{{- if $db.username }}postgres-{{ .database | replace "_" "-" }}{{ else }}postgres{{ end }}
+{{- end }}
+
+{{/* Environment variable of the postgres container with the password of a database's own login. */}}
+{{- define "bm.dbPasswordVar" -}}
+{{ . | upper | replace "-" "_" }}_DB_PASSWORD
+{{- end }}
+
+{{/* Init container that waits for PostgreSQL (its Service has no endpoint before the databases exist). */}}
 {{- define "bm.waitForDb" -}}
-- name: wait-for-{{ .host }}
-  image: {{ .ctx.Values.postgres.image }}
-  imagePullPolicy: {{ .ctx.Values.imagePullPolicy }}
-  command: ["sh", "-c", "until pg_isready -q -h {{ .host }} -p 5432; do echo waiting for {{ .host }}; sleep 2; done"]
+- name: wait-for-postgres
+  image: {{ .Values.postgres.image }}
+  imagePullPolicy: {{ .Values.imagePullPolicy }}
+  command: ["sh", "-c", "until pg_isready -q -h postgres -p 5432; do echo waiting for postgres; sleep 2; done"]
   securityContext:
     allowPrivilegeEscalation: false
     runAsNonRoot: true

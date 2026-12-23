@@ -23,10 +23,10 @@ Docker API through a read-only socket proxy.
 | `bm-edge` | traefik, frontend-spa, frontend-spa-react
 | `bm-mfe` (project `bm-mfe`) | mfe-traefik, MFE shell + remotes (no route to the application's containers)
 | `bm-backend` (internal) | traefik, author-service, publication-service
-| `bm-author-data` / `bm-publication-data` | the service, its PostgreSQL, Debezium Connect
+| `bm-author-data` / `bm-publication-data` | the service, postgres, Debezium Connect
 | `bm-messaging` | kafka-1, kafka-2, kafka-3, connect, connect-init, author-service, publication-service
 | `bm-identity` | keycloak, mailpit, both services
-| `bm-keycloak-data` (internal) | keycloak, keycloak-db
+| `bm-keycloak-data` (internal) | keycloak, postgres
 | `socket-proxy` | traefik, socket-proxy
 | `bm-observability` | fluent-bit, lgtm, both services (OTLP to fluent-bit), traefik (OTLP to lgtm)
 |===

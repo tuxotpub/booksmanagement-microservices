@@ -1,5 +1,5 @@
 # Images are built from source by multi-stage Dockerfiles (context = repository root); no local Maven build needed.
-# One database per service: author-service -> author-db, publication-service -> publication-db
+# One PostgreSQL server (postgres) with one database per service: author_db, publication_db and Keycloak's keycloak
 # Messaging (transactional outbox, reference saga), Kafka in both directions. Each service has two outbox tables:
 #   bm.outbox:       its changes; Debezium (Kafka Connect) reads the database's WAL and routes them to Kafka
 #                    (author.events, key ISNI / publication.events, key ISBN); the other service consumes.
@@ -22,6 +22,8 @@
 # one container). Traefik exports its spans and metrics to lgtm directly. Grafana on http://localhost:3000
 # (admin/admin), dashboards provisioned from observability/grafana/.
 # Networks are split by tier (see networks: at the end).
+# Every container has a CPU and memory limit (deploy.resources.limits), so the stack can't take over the machine: about
+# 16 CPUs and 12.5 GB if all of them hit their limit at once. The memory limits are those of the Helm chart (values.yaml).
 
 # Logging of the two services: fluent-bit finds their lines by the tag bm.<service> (the same for all replicas)
 x-service-logging: &service-logging
@@ -34,7 +36,9 @@ x-service-logging: &service-logging
 # Three replicas of each service (so no container_name): Traefik balances over the healthy ones, and each consumes two of
 # the six partitions of each of the other service's topics.
 x-service-deploy: &service-deploy
-  replicas: 3
+  replicas: 1
+  resources:   # per replica
+    limits: {cpus: "1", memory: 640M}
 
 # The Kafka nodes kafka-1, kafka-2, kafka-3 have all of this in common; they differ in node id, advertised addresses,
 # host port and volume.
@@ -64,8 +68,11 @@ x-kafka-environment: &kafka-environment
 x-kafka-broker: &kafka-broker
   image: apache/kafka:4.1.1
   restart: always
+  deploy:
+    resources:   # per node
+      limits: {cpus: "1", memory: 1G}
   labels:
-    org.springframework.boot.ignore: "true"   # no Spring Boot service connection (see author-db)
+    org.springframework.boot.ignore: "true"   # no Spring Boot service connection (see postgres)
   # the broker opens its port once it has joined the cluster (bash's /dev/tcp: no JVM per check)
   healthcheck:
     test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9092"]
@@ -81,6 +88,9 @@ services:
     container_name: socket-proxy
     image: tecnativa/docker-socket-proxy:v0.4.2
     restart: always
+    deploy:
+      resources:
+        limits: {cpus: "0.25", memory: 64M}
     environment:
       CONTAINERS: 1   # GET /containers (discovery); everything else, including POST, stays denied
       EVENTS: 1
@@ -101,6 +111,9 @@ services:
     container_name: traefik
     image: traefik:v3.6
     restart: always
+    deploy:
+      resources:
+        limits: {cpus: "0.5", memory: 256M}
     volumes:
       - ./traefik/traefik.yml:/etc/traefik/traefik.yml:ro
     ports:
@@ -151,38 +164,22 @@ services:
       - observability   # OTLP export of its spans and metrics (traefik/traefik.yml)
 
   # ---- Identity provider -------------------------------------------------------------------------------------------
-  keycloak-db:
-    container_name: keycloak-db
-    image: postgres:17-alpine
-    restart: always
-    labels:
-      org.springframework.boot.ignore: "true"   # no Spring Boot service connection (see author-db)
-    environment:
-      POSTGRES_DB: keycloak
-      POSTGRES_USER: keycloak
-      POSTGRES_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak}
-    volumes:
-      - keycloak-db-data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
-      interval: 5s
-      retries: 10
-    networks:
-      - keycloak-data
-
-  # Keycloak in production mode (own PostgreSQL), HTTP only because it is published on the loopback interface.
+  # Keycloak in production mode (own database), HTTP only because it is published on the loopback interface.
   # Its own origin, like a real IdP (not behind Traefik): the browser and the tokens' issuer use
   # http://localhost:8180 (KC_HOSTNAME, BM_PUBLIC_HOST); the services reach it as http://keycloak:8080 (token keys).
   # The realm is imported on the first start only (an existing realm is kept): after changing
-  # keycloak/realm-booksmanagement.json, delete the realm (or the keycloak-db-data volume).
+  # keycloak/realm-booksmanagement.json, delete the realm (or the keycloak database).
   keycloak:
     container_name: keycloak
     image: quay.io/keycloak/keycloak:26.4.7
     restart: always
+    deploy:
+      resources:
+        limits: {cpus: "1.5", memory: 1G}
     command: ["start", "--import-realm"]
     environment:
       KC_DB: postgres
-      KC_DB_URL: jdbc:postgresql://keycloak-db:5432/keycloak
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
       KC_DB_USERNAME: keycloak
       KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak}
       KC_HOSTNAME: http://${BM_PUBLIC_HOST:-localhost}:${KEYCLOAK_HTTP_PORT:-8180}
@@ -207,7 +204,7 @@ services:
       start_period: 60s
       retries: 20
     depends_on:
-      keycloak-db:
+      postgres:
         condition: service_healthy
     logging: *logging
     networks:
@@ -219,6 +216,9 @@ services:
     container_name: mailpit
     image: axllent/mailpit:v1.27
     restart: always
+    deploy:
+      resources:
+        limits: {cpus: "0.25", memory: 128M}
     ports:
       - ${DOCKER_IP:-127.0.0.1}:${MAILPIT_HTTP_PORT:-8025}:8025
     networks:
@@ -235,6 +235,9 @@ services:
     container_name: fluent-bit
     image: fluent/fluent-bit:5.2.2
     restart: always
+    deploy:
+      resources:
+        limits: {cpus: "0.25", memory: 128M}
     command: ["-c", "/fluent-bit/etc/bm/fluent-bit.yaml"]
     environment:
       LOG_PATH: /var/lib/docker/containers/*/*-json.log
@@ -264,8 +267,11 @@ services:
     container_name: lgtm
     image: grafana/otel-lgtm:0.43.0
     restart: always
+    deploy:
+      resources:
+        limits: {cpus: "1.5", memory: 2G}
     labels:
-      org.springframework.boot.ignore: "true"   # no Spring Boot service connection (see author-db)
+      org.springframework.boot.ignore: "true"   # no Spring Boot service connection (see postgres)
     volumes:
       # Prometheus/Tempo/Loki data and Grafana's database survive restarts
       - lgtm-data:/data
@@ -279,55 +285,44 @@ services:
     networks:
       - observability
 
-  author-db:
-    container_name: author-db
+  # One PostgreSQL server for everything that needs one. Each service still owns its database with its own schemas:
+  #   author_db (author-service), publication_db (publication-service): schemas bm + bm_aud, created by their Flyway migrations
+  #   keycloak (Keycloak, own login "keycloak"): schema public
+  # Created by the postgres-init script (configs: at the end) on the first start only, i.e. on an empty volume.
+  postgres:
+    container_name: postgres
     image: postgres:17-alpine
     restart: always
+    deploy:
+      resources:
+        limits: {cpus: "1.5", memory: 1G}
     # services started locally with spring-boot-docker-compose (dev profile) use the configured URLs, not
     # service connections derived from this container (see application-dev.properties)
     labels:
       org.springframework.boot.ignore: "true"
     environment:
-      POSTGRES_DB: author_db
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
-    # logical decoding for Debezium
-    command: ["postgres", "-c", "wal_level=logical"]
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak}
+    # wal_level: logical decoding for Debezium. max_connections: 6 service replicas with 10 each, Keycloak's pool (up to
+    # 100) and Debezium
+    command: ["postgres", "-c", "wal_level=logical", "-c", "max_connections=200"]
+    configs:
+      - source: postgres-init
+        target: /docker-entrypoint-initdb.d/init-databases.sh
     ports:
       - ${DOCKER_IP:-127.0.0.1}:5432:5432
-    # no named volume: `docker compose down` discards the data; uncomment (also under the top-level volumes) to keep it
-    # volumes:
-    #   - author-db-data:/var/lib/postgresql/data
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    # over TCP: the temporary server that runs the init script listens on the Unix socket only
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d author_db"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"]
       interval: 5s
-      retries: 10
+      retries: 20
     networks:
       - author-data
-
-  publication-db:
-    container_name: publication-db
-    image: postgres:17-alpine
-    restart: always
-    labels:
-      org.springframework.boot.ignore: "true"   # no Spring Boot service connection (see author-db)
-    environment:
-      POSTGRES_DB: publication_db
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-    # logical decoding for Debezium
-    command: ["postgres", "-c", "wal_level=logical"]
-    ports:
-      - ${DOCKER_IP:-127.0.0.1}:5433:5432
-    # no named volume (see author-db)
-    # volumes:
-    #   - publication-db-data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d publication_db"]
-      interval: 5s
-      retries: 10
-    networks:
       - publication-data
+      - keycloak-data
 
   # Kafka cluster (KRaft, no ZooKeeper): three nodes, each broker and controller (x-kafka-broker above). Every topic has
   # three replicas and a write needs two of them, so the cluster keeps working while one node is down.
@@ -372,9 +367,13 @@ services:
     container_name: connect
     image: quay.io/debezium/connect:3.4
     restart: always
+    deploy:
+      resources:
+        limits: {cpus: "1", memory: 1G}
     environment:
       BOOTSTRAP_SERVERS: kafka-1:9092,kafka-2:9092,kafka-3:9092
       GROUP_ID: bm-connect
+      HEAP_OPTS: -Xms256m -Xmx512m   # must fit into the memory limit
       CONFIG_STORAGE_TOPIC: bm_connect_configs
       OFFSET_STORAGE_TOPIC: bm_connect_offsets
       STATUS_STORAGE_TOPIC: bm_connect_statuses
@@ -405,6 +404,9 @@ services:
     container_name: connect-init
     image: curlimages/curl:8.17.0
     restart: on-failure
+    deploy:
+      resources:
+        limits: {cpus: "0.25", memory: 64M}
     volumes:
       - ./debezium:/debezium:ro
     entrypoint:
@@ -437,7 +439,7 @@ services:
     stop_grace_period: 30s
     environment:
       SPRING_PROFILES_ACTIVE: dev   # environment: dev (demo data), stage or prod
-      DATASOURCE_URL: jdbc:postgresql://author-db:5432/author_db
+      DATASOURCE_URL: jdbc:postgresql://postgres:5432/author_db
       DATASOURCE_USERNAME: postgres
       DATASOURCE_PASSWORD: postgres
       KAFKA_BOOTSTRAP_SERVERS: kafka-1:9092,kafka-2:9092,kafka-3:9092
@@ -463,7 +465,7 @@ services:
       traefik.http.routers.author-service.rule: Host(`author-service.localhost`)
       traefik.http.routers.author-service.service: author-service
     depends_on:
-      author-db:
+      postgres:
         condition: service_healthy
       kafka-1:
         condition: service_healthy
@@ -491,7 +493,7 @@ services:
     stop_grace_period: 30s
     environment:
       SPRING_PROFILES_ACTIVE: dev
-      DATASOURCE_URL: jdbc:postgresql://publication-db:5432/publication_db
+      DATASOURCE_URL: jdbc:postgresql://postgres:5432/publication_db
       DATASOURCE_USERNAME: postgres
       DATASOURCE_PASSWORD: postgres
       KAFKA_BOOTSTRAP_SERVERS: kafka-1:9092,kafka-2:9092,kafka-3:9092
@@ -513,7 +515,7 @@ services:
       traefik.http.routers.publication-service.rule: Host(`publication-service.localhost`)
       traefik.http.routers.publication-service.service: publication-service
     depends_on:
-      publication-db:
+      postgres:
         condition: service_healthy
       kafka-1:
         condition: service_healthy
@@ -547,6 +549,9 @@ services:
       context: frontend-spa
     image: bm/frontend-spa:1.0
     restart: always
+    deploy:
+      resources:
+        limits: {cpus: "0.25", memory: 64M}
     environment:
       # Keycloak as the browser reaches it; written into config.js at start (APIs: /api, same origin)
       BM_AUTH_URL: ${BM_AUTH_URL:-http://${BM_PUBLIC_HOST:-localhost}:${KEYCLOAK_HTTP_PORT:-8180}}
@@ -568,6 +573,9 @@ services:
       context: frontend-spa-react
     image: bm/frontend-spa-react:1.0
     restart: always
+    deploy:
+      resources:
+        limits: {cpus: "0.25", memory: 64M}
     environment:
       # Keycloak as the browser reaches it; written into config.js at start (APIs: /api, same origin)
       BM_AUTH_URL: ${BM_AUTH_URL:-http://${BM_PUBLIC_HOST:-localhost}:${KEYCLOAK_HTTP_PORT:-8180}}
@@ -589,11 +597,11 @@ networks:
   #   edge:             traefik + frontend-spa, frontend-spa-react (static files only, the browser calls /api through Traefik)
   # (The micro-frontends have their own network bm-mfe in docker-compose.mfe.yaml: no route to this stack.)
   #   backend:          traefik + author-service, publication-service
-  #   author-data:      author-service, author-db, connect (Debezium reads the WAL)
-  #   publication-data: publication-service, publication-db, connect (Debezium reads the WAL)
+  #   author-data:      author-service, postgres, connect (Debezium reads the WAL)
+  #   publication-data: publication-service, postgres, connect (Debezium reads the WAL)
   #   messaging:        kafka-1..3, connect, connect-init, author-service, publication-service
   #   identity:         keycloak, mailpit, both services (token keys)
-  #   keycloak-data:    keycloak, keycloak-db
+  #   keycloak-data:    keycloak, postgres
   #   observability:    fluent-bit, lgtm, both services (OTLP to fluent-bit), traefik (OTLP to lgtm)
   # Fixed names: Traefik refers to them (providers.docker.network in traefik/traefik.yml = bm-edge, and the
   # traefik.docker.network label on the services = bm-backend).
@@ -630,10 +638,21 @@ networks:
   socket-proxy:
     internal: true
 
+configs:
+  # Inline, not a mounted file. Runs once, on an empty postgres-data volume. ($$ = a literal $ for compose)
+  postgres-init:
+    content: |
+      psql -v ON_ERROR_STOP=1 -v keycloak_password="$$KEYCLOAK_DB_PASSWORD" -U postgres <<'SQL'
+      create database author_db;
+      create database publication_db;
+      create role keycloak login password :'keycloak_password';
+      create database keycloak owner keycloak;
+      -- Keycloak's login can't connect to the services' databases (they use the superuser)
+      revoke connect on database author_db, publication_db from public;
+      SQL
+
 volumes:
-  keycloak-db-data:
-  # author-db-data:
-  # publication-db-data:
+  postgres-data:   # all three databases
   # topics (events not yet consumed, Debezium's connector offsets/configs, consumer offsets) survive restarts
   kafka-1-data:
   kafka-2-data:

@@ -6,7 +6,7 @@
 | ID | Constraint | Background / consequence
 | TC-1 | JVM 25, Spring Boot 4, Maven multi-module | Root pom imports `spring-boot-dependencies` (and `kotlin-bom`) as BOMs instead of inheriting `spring-boot-starter-parent`; plugin versions and compiler settings are configured explicitly.
 | TC-2 | author-service and the shared module in *Java* (records, Lombok, MapStruct), publication-service in *Kotlin* | The services stay structural mirrors in two languages. Kotlin needs the compiler plugins `spring`, `jpa` and `all-open` for proxies and JPA entities (no `data class` entities). Java uses MapStruct mappers with `unmappedTargetPolicy=ERROR`.
-| TC-3 | PostgreSQL 17, one database per service | No shared schema, no cross-service foreign keys.
+| TC-3 | PostgreSQL 17, one database per service | No shared schema, no cross-service foreign keys. The databases share one server (`postgres`).
 | TC-4 | Kafka (KRaft) + Debezium Connect for integration, in both directions | Both databases run with `wal_level=logical`; changes go through Debezium, only the saga replies are sent by the services (`OutboxRelay`, Kafka producer).
 | TC-5 | Keycloak as identity provider (OIDC/OAuth2) | Services are stateless resource servers; UIs use code flow + PKCE.
 | TC-6 | Angular 22 for the SPA and the micro-frontends (Native Federation), React 19 + MUI 9 for the second SPA | The three variants must stay functionally equal.

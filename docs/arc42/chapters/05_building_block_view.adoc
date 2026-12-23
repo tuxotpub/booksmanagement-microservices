@@ -25,10 +25,10 @@ Contained building blocks::
 | Traefik | Traefik v3 | API gateway: routes `/api/authors`, `/api/books` (catalog), `/api/admin/authors`, `/api/admin/books` (administration), `/` (SPA; on the host `react.localhost` the React SPA); CORS for the MFE origin; security headers, compression.
 | author-service | Java, Spring Boot 4 | Authors: REST `/api/authors` (catalog, public), `/api/admin/authors` (administration, librarians), author side of the saga.
 | publication-service | Kotlin, Spring Boot 4 | Publications: REST `/api/books` (catalog, public), `/api/admin/books` (administration, librarians), publication side of the saga.
-| author_db / publication_db | PostgreSQL 17 | Schemas `bm` (data, `outbox`, `reply_outbox`) and `bm_aud` (Envers revisions) per service.
+| author_db / publication_db | PostgreSQL 17 | Schemas `bm` (data, `outbox`, `reply_outbox`) and `bm_aud` (Envers revisions) per service. Both databases, and Keycloak's, are on one server (`postgres`).
 | Debezium Connect | Kafka Connect + Outbox Event Router | Streams both services' `bm.outbox` INSERTs from the WAL to `author.events` and `publication.events` (one connector per service).
 | Kafka | Apache Kafka 4 (KRaft), 3 nodes | Topics `author.events`, `publication.events` (changes), `author.replies`, `publication.replies` (saga replies) and a `.DLT` for each; 3 replicas, 2 in sync for a write.
-| Keycloak (+ keycloak-db) | Keycloak 26, PostgreSQL | Realm `booksmanagement`: users, the role `librarian`, clients, tokens.
+| Keycloak (+ database `keycloak`) | Keycloak 26, PostgreSQL | Realm `booksmanagement`: users, the role `librarian`, clients, tokens.
 | Mailpit | Mailpit | SMTP sink + web inbox for development.
 | Fluent Bit | Fluent Bit | The services' only telemetry endpoint: receives traces and metrics (OTLP), tails their JSON logs, forwards all three to lgtm.
 | lgtm | grafana/otel-lgtm | Observability backend for development: Tempo, Prometheus, Loki, Grafana.

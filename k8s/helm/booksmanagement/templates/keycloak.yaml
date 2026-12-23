@@ -1,8 +1,8 @@
 {{- /*
-Keycloak in production mode with its own PostgreSQL (keycloak-db), HTTP only. Its own origin, like a real IdP
+Keycloak in production mode with its own database (keycloak), HTTP only. Its own origin, like a real IdP
 (not behind the ingress): the browser and the tokens' issuer use publicUrls.keycloak (NodePort), the services
 reach it as http://keycloak:8080 (token keys). The realm (files/ -> keycloak/realm-booksmanagement.json) is
-imported on the first start only; after changing it, delete the realm or keycloak-db's volume.
+imported on the first start only; after changing it, delete the realm in the admin console and restart Keycloak.
 */}}
 {{- $realm := .Files.Get "files/realm-booksmanagement.json" }}
 {{- if not $realm }}{{ fail "files/realm-booksmanagement.json missing (a symlink to keycloak/realm-booksmanagement.json)" }}{{ end }}
@@ -56,7 +56,7 @@ spec:
       {{- include "bm.podDefaults" $ | nindent 6 }}
       # like compose's depends_on (condition: service_healthy): Keycloak exits if its database isn't up yet
       initContainers:
-        {{- include "bm.waitForDb" (dict "ctx" $ "host" "keycloak-db") | nindent 8 }}
+        {{- include "bm.waitForDb" $ | nindent 8 }}
       containers:
         - name: keycloak
           image: {{ .Values.keycloak.image }}
@@ -66,13 +66,13 @@ spec:
             - name: KC_DB
               value: postgres
             - name: KC_DB_URL
-              value: jdbc:postgresql://keycloak-db:5432/{{ (index .Values.postgres.instances "keycloak-db").database }}
+              value: jdbc:postgresql://postgres:5432/keycloak
             - name: KC_DB_USERNAME
               valueFrom:
-                secretKeyRef: {name: keycloak-db, key: username}
+                secretKeyRef: {name: {{ include "bm.dbSecret" (dict "ctx" $ "database" "keycloak") }}, key: username}
             - name: KC_DB_PASSWORD
               valueFrom:
-                secretKeyRef: {name: keycloak-db, key: password}
+                secretKeyRef: {name: {{ include "bm.dbSecret" (dict "ctx" $ "database" "keycloak") }}, key: password}
             - name: KC_HOSTNAME
               value: {{ .Values.publicUrls.keycloak | quote }}
             # the UIs' origins: placeholders in the realm file (bm-ui's redirect URIs/web origins), resolved on import
