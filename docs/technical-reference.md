@@ -189,9 +189,10 @@ compose, `terminationGracePeriodSeconds: 45` (after a 5 s `preStop` sleep) in th
 
 **A service run locally against the real infrastructure** (IDE or `spring-boot:run`, profile `dev`):
 `spring-boot-docker-compose` starts all containers of `docker-compose.yaml` except `author-service`, `publication-service`,
-`connect-init` (it depends on both) and `frontend-spa-react` before the context starts, and waits until they are healthy. The list is
+`connect-init` (it depends on both), `traefik`, `frontend-spa` and `frontend-spa-react` before the context starts, and waits until they are healthy. The list is
 `spring.docker.compose.start.arguments`: add a new compose service there. The gateway (:4200) routes `/api` only to
-containers, so to use a UI with a locally run service, start its dev server (see below; stop `traefik` first, same port). It is the same compose project as `docker compose up`, so running
+containers, so to use a UI with a locally run service, start its dev server (see below; it uses the same port, so if
+`traefik` still runs from `docker compose up`, stop it first). It is the same compose project as `docker compose up`, so running
 containers are reused, and they keep running when the service stops (`lifecycle-management=start-only`). Stop the
 service's own containers first (`docker compose stop author-service`), or both would consume the same Kafka group and
 relay the same outbox. `spring-boot:run` passes the compose file's absolute path as
