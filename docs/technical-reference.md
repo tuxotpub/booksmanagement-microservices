@@ -188,24 +188,22 @@ shutdown phase (`SHUTDOWN_TIMEOUT`). The runtime waits longer before it kills th
 compose, `terminationGracePeriodSeconds: 45` (after a 5 s `preStop` sleep) in the Helm chart.
 
 **A service run locally against the real infrastructure** (IDE or `spring-boot:run`, profile `dev`):
-`spring-boot-docker-compose` starts the containers that service needs from `docker-compose.yaml` before the context
-starts, and waits until they are healthy: `postgres`, `connect` (+ Kafka), `keycloak`,
-`fluent-bit` (OTLP on localhost:4318) with `lgtm` (Grafana on :3000). It is the same compose project as `docker compose up`, so running
+`spring-boot-docker-compose` starts all containers of `docker-compose.yaml` except `author-service`, `publication-service`,
+`connect-init` (it depends on both) and `frontend-spa-react` before the context starts, and waits until they are healthy. The list is
+`spring.docker.compose.start.arguments`: add a new compose service there. The gateway (:4200) routes `/api` only to
+containers, so to use a UI with a locally run service, start its dev server (see below; stop `traefik` first, same port). It is the same compose project as `docker compose up`, so running
 containers are reused, and they keep running when the service stops (`lifecycle-management=start-only`). Stop the
 service's own containers first (`docker compose stop author-service`), or both would consume the same Kafka group and
-relay the same outbox. The compose file is found relative to the working directory (`../docker-compose.yaml`, i.e.
-the module directory as with `spring-boot:run`); from another working directory set `BM_COMPOSE_FILE`. The containers
+relay the same outbox. `spring-boot:run` passes the compose file's absolute path as
+`BM_COMPOSE_FILE` (root pom; override with `-Dbm.compose.file=...`). An IDE run doesn't read the pom: without `BM_COMPOSE_FILE`
+the file is found relative to the working directory (`docker-compose.yaml`, i.e. from the repository root, IntelliJ's default). The containers
 are labelled `org.springframework.boot.ignore` (no service connections: both databases are on one server, the
 properties already point to its loopback port). Stage, prod, tests and the images don't use it (the
 dependency is optional and left out of the boot jar). What compose doesn't do for a locally run service:
-Debezium's connectors are registered by `connect-init` only together with the service containers; once a service's
-Flyway migration has created `bm.outbox`, register its connector by hand:
+it doesn't register Debezium's connectors. Once both services have started (their Flyway migrations create `bm.outbox`), run:
 
 ```bash
-for c in author publication; do
-  curl -X PUT -H 'Content-Type: application/json' --data @debezium/$c-outbox-connector.json \
-    http://localhost:8083/connectors/$c-outbox-connector/config
-done
+docker compose up --no-deps connect-init
 ```
 
 The web UI exists in three variants, kept side by side for comparison: `frontend-spa/` (one Angular 22 single-page app)

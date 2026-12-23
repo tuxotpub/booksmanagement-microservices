@@ -36,7 +36,7 @@ x-service-logging: &service-logging
 # Three replicas of each service (so no container_name): Traefik balances over the healthy ones, and each consumes two of
 # the six partitions of each of the other service's topics.
 x-service-deploy: &service-deploy
-  replicas: 1
+  replicas: 3
   resources:   # per replica
     limits: {cpus: "1", memory: 640M}
 

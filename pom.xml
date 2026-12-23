@@ -32,6 +32,8 @@
 		<maven.compiler.release>${java.version}</maven.compiler.release>
 		<!-- environment of `spring-boot:run` (dev, stage or prod; override with -Dspring-boot.run.profiles=...) -->
 		<spring-boot.run.profiles>dev</spring-boot.run.profiles>
+		<!-- compose file `spring-boot:run` starts containers from (passed as BM_COMPOSE_FILE; override with -Dbm.compose.file=...) -->
+		<bm.compose.file>${maven.multiModuleProjectDirectory}/docker-compose.yaml</bm.compose.file>
 
 		<!-- BOMs -->
 		<spring-boot.version>4.2.0</spring-boot.version>
@@ -206,6 +208,11 @@
 					<groupId>org.springframework.boot</groupId>
 					<artifactId>spring-boot-maven-plugin</artifactId>
 					<version>${spring-boot.version}</version>
+					<configuration>
+						<environmentVariables>
+							<BM_COMPOSE_FILE>${bm.compose.file}</BM_COMPOSE_FILE>
+						</environmentVariables>
+					</configuration>
 					<executions>
 						<execution>
 							<id>repackage</id>
