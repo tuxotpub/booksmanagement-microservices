@@ -87,7 +87,7 @@ and both SPAs publish no host ports.
 ## Networks (split by tier; a container joins only the networks it talks on)
 
 `bm-edge` (traefik + frontend-spa + frontend-spa-react), `bm-backend` (traefik + both services, `internal`), `bm-author-data`/`bm-publication-data` (service + `postgres` +
-`connect`, which reads both WALs), `bm-messaging` (kafka-1..3, connect, connect-init, both services), `bm-identity` (keycloak, mailpit,
+`connect`, which reads both WALs), `bm-messaging` (kafka-1..3, connect, connect-init, kafka-ui, both services), `bm-identity` (keycloak, mailpit,
 both services), `bm-keycloak-data` (keycloak + `postgres`, internal) and `socket-proxy`. Traefik is the only bridge between the SPAs and the
 services: no UI container can reach the services, DBs, Kafka or Connect. The data and messaging networks aren't
 `internal` because PostgreSQL, Kafka and Connect publish loopback ports for local tooling (Docker ignores published ports
@@ -116,6 +116,8 @@ Flyway migration), `keycloak` (own login, no access to the other two). Never let
   volumes `kafka-<n>-data` with a fixed `CLUSTER_ID` so the formatted storage is reused; host ports 29092-29094; replication
   factor 3, `min.insync.replicas` 2: one node may be down), `connect` (`quay.io/debezium/connect`, REST on 8083) and `connect-init` (curl: it `PUT`s both outbox
   connector configs once Connect and both services are healthy, then exits).
+- `kafka-ui` (Kafbat UI, pinned) is optional: `docker compose --profile kafka-ui up -d kafka-ui`, 127.0.0.1:`${KAFKA_UI_HTTP_PORT:-8090}`. No
+  login and it can delete topics: never publish it beyond the loopback. Chart: `kafkaUi.enabled` (default false).
 - Both services get `KAFKA_BOOTSTRAP_SERVERS` with all three brokers. `postgres` runs with `wal_level=logical` (compose
   `command`); `connect-init` registers `author-outbox-connector` and `publication-outbox-connector` (`debezium/`) once
   Connect and both services (their Flyway migrations) are healthy.

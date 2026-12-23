@@ -21,9 +21,12 @@
 # tails; it forwards all three to lgtm (grafana/otel-lgtm: OpenTelemetry Collector, Tempo, Prometheus, Loki, Grafana in
 # one container). Traefik exports its spans and metrics to lgtm directly. Grafana on http://localhost:3000
 # (admin/admin), dashboards provisioned from observability/grafana/.
+# Kafka UI (topics, messages, consumer groups, connectors): optional, docker compose --profile kafka-ui up -d kafka-ui,
+# then http://localhost:8090.
 # Networks are split by tier (see networks: at the end).
 # Every container has a CPU and memory limit (deploy.resources.limits), so the stack can't take over the machine: about
 # 16 CPUs and 12.5 GB if all of them hit their limit at once. The memory limits are those of the Helm chart (values.yaml).
+# The optional kafka-ui adds up to 1 CPU and 512 MB.
 
 # Logging of the two services: fluent-bit finds their lines by the tag bm.<service> (the same for all replicas)
 x-service-logging: &service-logging
@@ -428,6 +431,45 @@ services:
     networks:
       - messaging
 
+  # Kafbat UI: topics, messages (keys, headers), consumer groups with their lag, and the Debezium connectors, on
+  # http://localhost:8090. Optional (profile kafka-ui). It has no login and can delete topics and restart
+  # connectors, so it is published on the loopback only, whatever DOCKER_IP says.
+  kafka-ui:
+    container_name: kafka-ui
+    image: ghcr.io/kafbat/kafka-ui:v1.5.1
+    profiles: [kafka-ui]
+    restart: always
+    deploy:
+      resources:
+        limits: {cpus: "1", memory: 512M}
+    environment:
+      KAFKA_CLUSTERS_0_NAME: booksmanagement
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka-1:9092,kafka-2:9092,kafka-3:9092
+      KAFKA_CLUSTERS_0_KAFKACONNECT_0_NAME: connect
+      KAFKA_CLUSTERS_0_KAFKACONNECT_0_ADDRESS: http://connect:8083
+      JAVA_OPTS: -Xms128m -Xmx256m   # must fit into the memory limit
+    ports:
+      - 127.0.0.1:${KAFKA_UI_HTTP_PORT:-8090}:8080
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      kafka-1:
+        condition: service_healthy
+      kafka-2:
+        condition: service_healthy
+      kafka-3:
+        condition: service_healthy
+      connect:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    logging: *logging
+    networks:
+      - messaging
+
   author-service:
     build:
       context: .
@@ -599,7 +641,7 @@ networks:
   #   backend:          traefik + author-service, publication-service
   #   author-data:      author-service, postgres, connect (Debezium reads the WAL)
   #   publication-data: publication-service, postgres, connect (Debezium reads the WAL)
-  #   messaging:        kafka-1..3, connect, connect-init, author-service, publication-service
+  #   messaging:        kafka-1..3, connect, connect-init, kafka-ui, author-service, publication-service
   #   identity:         keycloak, mailpit, both services (token keys)
   #   keycloak-data:    keycloak, postgres
   #   observability:    fluent-bit, lgtm, both services (OTLP to fluent-bit), traefik (OTLP to lgtm)
@@ -612,8 +654,8 @@ networks:
   backend:
     name: bm-backend
     internal: true
-  # Not internal only because the databases, Kafka (29092-29094) and Connect (8083) publish loopback ports for local
-  # tooling (IDE, spring-boot:run); Docker ignores published ports on internal-only containers.
+  # Not internal only because the databases, Kafka (29092-29094), Connect (8083) and kafka-ui (8090) publish
+  # loopback ports for local tooling (IDE, spring-boot:run); Docker ignores published ports on internal-only containers.
   author-data:
     name: bm-author-data
     driver: bridge

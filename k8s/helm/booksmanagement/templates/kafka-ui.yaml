@@ -1,0 +1,89 @@
+{{- /*
+Kafbat UI (kafkaUi.*), the counterpart of compose's optional kafka-ui container: topics, messages, consumer groups and
+the Debezium connectors, on its own host name through the ingress controller. No login: see values.yaml.
+*/}}
+{{- if .Values.kafkaUi.enabled }}
+{{- $u := .Values.kafkaUi }}
+apiVersion: v1
+kind: Service
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "kafka-ui") | nindent 2 }}
+spec:
+  selector:
+    {{- include "bm.selector" "kafka-ui" | nindent 4 }}
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "kafka-ui") | nindent 2 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "bm.selector" "kafka-ui" | nindent 6 }}
+  template:
+    metadata:
+      {{- include "bm.podMetadata" (dict "ctx" $ "name" "kafka-ui" "image" $u.image) | nindent 6 }}
+    spec:
+      {{- include "bm.podDefaults" $ | nindent 6 }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100   # kafkaui
+      containers:
+        - name: kafka-ui
+          image: {{ $u.image }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          env:
+            - name: KAFKA_CLUSTERS_0_NAME
+              value: booksmanagement
+            - name: KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS
+              value: {{ include "bm.kafkaBootstrap" $ | quote }}
+            - name: KAFKA_CLUSTERS_0_KAFKACONNECT_0_NAME
+              value: connect
+            - name: KAFKA_CLUSTERS_0_KAFKACONNECT_0_ADDRESS
+              value: http://connect:8083
+            - name: JAVA_OPTS
+              value: {{ $u.javaOpts | quote }}
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet: {path: /actuator/health, port: http}
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: {path: /actuator/health, port: http}
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            timeoutSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          resources:
+            {{- toYaml $u.resources | nindent 12 }}
+---
+# On its own host name through the ingress controller, e.g. http://kafka-ui.localhost:14200
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "kafka-ui") | nindent 2 }}
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  rules:
+    - host: {{ $u.host }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: kafka-ui
+                port: {name: http}
+{{- end }}

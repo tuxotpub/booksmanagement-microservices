@@ -134,6 +134,7 @@ somewhere else. The first time takes several minutes (it downloads and builds a 
 | API documentation (publication-service) | http://publication-service.localhost:4200/swagger-ui.html |
 | Traefik dashboard | http://localhost:8080/dashboard/ (second website's Traefik: http://localhost:8088/dashboard/) |
 | Grafana: logs, metrics and traces of both services (user `admin`, password `admin`) | http://localhost:3000 |
+| Kafka UI: topics, messages, consumer groups, connectors (optional: `docker compose --profile kafka-ui up -d kafka-ui`) | http://localhost:8090 |
 
 The API documentation shows the reading part ("Catalog", open to everyone). The description of the changing part is
 for librarians only, so the API documentation page cannot load it ("Administration" in the list at the top right

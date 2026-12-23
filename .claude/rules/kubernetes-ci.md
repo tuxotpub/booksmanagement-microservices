@@ -29,6 +29,8 @@ CORS headers, the realm's origins). Agent `deployment-parity-checker`.
 - The `connect-init` Job registers the connectors of `files/debezium` (symlinks to `debezium/`).
 - Kafka: StatefulSet `kafka-broker` (`kafka.replicas`, at least 3, else the chart fails), pods addressed as
   `kafka-broker-<n>.kafka-headless` (helper `bm.kafkaBootstrap`), node id from the pod ordinal, static controller quorum.
+- Kafka UI: `templates/kafka-ui.yaml` (`kafkaUi.*`, off by default, no login), Ingress `kafka-ui.localhost`; its NetworkPolicy
+  rules (ingress controller → `kafka-ui` → `kafka`, `connect`) exist only when enabled.
 - Fixed resource names (one release per namespace): `debezium/*.json` and the realm refer to `postgres`, `mailpit`, ….
   `files/` holds symlinks to `keycloak/realm-booksmanagement.json` and `debezium/*.json` (no copies). The chart
   substitutes the connectors' DB credentials.

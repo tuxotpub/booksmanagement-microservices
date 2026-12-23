@@ -28,6 +28,7 @@ Contained building blocks::
 | author_db / publication_db | PostgreSQL 17 | Schemas `bm` (data, `outbox`, `reply_outbox`) and `bm_aud` (Envers revisions) per service. Both databases, and Keycloak's, are on one server (`postgres`).
 | Debezium Connect | Kafka Connect + Outbox Event Router | Streams both services' `bm.outbox` INSERTs from the WAL to `author.events` and `publication.events` (one connector per service).
 | Kafka | Apache Kafka 4 (KRaft), 3 nodes | Topics `author.events`, `publication.events` (changes), `author.replies`, `publication.replies` (saga replies) and a `.DLT` for each; 3 replicas, 2 in sync for a write.
+| Kafka UI (optional) | Kafbat UI | Development tool: topics, messages, consumer groups, Debezium connectors. Off by default, no login.
 | Keycloak (+ database `keycloak`) | Keycloak 26, PostgreSQL | Realm `booksmanagement`: users, the role `librarian`, clients, tokens.
 | Mailpit | Mailpit | SMTP sink + web inbox for development.
 | Fluent Bit | Fluent Bit | The services' only telemetry endpoint: receives traces and metrics (OTLP), tails their JSON logs, forwards all three to lgtm.

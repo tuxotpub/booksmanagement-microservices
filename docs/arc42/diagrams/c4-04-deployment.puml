@@ -28,6 +28,7 @@ Deployment_Node(host, "Docker host", "Linux, Docker Compose") {
     ContainerQueue(kafka, "kafka-1, kafka-2, kafka-3", "apache/kafka 4.1 (KRaft)", "3 brokers + controllers; volumes kafka-<n>-data")
     Container(connect, "connect", "debezium/connect 3.4", "Outbox Event Router")
     Container(cinit, "connect-init", "curl", "registers both connectors, exits")
+    Container(kui, "kafka-ui", "Kafbat UI", "optional (profile kafka-ui); 127.0.0.1:8090")
   }
   Deployment_Node(idnet, "bm-identity", "network") {
     Container(kc, "keycloak", "Keycloak 26", ":8180")
@@ -60,6 +61,8 @@ Rel(connect, kafka, "events")
 Rel(as, kafka, "consume, send replies")
 Rel(ps, kafka, "consume, send replies")
 Rel(cinit, connect, "PUT connector config")
+Rel(kui, kafka, "topics, consumer groups")
+Rel(kui, connect, "connectors")
 Rel(as, kc, "JWKS")
 Rel(ps, kc, "JWKS")
 Rel(kc, pg, "JDBC (keycloak)")

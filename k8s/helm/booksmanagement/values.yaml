@@ -127,6 +127,18 @@ connect:
   init:
     image: curlimages/curl:8.17.0
 
+# Kafbat UI (templates/kafka-ui.yaml, compose: kafka-ui, profile kafka-ui): topics, messages, consumer groups and the
+# Debezium connectors at http://<host>:14200. Off by default: it has no login and can delete topics and restart
+# connectors, so enable it only where the ingress controller is private (kind: loopback).
+kafkaUi:
+  enabled: false
+  image: ghcr.io/kafbat/kafka-ui:v1.5.1
+  host: kafka-ui.localhost
+  javaOpts: -Xms128m -Xmx256m
+  resources:
+    requests: {cpu: 50m, memory: 384Mi}
+    limits: {memory: 512Mi}
+
 # The Spring Boot services. The key is the Service name.
 services:
   # environment = Spring profile of both services: dev (demo data, every request traced), stage (no demo data) or

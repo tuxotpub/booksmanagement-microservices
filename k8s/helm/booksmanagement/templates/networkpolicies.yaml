@@ -7,6 +7,7 @@ Who may connect to whom, the counterpart of compose's tier networks (ingress sid
   connect            -> postgres, kafka
   kafka              -> kafka (replication 9092, controller quorum 9093)
   connect-init       -> connect, both services (readiness)
+  ingress controller -> kafka-ui -> kafka, connect, if kafkaUi.enabled
   keycloak           -> postgres, mailpit (SMTP)
   anyone             -> keycloak:8080, mailpit:8025 (the browser, via their node ports)
   both services      -> fluent-bit (OTLP 4318), if observability.enabled
@@ -17,6 +18,11 @@ Probes come from the kubelet on the node and are not subject to these policies.
 {{- $ingressNs := .Values.networkPolicies.ingressControllerNamespace }}
 {{- $kafkaClients := list }}
 {{- range $name, $svc := .Values.services.instances }}{{ if $svc.kafka }}{{ $kafkaClients = append $kafkaClients $name }}{{ end }}{{ end }}
+{{- $connectClients := list "connect-init" }}
+{{- if .Values.kafkaUi.enabled }}
+{{- $kafkaClients = append $kafkaClients "kafka-ui" }}
+{{- $connectClients = append $connectClients "kafka-ui" }}
+{{- end }}
 {{- /* name -> (port, sources); a source list "*" = anyone, "ingress" / "mfe-ingress" = the namespace of the
        application's / the micro-frontends' ingress controller */}}
 {{- $rules := dict
@@ -26,10 +32,13 @@ Probes come from the kubelet on the node and are not subject to these policies.
       "authors-mfe" (dict "ports" (list 80) "from" (list "mfe-ingress"))
       "publications-mfe" (dict "ports" (list 80) "from" (list "mfe-ingress"))
       "kafka" (dict "ports" (list 9092) "from" (append $kafkaClients "connect"))
-      "connect" (dict "ports" (list 8083) "from" (list "connect-init"))
+      "connect" (dict "ports" (list 8083) "from" $connectClients)
       "keycloak" (dict "ports" (list 8080) "from" (list "*"))
       "postgres" (dict "ports" (list 5432) "from" (concat (keys .Values.services.instances | sortAlpha) (list "connect" "keycloak")))
       "mailpit" (dict "ports" (list 8025) "from" (list "*")) }}
+{{- if .Values.kafkaUi.enabled }}
+{{- $_ := set $rules "kafka-ui" (dict "ports" (list 8080) "from" (list "ingress")) }}
+{{- end }}
 {{- if .Values.observability.enabled }}
 {{- $_ := set $rules "fluent-bit" (dict "ports" (list 4318) "from" (keys .Values.services.instances | sortAlpha)) }}
 {{- $_ := set $rules "lgtm" (dict "ports" (list 3000 3100 4318) "from" (list "ingress" "fluent-bit")) }}

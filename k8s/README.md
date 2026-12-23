@@ -42,6 +42,7 @@ so only rebuilt images roll their pods.
 | Traefik dashboard | http://localhost:18080/dashboard/ | http://localhost:8080/dashboard/ |
 | Kubernetes dashboard (Headlamp) | http://localhost:18090 | – |
 | Grafana (logs, metrics, traces; `admin`/`admin`) | http://grafana.localhost:14200 | http://localhost:3000 |
+| Kafka UI (Kafbat; optional, no login) | http://kafka-ui.localhost:14200 (`kafkaUi.enabled=true`) | http://localhost:8090 (`--profile kafka-ui`) |
 | Docker dashboard (Portainer) | – | https://localhost:9443 (`docker-compose.tools.yaml`) |
 
 Same demo login as compose: `librarian@bm.local` / `librarian`.
@@ -116,6 +117,7 @@ http://argocd.localhost:14200 (through the application's Traefik), user `admin`,
 | `kafka-1`, `kafka-2`, `kafka-3` | StatefulSet `kafka-broker` (KRaft, `kafka.replicas: 3`, the minimum; each pod broker and controller with its own volume, fixed `CLUSTER_ID`), headless Service `kafka-headless`, PodDisruptionBudget (one node at a time) |
 | `connect` | Deployment (offsets/configs in Kafka topics) |
 | `connect-init` | Job `connect-init-<revision>`. It waits for Connect and both services' readiness, then `PUT`s both outbox connectors (`author`, `publication`) |
+| `kafka-ui` (profile `kafka-ui`) | Deployment + Ingress `kafka-ui.localhost`, off by default: `HELM_ARGS="--set kafkaUi.enabled=true" k8s/kind/up.py` (Argo CD: `kafkaUi.enabled` in `argocd/envs/<env>.yaml`). No login, so only for a private ingress |
 | `keycloak`, `mailpit` | Deployments, NodePort Services (own origins, not behind the ingress, as in compose) |
 | `author-service`, `publication-service` (3 replicas each) | Deployments (`services.replicas: 3`, the minimum), a PodDisruptionBudget each (one pod at a time); probes on `/actuator/health/liveness` and `/readiness`. Graceful shutdown: a 5s `preStop` sleep, then SIGTERM, `terminationGracePeriodSeconds: 45` (values `services.preStopSleepSeconds`/`terminationGracePeriodSeconds`). Both get `KAFKA_BOOTSTRAP_SERVERS` |
 | `frontend-spa` | Deployment, behind the ingress (`/`) |
