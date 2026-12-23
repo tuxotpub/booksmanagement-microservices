@@ -60,6 +60,10 @@
             },
             "development": {
               "buildTarget": "books-manager:build:development"
+            },
+            "gateway": {
+              "buildTarget": "books-manager:build:development",
+              "proxyConfig": "proxy.gateway.conf.json"
             }
           },
           "defaultConfiguration": "development",

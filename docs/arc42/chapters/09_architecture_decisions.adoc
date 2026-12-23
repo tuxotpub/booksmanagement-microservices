@@ -50,16 +50,17 @@ Authors cannot maintain their own data; a librarian does it for them.
 
 == ADR-6: Traefik as API gateway and network segmentation by tier
 
-Decision:: Traefik routes `/api/*` and the SPA, adds CORS (for the MFE) and security headers; Docker networks per tier; Docker API
+Decision:: Traefik routes `/api/*`, adds CORS (for the UIs) and security headers; Docker networks per tier; Docker API
 only via a read-only socket proxy.
-Consequences:: Single entry point for the APIs and the SPA (the micro-frontends have their own Traefik, ADR-7),
+Consequences:: Single entry point for the APIs (the UIs are hosted outside it, ADR-7),
 services without host ports, small blast radius. New containers need labels and
 the right networks.
 
 == ADR-7: Two UI variants (SPA and micro-frontends) side by side
 
-NOTE: Extended since: `frontend-spa-react` is a third variant, the SPA in React 19 + MUI 9, hosted like `frontend-spa`
-on its own host name. UI changes are now made three times.
+NOTE: Extended since: `frontend-spa-react` is a third variant, the SPA in React 19 + MUI 9; UI changes are now
+made three times. All three are now hosted the same way, outside the gateway and in the one compose project, each by its
+own nginx on its own port; the micro-frontends' own Traefik was removed (the shell's nginx proxies to the remotes).
 
 Decision:: Keep `frontend-spa` and `frontend-mfe` functionally identical, hosted the two usual ways (SPA behind the
 gateway vs. MFE as a separately deployed project with its own Traefik, calling the API cross-origin with CORS).
@@ -93,7 +94,7 @@ unauthenticated gRPC port that relies on network isolation (Kafka had the same t
 Context:: The stack runs on Kubernetes (Helm chart) next to Docker Compose; GitHub and GitLab pipelines should
 deploy it without holding cluster credentials, and the deployed state should be reviewable and reversible.
 Decision:: The pipelines push images tagged with the commit and commit that tag into a per-pipeline values file
-(`k8s/argocd/envs/<env>.yaml`); Argo CD pulls the repository and syncs an app of apps (Traefik twice, then the
+(`k8s/argocd/envs/<env>.yaml`); Argo CD pulls the repository and syncs an app of apps (Traefik, then the
 chart) with automated sync, prune and self-heal. The shared pipeline logic is in `ci/*.py`.
 Consequences:: Git is the deployment record (rollback = revert the deploy commit); no cluster access from CI; the
 pipelines need write access to the repository (GitLab: a project access token). The chart must render with

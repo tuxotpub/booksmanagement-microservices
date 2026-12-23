@@ -7,10 +7,14 @@ name: booksmanagement
 nodes:
   - role: control-plane
     extraPortMappings:
-      # Traefik "web" (ingress): the SPA and /api                 (compose: 4200)
+      # Traefik "web" (ingress): /api                             (compose: 4200)
       - {containerPort: 30080, hostPort: 14200, listenAddress: 127.0.0.1}
-      # the micro-frontends' own Traefik (release traefik-mfe)    (compose: 4300)
+      # the micro-frontends' shell                                 (compose: 4300)
       - {containerPort: 30300, hostPort: 14300, listenAddress: 127.0.0.1}
+      # the Angular SPA                                            (compose: 4400)
+      - {containerPort: 30400, hostPort: 14400, listenAddress: 127.0.0.1}
+      # the React SPA                                              (compose: 4500)
+      - {containerPort: 30500, hostPort: 14500, listenAddress: 127.0.0.1}
       # Keycloak                                                   (compose: 8180)
       - {containerPort: 30180, hostPort: 18180, listenAddress: 127.0.0.1}
       # Mailpit web UI                                             (compose: 8025)

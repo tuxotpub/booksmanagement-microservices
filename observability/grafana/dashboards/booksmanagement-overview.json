@@ -528,7 +528,7 @@
           "legendFormat": "{{service}} {{code}}"
         }
       ],
-      "description": "Traefik's own metrics (OTLP), including the SPA's static files"
+      "description": "Traefik's own metrics (OTLP): the API requests (the UIs' static files don't pass the gateway)"
     },
     {
       "type": "row",

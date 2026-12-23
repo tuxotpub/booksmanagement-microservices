@@ -56,7 +56,7 @@ Per layer, mirroring the main packages:
 - `BooksManagementIT` (failsafe, `*IT`) is a `@SpringBootTest(webEnvironment = NONE)` on `E2eTestConfiguration`. There is
   no application, only `Playwright`/`Browser` beans, `E2eProperties` (`e2e.*`) and `BooksApi` = a `RestClient` on
   `e2e.api-url` (default `http://localhost:4200/api`) for set-up, checks and clean-up. `e2e.base-url` = the UI under
-  test, default the SPA on `http://localhost:4200`.
+  test, default the Angular SPA on `http://localhost:4400` (MFE :4300).
 - It needs the compose stack (Kafka, Debezium and both outbox relays for the saga test). Each test gets its own
   `BrowserContext`, uses a random suffix for names/emails/ISBNs, deletes what it created, and writes a trace to
   `target/playwright-traces`.

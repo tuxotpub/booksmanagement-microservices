@@ -6,16 +6,15 @@ title Deployment – Docker Compose host (local / staging)
 Person(user, "User", "Browser")
 
 Deployment_Node(host, "Docker host", "Linux, Docker Compose") {
-  Deployment_Node(mfeproj, "compose project bm-mfe (docker-compose.mfe.yaml)", "network bm-mfe") {
-    Container(mtraefik, "mfe-traefik", "Traefik v3, file provider", ":4300; dashboard 127.0.0.1:8088")
-    Container(shell, "shell", "nginx")
+  Deployment_Node(ui, "bm-ui", "network") {
+    Container(spa, "frontend-spa", "nginx", ":4400")
+    Container(rspa, "frontend-spa-react", "nginx", ":4500")
+    Container(shell, "shell", "nginx", ":4300")
     Container(amfe, "authors-mfe", "nginx")
     Container(pmfe, "publications-mfe", "nginx")
   }
   Deployment_Node(edge, "bm-edge", "network") {
-    Container(traefik, "traefik", "Traefik v3", ":4200 SPAs + /api; dashboard 127.0.0.1:8080")
-    Container(spa, "frontend-spa", "nginx")
-    Container(rspa, "frontend-spa-react", "nginx", "host react.localhost")
+    Container(traefik, "traefik", "Traefik v3", ":4200 /api; dashboard 127.0.0.1:8080")
   }
   Deployment_Node(backend, "bm-backend", "network, internal") {
     Container(as, "author-service", "JRE 25 alpine, AOT cache")
@@ -41,16 +40,18 @@ Deployment_Node(host, "Docker host", "Linux, Docker Compose") {
   Deployment_Node(sp, "socket-proxy", "network, internal") {
     Container(proxy, "socket-proxy", "docker-socket-proxy", "read-only CONTAINERS/EVENTS")
   }
+  Deployment_Node(tools, "bm-tools", "network") {
+    Container(port, "portainer", "Portainer CE", "optional (profile tools); 127.0.0.1:9443")
+  }
 }
 
-Rel(user, traefik, "SPAs + /api (MFE pages call it cross-origin, CORS)", ":4200")
-Rel(user, mtraefik, "MFE", ":4300")
-Rel(mtraefik, shell, "/")
+Rel(user, spa, "SPA", ":4400")
+Rel(user, rspa, "React SPA", ":4500")
+Rel(user, shell, "MFE", ":4300")
+Rel(user, traefik, "/api (the UIs' pages call it cross-origin, CORS)", ":4200")
 Rel(user, kc, "OIDC", ":8180")
-Rel(traefik, spa, "/")
-Rel(traefik, rspa, "/ (react.localhost)")
-Rel(mtraefik, amfe, "/mfe/authors/")
-Rel(mtraefik, pmfe, "/mfe/publications/")
+Rel(shell, amfe, "/mfe/authors/")
+Rel(shell, pmfe, "/mfe/publications/")
 Rel(traefik, as, "/api/authors, /api/admin/authors")
 Rel(traefik, ps, "/api/books, /api/admin/books")
 Rel(traefik, proxy, "Docker API")

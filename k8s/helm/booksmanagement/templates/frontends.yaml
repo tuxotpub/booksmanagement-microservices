@@ -1,20 +1,21 @@
 {{- /*
-Three variants of the same UI, hosted in the two usual ways (as in compose):
-  SPA (frontend-spa):       behind the ingress (publicUrls.app): same origin as /api, no CORS.
-  React SPA (frontend-spa-react): the same, on its own host name (publicUrls.react).
-  micro-frontends (shell):  NOT behind the application's ingress: their own ingress controller (a second Traefik,
-                            class ingress.mfeClassName, publicUrls.mfe) routes /mfe/<name>/ to the remotes (prefix
-                            stripped) and / to the shell; the browser calls the APIs cross-origin at
-                            publicUrls.app/api (api-cors middleware).
+Three variants of the same UI (as in compose). None is behind the ingress (the API gateway): each is served by its own
+nginx on its own NodePort (publicUrls.spa, .react, .mfe), and the browser calls the APIs cross-origin at
+publicUrls.api/api (api-cors middleware).
+  SPA (frontend-spa), React SPA (frontend-spa-react)
+  micro-frontends (shell): the shell's nginx also proxies /mfe/<name>/ to the remotes (ClusterIP Services). It resolves
+                           their names itself and ignores resolv.conf's search domains: fully qualified names.
 The remotes only serve their files (GET / is a 404 there): their probes use /remoteEntry.json.
 */}}
 {{- $fe := .Values.frontends }}
+{{- $env := dict "BM_API_URL" (printf "%s/api" .Values.publicUrls.api) "BM_AUTH_URL" .Values.publicUrls.keycloak }}
+{{- $shellEnv := merge (dict
+      "BM_AUTHORS_MFE_URL" (printf "http://authors-mfe.%s.svc.cluster.local" .Release.Namespace)
+      "BM_PUBLICATIONS_MFE_URL" (printf "http://publications-mfe.%s.svc.cluster.local" .Release.Namespace)) $env }}
 {{- $nginx := list
-      (dict "name" "frontend-spa" "image" $fe.spa.image "env" (dict "BM_AUTH_URL" .Values.publicUrls.keycloak))
-      (dict "name" "frontend-spa-react" "image" $fe.spaReact.image "env" (dict "BM_AUTH_URL" .Values.publicUrls.keycloak))
-      (dict "name" "shell" "image" $fe.shell.image "env" (dict
-          "BM_API_URL" (printf "%s/api" .Values.publicUrls.app)
-          "BM_AUTH_URL" .Values.publicUrls.keycloak))
+      (dict "name" "frontend-spa" "image" $fe.spa.image "env" $env "nodePort" .Values.nodePorts.spa)
+      (dict "name" "frontend-spa-react" "image" $fe.spaReact.image "env" $env "nodePort" .Values.nodePorts.react)
+      (dict "name" "shell" "image" $fe.shell.image "env" $shellEnv "nodePort" .Values.nodePorts.mfe)
       (dict "name" "authors-mfe" "image" $fe.authorsMfe.image "env" dict "probe" "/remoteEntry.json")
       (dict "name" "publications-mfe" "image" $fe.publicationsMfe.image "env" dict "probe" "/remoteEntry.json") }}
 {{- range $app := $nginx }}
@@ -23,12 +24,18 @@ kind: Service
 metadata:
   {{- include "bm.metadata" (dict "ctx" $ "name" $app.name) | nindent 2 }}
 spec:
+  {{- if $app.nodePort }}
+  type: NodePort
+  {{- end }}
   selector:
     {{- include "bm.selector" $app.name | nindent 4 }}
   ports:
     - name: http
       port: 80
       targetPort: http
+      {{- with $app.nodePort }}
+      nodePort: {{ . }}
+      {{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment

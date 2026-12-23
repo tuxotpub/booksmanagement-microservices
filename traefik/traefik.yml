@@ -6,8 +6,8 @@ global:
   sendAnonymousUsage: false
 
 entryPoints:
-  # Public entry point: the APIs and the SPA (published on the host as :4200 by default). The micro-frontends are
-  # served outside this gateway (the shell's own nginx, :4300) and call the APIs cross-origin (api-cors middleware).
+  # Public entry point: the APIs only (published on the host as :4200 by default). The UIs are served outside this
+  # gateway, by their own nginx (:4300, :4400, :4500), and call the APIs cross-origin (api-cors middleware).
   web:
     address: ":80"
   # Dashboard, API and /ping (healthcheck): published on the host's loopback only.
@@ -24,9 +24,9 @@ providers:
     endpoint: "tcp://socket-proxy:2375"
     # Only containers with traefik.enable=true are routed (no accidental exposure of databases, Kafka, ...).
     exposedByDefault: false
-    # Default network to reach containers over: the UI tier. The services override it with the label
-    # traefik.docker.network=bm-backend (Traefik is on bm-edge, bm-backend and the socket proxy's network).
-    network: bm-edge
+    # Network to reach the containers over (the services are on several). A container that isn't on it needs the label
+    # traefik.docker.network.
+    network: bm-backend
 
 api:
   dashboard: true

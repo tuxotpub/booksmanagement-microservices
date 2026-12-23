@@ -1,24 +1,24 @@
-# Books management on Kubernetes (the counterpart of docker-compose.yaml and docker-compose.mfe.yaml; see
-# k8s/README.md).
+# Books management on Kubernetes (the counterpart of docker-compose.yaml; see k8s/README.md).
 #
 # One release per namespace: the resources have fixed names (postgres, kafka, keycloak, mailpit, ...) like the
 # compose services, because the Debezium connector configs (debezium/*.json) and the realm (keycloak/, SMTP host
 # "mailpit") refer to those host names.
 #
 # The defaults fit the kind cluster of k8s/kind/ (host ports = compose ports + 10000, so both stacks can run side by
-# side). Keycloak gets publicUrls.app, .mfe and .react as BM_SPA_ORIGIN/BM_MFE_ORIGIN/BM_REACT_ORIGIN, which the realm file
+# side). Keycloak gets publicUrls.spa, .mfe and .react as BM_SPA_ORIGIN/BM_MFE_ORIGIN/BM_REACT_ORIGIN, which the realm file
 # (keycloak/realm-booksmanagement.json) uses as bm-ui's redirect URIs / web origins: other origins need no realm edit,
 # but Keycloak imports the realm on its first start only.
 
 # Where the browser reaches the stack (origins, no trailing slash).
 publicUrls:
-  # ingress controller (Traefik): the SPA and /api/authors, /api/books (+ /api/admin/...)
+  # ingress controller (Traefik), the API gateway: /api/authors, /api/books (+ /api/admin/...)
   # (compose: http://localhost:4200)
-  app: http://localhost:14200
-  # the micro-frontends, behind their own ingress controller (compose: http://localhost:4300)
+  api: http://localhost:14200
+  # the UIs, not behind the ingress (NodePorts below): the micro-frontends' shell (compose: http://localhost:4300), the
+  # Angular SPA (compose: http://localhost:4400) and the React SPA (compose: http://localhost:4500)
   mfe: http://localhost:14300
-  # the React SPA, behind the same ingress controller on its own host name (compose: http://react.localhost:4200)
-  react: http://react.localhost:14200
+  spa: http://localhost:14400
+  react: http://localhost:14500
   # Keycloak, its own origin = the tokens' issuer (compose: http://localhost:8180)
   keycloak: http://localhost:18180
 
@@ -26,6 +26,9 @@ publicUrls:
 nodePorts:
   keycloak: 30180
   mailpit: 30025
+  mfe: 30300
+  spa: 30400
+  react: 30500
 
 imagePullPolicy: IfNotPresent
 
@@ -45,11 +48,8 @@ imageIds: {}
 
 ingress:
   className: traefik
-  # the micro-frontends' own ingress controller (k8s/kind/traefik-mfe-values.yaml): the shell and the remotes
-  mfeClassName: traefik-mfe
-  # Traefik Middleware resources (traefik.io/v1alpha1: CORS for the micro-frontends, security headers, gzip, the
-  # remotes' /mfe/<name> prefix), like the middlewares in compose. Needs Traefik's CRDs: without them the remotes get
-  # the prefixed paths and the micro-frontends don't load.
+  # Traefik Middleware resources (traefik.io/v1alpha1: CORS for the UIs, security headers, gzip), like the middlewares in
+  # compose. Needs Traefik's CRDs: without them the browser blocks the UIs' API calls (no CORS headers).
   traefikMiddlewares: true
   # whole service (Swagger UI, actuator) on its own host name, e.g. http://author-service.localhost:14200
   serviceHosts: true
@@ -57,10 +57,8 @@ ingress:
 # NetworkPolicies mirroring the compose networks (who may connect to whom). kind's default CNI enforces them.
 networkPolicies:
   enabled: true
-  # namespace of the ingress controller (the only way in to the services and the SPA)
+  # namespace of the ingress controller (the only way in to the services)
   ingressControllerNamespace: traefik
-  # namespace of the micro-frontends' ingress controller (the only way in to the shell and the remotes)
-  mfeIngressControllerNamespace: traefik-mfe
 
 persistence:
   # empty = the cluster's default StorageClass (kind: local-path "standard")

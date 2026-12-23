@@ -42,9 +42,9 @@ The app is split into a few small programs that talk to each other. Here is the 
           │
           ▼
    Web page            ──── login ────►  Keycloak (login server)
-          │
+          │  asks for data
           ▼
-   Traefik (the front door: sends each request to the right place)
+   Traefik (the front door of the backend: sends each request to the right program)
           │
     ┌─────┴──────────────┐
     ▼                    ▼
@@ -64,14 +64,14 @@ What each part is:
 | **author-service** | Program that stores and manages authors. Addresses in code: `/api/authors` (reading, open to everyone) and `/api/admin/authors` (changing, librarians only). |
 | **publication-service** | Program that stores and manages books. Addresses in code: `/api/books` (reading, open to everyone) and `/api/admin/books` (changing, librarians only). |
 | **booksmanagement-common** | Shared code that both programs use (error messages, logging, security). |
-| **frontend-spa** | The website you click on. |
-| **frontend-spa-react** | The *same* website, written with React and Material UI instead of Angular. In Docker: http://react.localhost:4200. |
-| **frontend-mfe** | The *same* website, built in a different way (split into small pieces). Kept for comparison. |
+| **frontend-spa** | The website you click on. In Docker: http://localhost:4400. |
+| **frontend-spa-react** | The *same* website, written with React and Material UI instead of Angular. In Docker: http://localhost:4500. |
+| **frontend-mfe** | The *same* website, built in a different way (split into small pieces). Kept for comparison. In Docker: http://localhost:4300. |
 | **PostgreSQL** | The databases. Each service has its own (in Docker Compose they all run in one PostgreSQL container). |
 | **Kafka** | A message system. Each service uses it to tell the other about changes, and to answer them. |
 | **Debezium** | A helper that reads new change messages from each database and puts them into Kafka. (The answers are sent by the services themselves.) |
 | **Keycloak** | The login server. It handles login and passwords. Only librarians log in. |
-| **Traefik** | The "front door". Requests for the website and the APIs arrive here and are sent to the right program. (The micro-frontend website has its own Traefik.) |
+| **Traefik** | The "front door". The websites ask it for data (the APIs), and it sends each request to the right program. The websites themselves are not behind it: each has its own address. |
 | **Mailpit** | A fake email inbox. Emails sent by the app (for example "reset your password") land here, not in a real inbox. |
 
 ### Why two services and two databases?
@@ -116,23 +116,22 @@ You do **not** need to install Maven: the project brings its own (`./mvnw`).
 From the project folder:
 
 ```bash
-docker compose up -d --build                              # the app: services, databases, login, the website
-docker compose -f docker-compose.mfe.yaml up -d --build   # the second version of the website (optional)
+docker compose up -d --build     # everything: services, databases, login, the three versions of the website
 ```
 
-The second version of the website is a separate set of programs with its own "front door", as if it were hosted
-somewhere else. The first time takes several minutes (it downloads and builds a lot). When it's done, open:
+The first time takes several minutes (it downloads and builds a lot). When it's done, open:
 
 | What | Address |
 |---|---|
-| The website | http://localhost:4200 |
-| The website, React version | http://react.localhost:4200 |
-| The website, second version (micro-frontends, needs `docker-compose.mfe.yaml`) | http://localhost:4300 |
+| The website | http://localhost:4400 |
+| The website, React version | http://localhost:4500 |
+| The website, micro-frontends version | http://localhost:4300 |
+| The APIs (through Traefik) | http://localhost:4200/api/authors, http://localhost:4200/api/books |
 | Login server admin (user `admin`, password `admin`) | http://localhost:8180/admin |
 | Fake email inbox | http://localhost:8025 |
 | API documentation (author-service) | http://author-service.localhost:4200/swagger-ui.html |
 | API documentation (publication-service) | http://publication-service.localhost:4200/swagger-ui.html |
-| Traefik dashboard | http://localhost:8080/dashboard/ (second website's Traefik: http://localhost:8088/dashboard/) |
+| Traefik dashboard | http://localhost:8080/dashboard/ |
 | Grafana: logs, metrics and traces of both services (user `admin`, password `admin`) | http://localhost:3000 |
 | Kafka UI: topics, messages, consumer groups, connectors (optional: `docker compose --profile kafka-ui up -d kafka-ui`) | http://localhost:8090 |
 
@@ -156,7 +155,6 @@ docker compose ps              # what's running?
 docker compose logs -f author-service   # show the logs of one program
 docker compose down            # stop everything (your data is kept)
 docker compose down -v         # stop everything AND delete all data (fresh start)
-docker compose -f docker-compose.mfe.yaml down   # stop the second website
 ```
 
 ### Option B: run one service alone (fast, for backend work)
@@ -189,7 +187,8 @@ npm start          # http://localhost:4200
 ```
 
 The website needs the two services running on ports 8081 and 8082 (Option B, once per service). Port 4200 is also
-the Docker setup's (Option A): stop that first (`docker compose down`), or start with `npx ng serve --port 4201`.
+the Docker setup's (Option A): stop that first (`docker compose down`), or move it with
+`BM_HTTP_PORT=4280 docker compose up -d` and use it as the backend: `npm run start:gateway` (no Option B needed).
 More details: [frontend-spa/README.md](frontend-spa/README.md), [frontend-spa-react/README.md](frontend-spa-react/README.md)
 (the React version: same commands, `npm start` also on :4200) and [frontend-mfe/README.md](frontend-mfe/README.md).
 
@@ -197,7 +196,7 @@ More details: [frontend-spa/README.md](frontend-spa/README.md), [frontend-spa-re
 
 The same app on a small Kubernetes cluster inside Docker ([kind](https://kind.sigs.k8s.io/)), installed with a Helm
 chart. You need `kind`, `kubectl`, `helm` and Python 3 on top of Docker. It can run next to Option A: the addresses are the
-same with 1 in front of the port (http://localhost:14200, http://localhost:14300, http://localhost:18180, …).
+same with 1 in front of the port (http://localhost:14400, http://localhost:14300, http://localhost:18180, …).
 
 ```bash
 k8s/kind/up.py      # create the cluster and install everything (run it again after a code change)
@@ -231,10 +230,10 @@ Details: [docs/technical-reference.md](docs/technical-reference.md#observability
 
 ### A dashboard for your Docker containers
 
-Portainer, a web UI for Docker (an alternative to Docker Desktop), is optional and separate from the app:
+Portainer, a web UI for Docker (an alternative to Docker Desktop), is optional; it only starts when you ask for it:
 
 ```bash
-docker compose -f docker-compose.tools.yaml up -d     # then open https://localhost:9443
+docker compose --profile tools up -d portainer     # then open https://localhost:9443
 ```
 
 ---
@@ -287,9 +286,7 @@ booksmanagement/
 ├── .github/workflows/       GitHub Actions pipeline
 ├── .gitlab-ci.yml           GitLab CI/CD pipeline
 ├── Jenkinsfile              Jenkins pipeline (deploys with Docker Compose to a staging server)
-├── docker-compose.yaml      Starts all programs together (except the second website)
-├── docker-compose.mfe.yaml  Starts the second website (micro-frontends) with its own front door
-├── docker-compose.tools.yaml  Optional tools (Portainer)
+├── docker-compose.yaml      Starts all programs together (optional ones with --profile)
 └── docs/                    More detailed documentation
 ```
 

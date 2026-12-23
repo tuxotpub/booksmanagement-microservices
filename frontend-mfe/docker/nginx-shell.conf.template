@@ -1,0 +1,59 @@
+# The shell (host): the single origin of the micro-frontends, on its own host port (../../docker-compose.yaml), outside the
+# API gateway. It serves its own static files and proxies /mfe/<name>/ to the remote containers (prefix stripped), so
+# shell and remotes are same-origin. The browser calls the APIs cross-origin at BM_API_URL (config.js,
+# docker/bm-config.py); the gateway (Traefik) answers CORS.
+# A template: the nginx image's entrypoint fills in ${...} (environment variables, see ../Dockerfile) at start.
+
+# Always fetch the current manifest, runtime config and entry point; hashed bundles can be cached. (An empty value sends
+# no header; the remotes set their own.)
+map $uri $cache_control {
+    /index.html               no-cache;
+    /config.js                no-cache;
+    /federation.manifest.json no-cache;
+    default                   "";
+}
+
+server {
+    listen 80;
+    server_name _;
+    root /usr/share/nginx/html;
+    index index.html;
+    server_tokens off;
+
+    # On every response, whatever location answers it: locations must not use add_header themselves (they would lose these).
+    # SAMEORIGIN, not DENY: Keycloak's silent SSO check loads silent-check-sso.html in an iframe of the UI itself (other
+    # sites still can't frame it).
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Frame-Options SAMEORIGIN always;
+    add_header Referrer-Policy strict-origin-when-cross-origin always;
+    add_header Cache-Control $cache_control;
+
+    gzip on;
+    gzip_vary on;
+    gzip_min_length 1024;
+    gzip_types text/css text/javascript application/javascript application/json image/svg+xml;
+
+    # The remotes. The variables make nginx resolve the names per request (not at start): the shell starts without them,
+    # and one that is down answers 502 (the shell then shows its "not available" page).
+    resolver ${NGINX_LOCAL_RESOLVERS} valid=10s;
+    location /mfe/authors/ {
+        set $remote ${BM_AUTHORS_MFE_URL};
+        rewrite ^/mfe/authors/(.*)$ /$1 break;
+        proxy_pass $remote;
+    }
+    location /mfe/publications/ {
+        set $remote ${BM_PUBLICATIONS_MFE_URL};
+        rewrite ^/mfe/publications/(.*)$ /$1 break;
+        proxy_pass $remote;
+    }
+
+    # Any other /mfe/ path is no known remote: answer 404 ("not available" too), not the SPA fallback's index.html.
+    location /mfe/ {
+        return 404;
+    }
+
+    # SPA fallback so Angular routes work on refresh
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}

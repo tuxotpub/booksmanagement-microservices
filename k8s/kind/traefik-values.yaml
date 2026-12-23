@@ -36,8 +36,7 @@ ingressClass:
   isDefaultClass: true
   name: traefik
 
-# Only Ingresses of its own class: the micro-frontends have their own Traefik (traefik-mfe-values.yaml, class
-# traefik-mfe), and both IngressClasses name the same controller.
+# Only Ingresses of its own class
 providers:
   kubernetesIngress:
     ingressClass: traefik

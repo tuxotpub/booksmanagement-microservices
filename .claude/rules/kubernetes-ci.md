@@ -15,11 +15,11 @@ CORS headers, the realm's origins). Agent `deployment-parity-checker`.
 
 ## Chart and cluster
 
-- Same images: `up.py` runs `docker compose build` (both compose files), `kind load`s the `bm/*` images and passes their
+- Same images: `up.py` runs `docker compose build`, `kind load`s the `bm/*` images and passes their
   ids as the `imageIds` value (a pod annotation, so rebuilt images roll the pods; tags stay `1.0`).
-- kind host ports = compose ports + 10000 (SPA/API 14200, MFE 14300, Keycloak 18180, Mailpit 18025, Traefik dashboard
+- kind host ports = compose ports + 10000 (API 14200, MFE 14300, SPA 14400, React SPA 14500, Keycloak 18180, Mailpit 18025, Traefik dashboard
   18080, Headlamp 18090), so both stacks can run at once. `publicUrls` in `values.yaml` must match `kind/cluster.yaml`. The
-  chart passes `publicUrls.app`/`.mfe`/`.react` to Keycloak as `BM_SPA_ORIGIN`/`BM_MFE_ORIGIN`/`BM_REACT_ORIGIN` (the realm's `bm-ui` origin placeholders, as in compose). The React SPA has its own Ingress with a host rule (`react.localhost`).
+  chart passes `publicUrls.spa`/`.mfe`/`.react` to Keycloak as `BM_SPA_ORIGIN`/`BM_MFE_ORIGIN`/`BM_REACT_ORIGIN` (the realm's `bm-ui` origin placeholders, as in compose).
 - `services.replicas` (3, at least 3, else the chart fails): pods of each service, with a PodDisruptionBudget each (one
   pod at a time). Compose: `x-service-deploy`.
 - Per-service values in `services.instances.<name>`: `kafka: true` (both: gets `KAFKA_BOOTSTRAP_SERVERS`, may reach
@@ -34,15 +34,14 @@ CORS headers, the realm's origins). Agent `deployment-parity-checker`.
 - Fixed resource names (one release per namespace): `debezium/*.json` and the realm refer to `postgres`, `mailpit`, ….
   `files/` holds symlinks to `keycloak/realm-booksmanagement.json` and `debezium/*.json` (no copies). The chart
   substitutes the connectors' DB credentials.
-- Traefik comes from its own chart, twice, like compose: release `traefik` (ingress class `traefik`, the SPA + APIs) and
-  release `traefik-mfe` (namespace `traefik-mfe`, class `traefik-mfe` = `ingress.mfeClassName`, NodePort 30300 → 14300,
-  `kind/traefik-mfe-values.yaml`: the shell + remotes). Each serves only its own class
-  (`providers.kubernetesIngress.ingressClass`; both IngressClasses name the same controller). The chart's `Ingress`es use
-  Traefik `Middleware`s (`api-cors` etc., the counterpart of compose's labels: **a new CORS header goes into both**).
+- Traefik comes from its own chart (release `traefik`, ingress class `traefik`): the APIs, not the UIs. The chart's
+  `Ingress`es use Traefik `Middleware`s (`api-cors` etc., the counterpart of compose's labels: **a new CORS header goes into both**).
+- The UIs are outside the ingress, as in compose: NodePort Services (`nodePorts.mfe`/`.spa`/`.react`), origins
+  `publicUrls.*`. The remotes are ClusterIP Services that accept only the shell, whose nginx proxies `/mfe/<name>/` to
+  their **fully qualified** names (`BM_AUTHORS_MFE_URL`, …: nginx ignores resolv.conf's search domains).
 - `NetworkPolicy`s replace the tier networks: **a new component needs its allow rule in `templates/networkpolicies.yaml`.**
 - Pods set `enableServiceLinks: false` (the Kafka/Debezium images turn `KAFKA_*`/`CONNECT_*` env vars into config).
-  `connect-init` is a Job per release revision. The shell and the remotes accept only the MFE's Traefik
-  (`networkPolicies.mfeIngressControllerNamespace`). The remotes need the `mfe-strip-prefix` middleware (`ingress.traefikMiddlewares`).
+  `connect-init` is a Job per release revision.
 - Observability: `templates/observability.yaml` (`observability.*`): DaemonSet + Service `fluent-bit` (ConfigMap from
   `files/fluent-bit` → `observability/fluent-bit/`, the same files as compose; tails `/var/log/containers` of the services,
   no API access), StatefulSet + Service `lgtm`, Ingress `grafana.localhost`, ConfigMap `lgtm-dashboards` from
@@ -50,7 +49,7 @@ CORS headers, the realm's origins). Agent `deployment-parity-checker`.
   ingress Traefik exports to `lgtm.<namespace>.svc` (`kind/traefik-values.yaml` default; `up.py` and the bootstrap's
   `traefik` Application set it per namespace).
 - Dashboards: Headlamp for Kubernetes (the Kubernetes Dashboard project is archived), Portainer CE for Docker
-  (`docker-compose.tools.yaml`, separate compose project `bm-tools`).
+  (compose profile `tools`).
 
 ## GitHub Actions / GitLab CI (GitOps)
 
@@ -69,7 +68,7 @@ lives in `ci/*.py` (Python 3, stdlib only, shared).
 
 `GITOPS=<env> k8s/kind/up.py` installs Argo CD (chart `argo/argo-cd`, `k8s/argocd/argocd-values.yaml`, UI
 `http://argocd.localhost:14200`) instead of the Helm releases, plus a root Application on `k8s/argocd/bootstrap` (app of
-apps: AppProject + Applications `traefik`, `traefik-mfe` (sync wave -1, `skipCrds`) and `booksmanagement` (the chart
+apps: AppProject + Applications `traefik` (sync wave -1) and `booksmanagement` (the chart
 with `k8s/argocd/envs/<env>.yaml`), automated sync with prune and selfHeal).
 
 - Chart values for it: `images.registry`/`images.tag` (an empty registry = the local `bm/*:1.0`, helper `bm.image`) and

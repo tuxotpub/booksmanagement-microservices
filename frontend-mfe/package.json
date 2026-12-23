@@ -7,6 +7,7 @@
     "start:authors": "ng serve authors",
     "start:publications": "ng serve publications",
     "start:all": "node scripts/start-all.mjs",
+    "start:gateway": "node scripts/start-all.mjs gateway",
     "build": "ng build shell && ng build authors && ng build publications",
     "test": "ng test shell --watch=false && ng test authors --watch=false && ng test publications --watch=false",
     "lint": "ng lint"

@@ -59,7 +59,7 @@
     {
       "clientId": "bm-ui",
       "name": "Books Manager UI",
-      "description": "The SPAs (Angular, React) and the micro-frontends (origins: BM_SPA_ORIGIN/BM_REACT_ORIGIN/BM_MFE_ORIGIN of the Keycloak container, plus the compose and kind defaults): public client, authorization code + PKCE",
+      "description": "The SPAs (Angular, React) and the micro-frontends (origins: BM_SPA_ORIGIN/BM_REACT_ORIGIN/BM_MFE_ORIGIN of the Keycloak container, plus the compose, kind and dev server (:4200) defaults): public client, authorization code + PKCE",
       "enabled": true,
       "publicClient": true,
       "standardFlowEnabled": true,
@@ -68,30 +68,32 @@
       "serviceAccountsEnabled": false,
       "frontchannelLogout": true,
       "redirectUris": [
-        "${BM_SPA_ORIGIN:http://localhost:4200}/*",
+        "${BM_SPA_ORIGIN:http://localhost:4400}/*",
+        "${BM_REACT_ORIGIN:http://localhost:4500}/*",
         "${BM_MFE_ORIGIN:http://localhost:4300}/*",
-        "${BM_REACT_ORIGIN:http://react.localhost:4200}/*",
         "http://localhost:4200/*",
         "http://localhost:4300/*",
-        "http://react.localhost:4200/*",
-        "http://localhost:14200/*",
+        "http://localhost:4400/*",
+        "http://localhost:4500/*",
         "http://localhost:14300/*",
-        "http://react.localhost:14200/*"
+        "http://localhost:14400/*",
+        "http://localhost:14500/*"
       ],
       "webOrigins": [
-        "${BM_SPA_ORIGIN:http://localhost:4200}",
+        "${BM_SPA_ORIGIN:http://localhost:4400}",
+        "${BM_REACT_ORIGIN:http://localhost:4500}",
         "${BM_MFE_ORIGIN:http://localhost:4300}",
-        "${BM_REACT_ORIGIN:http://react.localhost:4200}",
         "http://localhost:4200",
         "http://localhost:4300",
-        "http://react.localhost:4200",
-        "http://localhost:14200",
+        "http://localhost:4400",
+        "http://localhost:4500",
         "http://localhost:14300",
-        "http://react.localhost:14200"
+        "http://localhost:14400",
+        "http://localhost:14500"
       ],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "${BM_SPA_ORIGIN:http://localhost:4200}/*##${BM_MFE_ORIGIN:http://localhost:4300}/*##${BM_REACT_ORIGIN:http://react.localhost:4200}/*##http://localhost:4200/*##http://localhost:4300/*##http://react.localhost:4200/*##http://localhost:14200/*##http://localhost:14300/*##http://react.localhost:14200/*"
+        "post.logout.redirect.uris": "${BM_SPA_ORIGIN:http://localhost:4400}/*##${BM_REACT_ORIGIN:http://localhost:4500}/*##${BM_MFE_ORIGIN:http://localhost:4300}/*##http://localhost:4200/*##http://localhost:4300/*##http://localhost:4400/*##http://localhost:4500/*##http://localhost:14300/*##http://localhost:14400/*##http://localhost:14500/*"
       },
       "protocolMappers": [
         {

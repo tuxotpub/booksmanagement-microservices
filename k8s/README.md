@@ -1,6 +1,6 @@
 # Books management on Kubernetes (kind)
 
-The same stack as `../docker-compose.yaml` and `../docker-compose.mfe.yaml`, as a Helm chart, run locally on [kind](https://kind.sigs.k8s.io/).
+The same stack as `../docker-compose.yaml`, as a Helm chart, run locally on [kind](https://kind.sigs.k8s.io/).
 Docker compose stays the default way to run it; both can run **at the same time** (the kind ports are the compose
 ports + 10000) and use the **same images** (`docker compose build` builds them, `kind load` copies them into the
 cluster).
@@ -9,7 +9,6 @@ cluster).
 k8s/
   kind/cluster.yaml          kind cluster: one node, NodePorts mapped to 127.0.0.1 (table below)
   kind/traefik-values.yaml   Traefik = ingress controller (API gateway), as in compose
-  kind/traefik-mfe-values.yaml  the micro-frontends' own Traefik (second release), as docker-compose.mfe.yaml
   kind/headlamp-values.yaml  Headlamp = Kubernetes dashboard
   kind/up.py, kind/down.py   create/update and delete everything
   helm/booksmanagement/      the application chart
@@ -22,7 +21,7 @@ Needs Docker, [kind](https://kind.sigs.k8s.io/docs/user/quick-start/#installatio
 [kubectl](https://kubernetes.io/docs/tasks/tools/) [Helm](https://helm.sh/docs/intro/install/) (3 or 4) and Python 3 (the scripts).
 
 ```bash
-k8s/kind/up.py          # cluster + both Traefiks + Headlamp + build/load images + chart; re-run after a code change
+k8s/kind/up.py          # cluster + Traefik + Headlamp + build/load images + chart; re-run after a code change
 k8s/kind/down.py        # delete the cluster (all data)
 ```
 
@@ -33,9 +32,10 @@ so only rebuilt images roll their pods.
 
 | What | kind | compose |
 |---|---|---|
-| SPA + `/api` (Traefik) | http://localhost:14200 | http://localhost:4200 |
-| React SPA (same Traefik) | http://react.localhost:14200 | http://react.localhost:4200 |
-| micro-frontends (own Traefik) | http://localhost:14300 | http://localhost:4300 (`docker-compose.mfe.yaml`) |
+| APIs (Traefik) | http://localhost:14200/api | http://localhost:4200/api |
+| micro-frontends | http://localhost:14300 | http://localhost:4300 |
+| SPA | http://localhost:14400 | http://localhost:4400 |
+| React SPA | http://localhost:14500 | http://localhost:4500 |
 | Swagger UI | http://author-service.localhost:14200/swagger-ui.html | …:4200 |
 | Keycloak (admin `admin`/`admin`) | http://localhost:18180 | http://localhost:8180 |
 | Mailpit | http://localhost:18025 | http://localhost:8025 |
@@ -43,7 +43,7 @@ so only rebuilt images roll their pods.
 | Kubernetes dashboard (Headlamp) | http://localhost:18090 | – |
 | Grafana (logs, metrics, traces; `admin`/`admin`) | http://grafana.localhost:14200 | http://localhost:3000 |
 | Kafka UI (Kafbat; optional, no login) | http://kafka-ui.localhost:14200 (`kafkaUi.enabled=true`) | http://localhost:8090 (`--profile kafka-ui`) |
-| Docker dashboard (Portainer) | – | https://localhost:9443 (`docker-compose.tools.yaml`) |
+| Docker dashboard (Portainer) | – | https://localhost:9443 (`--profile tools`) |
 
 Same demo login as compose: `librarian@bm.local` / `librarian`.
 
@@ -56,7 +56,7 @@ kubectl -n booksmanagement logs -f deploy/author-service
 ```
 
 E2E tests against the cluster:
-`./mvnw -Pe2e -pl e2e-tests verify -De2e.base-url=http://localhost:14200 -De2e.api-url=http://localhost:14200/api -De2e.auth-url=http://localhost:18180`
+`./mvnw -Pe2e -pl e2e-tests verify -De2e.base-url=http://localhost:14400 -De2e.api-url=http://localhost:14200/api -De2e.auth-url=http://localhost:18180`
 (the micro-frontends: `-De2e.base-url=http://localhost:14300`)
 
 ## GitOps with Argo CD
@@ -79,11 +79,11 @@ GITOPS=github REGISTRY_USER=me REGISTRY_TOKEN=... k8s/kind/up.py
 
 | Application | Source | Namespace |
 |---|---|---|
-| `traefik`, `traefik-mfe` (sync wave -1) | Traefik chart 43.1.0 with `kind/traefik-values.yaml` / `kind/traefik-mfe-values.yaml` (`traefik-mfe`: `skipCrds`) | `traefik`, `traefik-mfe` |
+| `traefik` (sync wave -1) | Traefik chart 43.1.0 with `kind/traefik-values.yaml` | `traefik` |
 | `booksmanagement` | `helm/booksmanagement` with `argocd/envs/<env>.yaml` | `booksmanagement` |
 
 All sync automatically, prune and undo manual changes (selfHeal): change the cluster through Git. Argo CD's UI is on
-http://argocd.localhost:14200 (through the application's Traefik), user `admin`, password
+http://argocd.localhost:14200 (through Traefik), user `admin`, password
 `kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d`.
 
 - Until the first pipeline run on master the environment's `images.tag` is empty: the pods can't pull.
@@ -104,8 +104,7 @@ http://argocd.localhost:14200 (through the application's Traefik), user `admin`,
   cluster-admin, which is acceptable only for a local cluster.
 - **Portainer CE** (https://localhost:9443) is the Docker alternative to Docker Desktop's UI. It shows containers,
   logs, consoles, images, volumes and compose stacks.
-  `docker compose -f docker-compose.tools.yaml up -d`. It is a separate compose project (`bm-tools`), so it is
-  independent of the application stack. Create the admin user within 5 minutes of the first start (otherwise
+  `docker compose --profile tools up -d portainer` (optional, not started by default). Create the admin user within 5 minutes of the first start (otherwise
   `docker restart portainer`). It mounts the Docker socket, which means root on the host, so it only listens on
   127.0.0.1.
 
@@ -120,11 +119,9 @@ http://argocd.localhost:14200 (through the application's Traefik), user `admin`,
 | `kafka-ui` (profile `kafka-ui`) | Deployment + Ingress `kafka-ui.localhost`, off by default: `HELM_ARGS="--set kafkaUi.enabled=true" k8s/kind/up.py` (Argo CD: `kafkaUi.enabled` in `argocd/envs/<env>.yaml`). No login, so only for a private ingress |
 | `keycloak`, `mailpit` | Deployments, NodePort Services (own origins, not behind the ingress, as in compose) |
 | `author-service`, `publication-service` (3 replicas each) | Deployments (`services.replicas: 3`, the minimum), a PodDisruptionBudget each (one pod at a time); probes on `/actuator/health/liveness` and `/readiness`. Graceful shutdown: a 5s `preStop` sleep, then SIGTERM, `terminationGracePeriodSeconds: 45` (values `services.preStopSleepSeconds`/`terminationGracePeriodSeconds`). Both get `KAFKA_BOOTSTRAP_SERVERS` |
-| `frontend-spa` | Deployment, behind the ingress (`/`) |
-| `frontend-spa-react` | Deployment, behind the same ingress controller on its own host name (host of `publicUrls.react`) |
-| `shell`, `authors-mfe`, `publications-mfe` (`docker-compose.mfe.yaml`) | Deployments behind the MFE's own ingress controller (`/`, `/mfe/authors/`, `/mfe/publications/`) |
-| `mfe-traefik` | a second Traefik release `traefik-mfe` (namespace `traefik-mfe`, `kind/traefik-mfe-values.yaml`, ingress class `traefik-mfe`, NodePort 30300) |
-| `traefik` + labels | Traefik from its own chart; `Ingress` resources + Traefik `Middleware`s (`api-cors`, `security-headers`, `compress`, `mfe-strip-prefix`) |
+| `frontend-spa`, `frontend-spa-react`, `shell` | Deployments, NodePort Services (own origins, not behind the ingress, as in compose) |
+| `authors-mfe`, `publications-mfe` | Deployments, ClusterIP Services: the shell's nginx proxies `/mfe/authors/`, `/mfe/publications/` to them |
+| `traefik` + labels | Traefik from its own chart; `Ingress` resources + Traefik `Middleware`s (`api-cors`, `security-headers`, `compress`) |
 | `socket-proxy` | not needed (Traefik reads the Kubernetes API) |
 | `fluent-bit` | DaemonSet `fluent-bit` (`observability.fluentBit.*`) with the same configuration (symlink `files/fluent-bit` → `observability/fluent-bit/`) as ConfigMap; tails the services' files in the node's `/var/log/containers`, keeps its read positions in the node's `/var/lib/fluent-bit-<namespace>`. The services get `OTLP_ENDPOINT=http://fluent-bit:4318` and JSON logs. `observability.enabled=false` turns all of it off |
 | `lgtm` (grafana/otel-lgtm) | StatefulSet `lgtm` with a volume (`observability.*`), Ingress `grafana.localhost`, dashboards from `observability/grafana/` (symlink `files/grafana`) as ConfigMap `lgtm-dashboards`; the ingress Traefik exports to it (`kind/traefik-values.yaml`; `up.py` and the Argo CD bootstrap point it at `lgtm.<namespace>.svc`) |
@@ -141,11 +138,10 @@ Notes:
   origin, the UIs' `config.js` and the realm's `bm-ui` origins (redirect URIs, web origins, post-logout URIs:
   placeholders in the realm file, filled from Keycloak's `BM_SPA_ORIGIN`/`BM_MFE_ORIGIN`/`BM_REACT_ORIGIN`, as in compose). Keycloak
   imports the realm on its **first** start only: after changing an origin, delete the realm in the admin console and restart Keycloak.
-- **Two ingress controllers.** `traefik` serves the Ingresses of class `traefik` (both SPAs, APIs, service hosts),
-  `traefik-mfe` those of class `traefik-mfe` (`ingress.mfeClassName`: shell and remotes). Both IngressClasses name
-  the same controller, so each release filters by its own class (`providers.kubernetesIngress.ingressClass`). The
-  remotes need the `mfe-strip-prefix` middleware (`ingress.traefikMiddlewares`). The MFE's dashboard isn't mapped to
-  the host: `kubectl -n traefik-mfe port-forward deploy/traefik-mfe 18088:8080`.
+- **The UIs are outside the ingress**, as in compose: Traefik serves the APIs, the service hosts and the tools. Their
+  NodePorts (`nodePorts.mfe`/`.spa`/`.react`) are mapped to the host by `kind/cluster.yaml`.
+- **Upgrading from the UIs behind Traefik** (release `traefik-mfe`). kind maps host ports only when it creates a cluster:
+  recreate it (`k8s/kind/down.py`, then `k8s/kind/up.py`; deletes all its data).
 - **Upgrading from one PostgreSQL per database.** The StatefulSets `author-db`, `publication-db` and `keycloak-db` are replaced
   by `postgres` with a new, empty volume; no data is carried over, and Kafka still holds Debezium's offsets of the old
   databases. Recreate the cluster: `k8s/kind/down.py`, then `k8s/kind/up.py` (deletes all its data).

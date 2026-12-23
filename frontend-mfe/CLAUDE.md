@@ -37,7 +37,10 @@ npx ng test authors --watch=false --include '**/author-form.spec.ts'
 ```
 
 The dev servers proxy `/api/authors`, `/api/admin/authors` → `localhost:8081` and `/api/books`, `/api/admin/books` → `localhost:8082` (`proxy.conf.json`),
-so run the services (`./mvnw -pl author-service spring-boot:run`, …) or `docker compose up`.
+so run the services (`./mvnw -pl author-service spring-boot:run`, …); the compose services publish no host ports. To use
+those, `npm run start:gateway` proxies `/api` to compose's API gateway on `:4280` (`proxy.gateway.conf.json`); start compose with
+`BM_HTTP_PORT=4280 docker compose up -d` (the gateway's default port is the dev server's).
+It starts all three dev servers; only the shell needs the proxy (the remotes' pages run on its origin).
 
 ## Micro-frontend rules
 
@@ -51,7 +54,7 @@ so run the services (`./mvnw -pl author-service spring-boot:run`, …) or `docke
   `LOAD_REMOTE_MODULE`. `remoteRoutes(name, export)` (`core/federation/remote-routes.ts`) is the `loadChildren`;
   when a remote fails to load it returns a `**` route to `RemoteUnavailable`, so the rest keeps working.
 - **Manifest**: dev `shell/public/federation.manifest.json` (remote dev servers); docker overwrites it with
-  `docker/federation.manifest.json` (`/mfe/<name>/remoteEntry.json`, routed by the MFE's own Traefik to the remote
+  `docker/federation.manifest.json` (`/mfe/<name>/remoteEntry.json`, proxied by the shell's nginx to the remote
   containers, so the remotes are same-origin with the shell).
 - **API base**: `API_URL` (`@bm/shared/api.ts`) is read at start-up from `window.__BM_CONFIG__`, set by
   `config.js` (a classic script in the shell's `index.html`): dev `shell/public/config.js` = `/api` (proxied),
@@ -113,9 +116,9 @@ author-form/             signal form; author-form-model.ts holds the model, sche
   Started by `provideAppInitializer` in the app config, provided as `{ provide: AuthSession, useExisting:
   KeycloakSession }`. The only realm role is `librarian` (`user().librarian`); there is no self sign-up.
 - Keycloak URL: `window.__BM_CONFIG__.authUrl` from `config.js` (dev: `http://localhost:8180`; docker: `BM_AUTH_URL`,
-  written by `docker/bm-config.py`). The redirect URIs of `bm-ui` allow the compose origins (`http://localhost:4200/*`,
-  `http://localhost:4300/*`), the kind origins (`:14200`, `:14300`) and the staging origins (`BM_SPA_ORIGIN`/
-  `BM_MFE_ORIGIN` of the Keycloak container, placeholders in the realm file).
+  written by `docker/bm-config.py`). The redirect URIs of `bm-ui` allow the dev server (`http://localhost:4200/*`), the
+  compose origins (`:4300`, `:4400`, `:4500`), the kind origins (`:14300`, `:14400`, `:14500`) and the staging origins
+  (`BM_SPA_ORIGIN`/`BM_REACT_ORIGIN`/`BM_MFE_ORIGIN` of the Keycloak container, placeholders in the realm file).
 - UI rules: New/Edit/Delete of authors and publications for librarians only (`canEdit`, a component's `editable()`
   signal); everybody else just reads. `saveErrors` shows the `detail` of 403 too; 401 asks to sign in again.
 
@@ -132,19 +135,17 @@ and a fake `LOAD_REMOTE_MODULE`.
 ## Deployment
 
 `frontend-mfe/Dockerfile` (context `frontend-mfe/`): one build stage (`npm ci`, three `ng build`s), then one nginx target
-per app: `shell`, `authors`, `publications`. Unlike the SPA, the MFE is hosted **outside the application's API
-gateway**, as if from another host: its own compose project `../docker-compose.mfe.yaml` (`name: bm-mfe`; start it with
-`docker compose -f docker-compose.mfe.yaml up -d --build` from the repo root) with its own Traefik `mfe-traefik`
-(http://localhost:4300, `BM_MFE_HTTP_PORT`; dashboard 127.0.0.1:8088). Its config is `../traefik/mfe/` (static
-`traefik.yml`, routes `routes.yml`: file provider, no Docker labels or socket): `/mfe/<name>/` → `authors-mfe`/
-`publications-mfe` (prefix stripped by `mfe-strip-prefix`), any other path → `shell` (priority 1), plus security
-headers and gzip. None of the three has a host port; they share only the network `bm-mfe`. The nginx configs only
-serve static files: the shell's (`docker/nginx-shell.conf`, SPA fallback, no-cache for manifest/`config.js`/
-`index.html`) answers other `/mfe/...` paths with 404; a remote that is down gets a 502 from Traefik; either way the
-shell shows "not available". The remotes' (`docker/nginx-remote.conf`) no-cache for `remoteEntry.json`. A new remote
-needs a router + service in `routes.yml` and an entry in `docker/federation.manifest.json`. The APIs are called
-cross-origin at `BM_API_URL` (`http://localhost:4200/api`, the application's Traefik). Its `api-cors` middleware
+per app: `shell`, `authors`, `publications`. Like the SPAs, the MFE is hosted **outside the API gateway**, as if from
+another host: `../docker-compose.yaml` publishes the shell's nginx at http://localhost:4300 (`BM_MFE_HTTP_PORT`, network
+`bm-ui`). The remotes have no host port: the shell's nginx proxies `/mfe/<name>/` to `authors-mfe`/`publications-mfe`
+(prefix stripped), so all three are same-origin. Its config `docker/nginx-shell.conf.template` is rendered at container
+start (`BM_AUTHORS_MFE_URL`, `BM_PUBLICATIONS_MFE_URL`, defaults in the Dockerfile); it also adds the security headers, gzip,
+the SPA fallback and no-cache for manifest/`config.js`/`index.html` (`add_header` at server level only). It answers other
+`/mfe/...` paths with 404, and a remote that is down with 502; either way the shell shows "not available". The remotes'
+(`docker/nginx-remote.conf`): no-cache for `remoteEntry.json`. A new remote needs a location in the template with its URL
+variable (Dockerfile, Helm chart) and an entry in `docker/federation.manifest.json`. The APIs are called
+cross-origin at `BM_API_URL` (`http://localhost:4200/api`, Traefik). Its `api-cors` middleware
 allows the MFE origin (`BM_MFE_ORIGIN`), methods GET/POST/PUT/DELETE and the headers `Authorization`, `Content-Type`,
 `X-Request-Id`: a new request header must be added there (and in the Helm chart's `api-cors`), or the preflight
-fails. The Helm chart in `../k8s/` does the same with a second Traefik release (`traefik-mfe`, its own ingress class)
-and a `stripPrefixRegex` middleware. The repo root `.dockerignore` excludes `frontend-mfe/` (the services' build context is the root).
+fails. The Helm chart in `../k8s/` does the same with a NodePort Service for the shell (http://localhost:14300).
+The repo root `.dockerignore` excludes `frontend-mfe/` (the services' build context is the root).

@@ -3,7 +3,7 @@
 #   helm template booksmanagement k8s/helm/booksmanagement -n booksmanagement --set kafkaUi.enabled=true
 # (output below this header). Default values.yaml, except that the optional Kafka UI is enabled so that every component
 # shows up (Deployment, Service, Ingress, its NetworkPolicy rules). k8s/kind/up.py also adds an image id annotation per pod.
-# Not included: Traefik (twice) and Headlamp, which come from their own charts.
+# Not included: Traefik and Headlamp, which come from their own charts.
 ---
 # Source: booksmanagement/templates/networkpolicies.yaml
 # default: nothing may connect to the pods of this release unless a policy below allows it
@@ -126,10 +126,10 @@ spec:
   policyTypes: [Ingress]
   ingress:
     - from:
-        - namespaceSelector:
+        - podSelector:
             matchLabels:
-              kubernetes.io/metadata.name: traefik-mfe
-        
+              app.kubernetes.io/name: shell
+              app.kubernetes.io/part-of: booksmanagement
       ports:
         - port: 80
 ---
@@ -211,12 +211,7 @@ spec:
       app.kubernetes.io/part-of: booksmanagement
   policyTypes: [Ingress]
   ingress:
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: traefik
-        
-      ports:
+    - ports:
         - port: 80
 ---
 # Source: booksmanagement/templates/networkpolicies.yaml
@@ -237,12 +232,7 @@ spec:
       app.kubernetes.io/part-of: booksmanagement
   policyTypes: [Ingress]
   ingress:
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: traefik
-        
-      ports:
+    - ports:
         - port: 80
 ---
 # Source: booksmanagement/templates/networkpolicies.yaml
@@ -468,10 +458,10 @@ spec:
   policyTypes: [Ingress]
   ingress:
     - from:
-        - namespaceSelector:
+        - podSelector:
             matchLabels:
-              kubernetes.io/metadata.name: traefik-mfe
-        
+              app.kubernetes.io/name: shell
+              app.kubernetes.io/part-of: booksmanagement
       ports:
         - port: 80
 ---
@@ -493,12 +483,7 @@ spec:
       app.kubernetes.io/part-of: booksmanagement
   policyTypes: [Ingress]
   ingress:
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: traefik-mfe
-        
-      ports:
+    - ports:
         - port: 80
 ---
 # Source: booksmanagement/templates/messaging.yaml
@@ -753,7 +738,7 @@ data:
         {
           "clientId": "bm-ui",
           "name": "Books Manager UI",
-          "description": "The SPAs (Angular, React) and the micro-frontends (origins: BM_SPA_ORIGIN/BM_REACT_ORIGIN/BM_MFE_ORIGIN of the Keycloak container, plus the compose and kind defaults): public client, authorization code + PKCE",
+          "description": "The SPAs (Angular, React) and the micro-frontends (origins: BM_SPA_ORIGIN/BM_REACT_ORIGIN/BM_MFE_ORIGIN of the Keycloak container, plus the compose, kind and dev server (:4200) defaults): public client, authorization code + PKCE",
           "enabled": true,
           "publicClient": true,
           "standardFlowEnabled": true,
@@ -762,30 +747,32 @@ data:
           "serviceAccountsEnabled": false,
           "frontchannelLogout": true,
           "redirectUris": [
-            "${BM_SPA_ORIGIN:http://localhost:4200}/*",
+            "${BM_SPA_ORIGIN:http://localhost:4400}/*",
+            "${BM_REACT_ORIGIN:http://localhost:4500}/*",
             "${BM_MFE_ORIGIN:http://localhost:4300}/*",
-            "${BM_REACT_ORIGIN:http://react.localhost:4200}/*",
             "http://localhost:4200/*",
             "http://localhost:4300/*",
-            "http://react.localhost:4200/*",
-            "http://localhost:14200/*",
+            "http://localhost:4400/*",
+            "http://localhost:4500/*",
             "http://localhost:14300/*",
-            "http://react.localhost:14200/*"
+            "http://localhost:14400/*",
+            "http://localhost:14500/*"
           ],
           "webOrigins": [
-            "${BM_SPA_ORIGIN:http://localhost:4200}",
+            "${BM_SPA_ORIGIN:http://localhost:4400}",
+            "${BM_REACT_ORIGIN:http://localhost:4500}",
             "${BM_MFE_ORIGIN:http://localhost:4300}",
-            "${BM_REACT_ORIGIN:http://react.localhost:4200}",
             "http://localhost:4200",
             "http://localhost:4300",
-            "http://react.localhost:4200",
-            "http://localhost:14200",
+            "http://localhost:4400",
+            "http://localhost:4500",
             "http://localhost:14300",
-            "http://react.localhost:14200"
+            "http://localhost:14400",
+            "http://localhost:14500"
           ],
           "attributes": {
             "pkce.code.challenge.method": "S256",
-            "post.logout.redirect.uris": "${BM_SPA_ORIGIN:http://localhost:4200}/*##${BM_MFE_ORIGIN:http://localhost:4300}/*##${BM_REACT_ORIGIN:http://react.localhost:4200}/*##http://localhost:4200/*##http://localhost:4300/*##http://react.localhost:4200/*##http://localhost:14200/*##http://localhost:14300/*##http://react.localhost:14200/*"
+            "post.logout.redirect.uris": "${BM_SPA_ORIGIN:http://localhost:4400}/*##${BM_REACT_ORIGIN:http://localhost:4500}/*##${BM_MFE_ORIGIN:http://localhost:4300}/*##http://localhost:4200/*##http://localhost:4300/*##http://localhost:4400/*##http://localhost:4500/*##http://localhost:14300/*##http://localhost:14400/*##http://localhost:14500/*"
           },
           "protocolMappers": [
             {
@@ -1549,7 +1536,7 @@ data:
               "legendFormat": "{{service}} {{code}}"
             }
           ],
-          "description": "Traefik's own metrics (OTLP), including the SPA's static files"
+          "description": "Traefik's own metrics (OTLP): the API requests (the UIs' static files don't pass the gateway)"
         },
         {
           "type": "row",
@@ -2084,6 +2071,7 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     helm.sh/chart: booksmanagement-0.1.0
 spec:
+  type: NodePort
   selector:
     app.kubernetes.io/name: frontend-spa
     app.kubernetes.io/part-of: booksmanagement
@@ -2091,6 +2079,7 @@ spec:
     - name: http
       port: 80
       targetPort: http
+      nodePort: 30400
 ---
 # Source: booksmanagement/templates/frontends.yaml
 apiVersion: v1
@@ -2104,6 +2093,7 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     helm.sh/chart: booksmanagement-0.1.0
 spec:
+  type: NodePort
   selector:
     app.kubernetes.io/name: frontend-spa-react
     app.kubernetes.io/part-of: booksmanagement
@@ -2111,6 +2101,7 @@ spec:
     - name: http
       port: 80
       targetPort: http
+      nodePort: 30500
 ---
 # Source: booksmanagement/templates/frontends.yaml
 apiVersion: v1
@@ -2124,6 +2115,7 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     helm.sh/chart: booksmanagement-0.1.0
 spec:
+  type: NodePort
   selector:
     app.kubernetes.io/name: shell
     app.kubernetes.io/part-of: booksmanagement
@@ -2131,6 +2123,7 @@ spec:
     - name: http
       port: 80
       targetPort: http
+      nodePort: 30300
 ---
 # Source: booksmanagement/templates/frontends.yaml
 apiVersion: v1
@@ -2506,6 +2499,8 @@ spec:
           image: bm/frontend-spa:1.0
           imagePullPolicy: IfNotPresent
           env:
+            - name: BM_API_URL
+              value: "http://localhost:14200/api"
             - name: BM_AUTH_URL
               value: "http://localhost:18180"
           ports:
@@ -2556,6 +2551,8 @@ spec:
           image: bm/frontend-spa-react:1.0
           imagePullPolicy: IfNotPresent
           env:
+            - name: BM_API_URL
+              value: "http://localhost:14200/api"
             - name: BM_AUTH_URL
               value: "http://localhost:18180"
           ports:
@@ -2608,8 +2605,12 @@ spec:
           env:
             - name: BM_API_URL
               value: "http://localhost:14200/api"
+            - name: BM_AUTHORS_MFE_URL
+              value: "http://authors-mfe.booksmanagement.svc.cluster.local"
             - name: BM_AUTH_URL
               value: "http://localhost:18180"
+            - name: BM_PUBLICATIONS_MFE_URL
+              value: "http://publications-mfe.booksmanagement.svc.cluster.local"
           ports:
             - name: http
               containerPort: 80
@@ -2813,7 +2814,7 @@ spec:
         app.kubernetes.io/name: keycloak
         app.kubernetes.io/part-of: booksmanagement
       annotations:
-        checksum/config: "be9217959a6866750576d2e5d5ff5035df2a4dd9a92614b9883d8e3d5b57c740"
+        checksum/config: "e045459799e6bb76c74002aa8a8ae8f252f866d439352eac3e9b10166e3e0580"
     spec:
       enableServiceLinks: false
       automountServiceAccountToken: false
@@ -2851,11 +2852,11 @@ spec:
               value: "http://localhost:18180"
             # the UIs' origins: placeholders in the realm file (bm-ui's redirect URIs/web origins), resolved on import
             - name: BM_SPA_ORIGIN
-              value: "http://localhost:14200"
+              value: "http://localhost:14400"
             - name: BM_MFE_ORIGIN
               value: "http://localhost:14300"
             - name: BM_REACT_ORIGIN
-              value: "http://react.localhost:14200"
+              value: "http://localhost:14500"
             - name: KC_HTTP_ENABLED
               value: "true"
             - name: KC_HEALTH_ENABLED
@@ -3401,7 +3402,7 @@ spec:
         app.kubernetes.io/name: lgtm
         app.kubernetes.io/part-of: booksmanagement
       annotations:
-        checksum/config: "d871f83b90e8aa870d2e9649b43b4d939a7fada0ff901cd1a58a0b9245fe46d9"
+        checksum/config: "b21dbba08ac9c0339c3b8b3b5c927bf423bd6d6211f9b59f10231799e9f18f2c"
     spec:
       enableServiceLinks: false
       automountServiceAccountToken: false
@@ -3659,120 +3660,6 @@ spec:
                 port: {name: http}
 ---
 # Source: booksmanagement/templates/ingress.yaml
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: frontend-spa
-  labels:
-    app.kubernetes.io/name: frontend-spa
-    app.kubernetes.io/part-of: booksmanagement
-    app.kubernetes.io/instance: booksmanagement
-    app.kubernetes.io/managed-by: Helm
-    helm.sh/chart: booksmanagement-0.1.0
-  annotations:
-    traefik.ingress.kubernetes.io/router.entrypoints: web
-    traefik.ingress.kubernetes.io/router.middlewares: booksmanagement-security-headers@kubernetescrd,booksmanagement-compress@kubernetescrd
-spec:
-  ingressClassName: traefik
-  rules:
-    - http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: frontend-spa
-                port: {name: http}
----
-# Source: booksmanagement/templates/ingress.yaml
-# the React SPA on its own host name; /api on that host still matches the api Ingress (longer rule: Host + path)
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: frontend-spa-react
-  labels:
-    app.kubernetes.io/name: frontend-spa-react
-    app.kubernetes.io/part-of: booksmanagement
-    app.kubernetes.io/instance: booksmanagement
-    app.kubernetes.io/managed-by: Helm
-    helm.sh/chart: booksmanagement-0.1.0
-  annotations:
-    traefik.ingress.kubernetes.io/router.entrypoints: web
-    traefik.ingress.kubernetes.io/router.middlewares: booksmanagement-security-headers@kubernetescrd,booksmanagement-compress@kubernetescrd
-spec:
-  ingressClassName: traefik
-  rules:
-    - host: "react.localhost"
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: frontend-spa-react
-                port: {name: http}
----
-# Source: booksmanagement/templates/ingress.yaml
-# the micro-frontends' own ingress controller: the shell ...
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: shell
-  labels:
-    app.kubernetes.io/name: shell
-    app.kubernetes.io/part-of: booksmanagement
-    app.kubernetes.io/instance: booksmanagement
-    app.kubernetes.io/managed-by: Helm
-    helm.sh/chart: booksmanagement-0.1.0
-  annotations:
-    traefik.ingress.kubernetes.io/router.entrypoints: web
-    traefik.ingress.kubernetes.io/router.middlewares: booksmanagement-security-headers@kubernetescrd,booksmanagement-compress@kubernetescrd
-spec:
-  ingressClassName: traefik-mfe
-  rules:
-    - http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: shell
-                port: {name: http}
----
-# Source: booksmanagement/templates/ingress.yaml
-# ... and the remotes, under the shell's origin (federation.manifest.json: /mfe/<name>/remoteEntry.json)
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: mfe-remotes
-  labels:
-    app.kubernetes.io/name: mfe-remotes
-    app.kubernetes.io/part-of: booksmanagement
-    app.kubernetes.io/instance: booksmanagement
-    app.kubernetes.io/managed-by: Helm
-    helm.sh/chart: booksmanagement-0.1.0
-  annotations:
-    traefik.ingress.kubernetes.io/router.entrypoints: web
-    traefik.ingress.kubernetes.io/router.middlewares: booksmanagement-mfe-strip-prefix@kubernetescrd,booksmanagement-security-headers@kubernetescrd,booksmanagement-compress@kubernetescrd
-spec:
-  ingressClassName: traefik-mfe
-  rules:
-    - http:
-        paths:
-          - path: /mfe/authors/
-            pathType: Prefix
-            backend:
-              service:
-                name: authors-mfe
-                port: {name: http}
-          - path: /mfe/publications/
-            pathType: Prefix
-            backend:
-              service:
-                name: publications-mfe
-                port: {name: http}
----
-# Source: booksmanagement/templates/ingress.yaml
 # whole service (Swagger UI, actuator) on its own host name, e.g. http://author-service.localhost:14200
 apiVersion: networking.k8s.io/v1
 kind: Ingress
@@ -3876,8 +3763,6 @@ metadata:
 spec:
   headers:
     contentTypeNosniff: true
-    # SAMEORIGIN, not DENY: Keycloak's silent SSO check loads the UI's silent-check-sso.html in an iframe of the
-    # UI itself (other sites still can't frame it)
     customFrameOptionsValue: SAMEORIGIN
     referrerPolicy: strict-origin-when-cross-origin
 ---
@@ -3896,23 +3781,7 @@ spec:
   compress: {}
 ---
 # Source: booksmanagement/templates/ingress.yaml
-# /mfe/<name>/... -> /... on the remotes (used by the micro-frontends' Traefik)
-apiVersion: traefik.io/v1alpha1
-kind: Middleware
-metadata:
-  name: mfe-strip-prefix
-  labels:
-    app.kubernetes.io/name: mfe-strip-prefix
-    app.kubernetes.io/part-of: booksmanagement
-    app.kubernetes.io/instance: booksmanagement
-    app.kubernetes.io/managed-by: Helm
-    helm.sh/chart: booksmanagement-0.1.0
-spec:
-  stripPrefixRegex:
-    regex: ["^/mfe/[^/]+"]
----
-# Source: booksmanagement/templates/ingress.yaml
-# CORS for the APIs: the micro-frontends are served from their own origin (publicUrls.mfe) by their own ingress controller.
+# CORS for the APIs: each UI is served from its own origin (publicUrls.spa, .react, .mfe), outside the ingress.
 # Traefik answers the preflight itself; other origins get no CORS headers. A new request header or exposed response
 # header the UIs use must be added here (and in docker-compose.yaml's api-cors).
 apiVersion: traefik.io/v1alpha1
@@ -3927,7 +3796,10 @@ metadata:
     helm.sh/chart: booksmanagement-0.1.0
 spec:
   headers:
-    accessControlAllowOriginList: ["http://localhost:14300"]
+    accessControlAllowOriginList:
+      - "http://localhost:14400"
+      - "http://localhost:14500"
+      - "http://localhost:14300"
     accessControlAllowMethods: [GET, POST, PUT, DELETE, OPTIONS]
     accessControlAllowHeaders: [Authorization, Content-Type, X-Request-Id]
     accessControlExposeHeaders: [X-Request-Id, Location]

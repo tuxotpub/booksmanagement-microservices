@@ -1,8 +1,9 @@
 {{- /*
 Who may connect to whom, the counterpart of compose's tier networks (ingress side; egress stays open, e.g. DNS):
-  ingress controller -> frontend-spa, frontend-spa-react, author-service, publication-service (the only way in to the services)
+  ingress controller -> author-service, publication-service (the only way in to the services)
                         (the UI pods can't reach the services, DBs, Kafka, Connect)
-  MFE ingress controller -> shell, authors-mfe, publications-mfe (the micro-frontends' own Traefik)
+  anyone             -> frontend-spa, frontend-spa-react, shell (the browser, via their node ports)
+  shell              -> authors-mfe, publications-mfe (proxied under /mfe/<name>/)
   <service>          -> postgres, keycloak; kafka (services.instances.<name>.kafka)
   connect            -> postgres, kafka
   kafka              -> kafka (replication 9092, controller quorum 9093)
@@ -23,14 +24,14 @@ Probes come from the kubelet on the node and are not subject to these policies.
 {{- $kafkaClients = append $kafkaClients "kafka-ui" }}
 {{- $connectClients = append $connectClients "kafka-ui" }}
 {{- end }}
-{{- /* name -> (port, sources); a source list "*" = anyone, "ingress" / "mfe-ingress" = the namespace of the
-       application's / the micro-frontends' ingress controller */}}
+{{- /* name -> (port, sources); a source list "*" = anyone, "ingress" = the namespace of the ingress
+       controller */}}
 {{- $rules := dict
-      "frontend-spa" (dict "ports" (list 80) "from" (list "ingress"))
-      "frontend-spa-react" (dict "ports" (list 80) "from" (list "ingress"))
-      "shell" (dict "ports" (list 80) "from" (list "mfe-ingress"))
-      "authors-mfe" (dict "ports" (list 80) "from" (list "mfe-ingress"))
-      "publications-mfe" (dict "ports" (list 80) "from" (list "mfe-ingress"))
+      "frontend-spa" (dict "ports" (list 80) "from" (list "*"))
+      "frontend-spa-react" (dict "ports" (list 80) "from" (list "*"))
+      "shell" (dict "ports" (list 80) "from" (list "*"))
+      "authors-mfe" (dict "ports" (list 80) "from" (list "shell"))
+      "publications-mfe" (dict "ports" (list 80) "from" (list "shell"))
       "kafka" (dict "ports" (list 9092) "from" (append $kafkaClients "connect"))
       "connect" (dict "ports" (list 8083) "from" $connectClients)
       "keycloak" (dict "ports" (list 8080) "from" (list "*"))
@@ -111,12 +112,7 @@ spec:
             matchLabels:
               kubernetes.io/metadata.name: {{ $ingressNs }}
         {{- end }}
-        {{- if has "mfe-ingress" $rule.from }}
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: {{ $.Values.networkPolicies.mfeIngressControllerNamespace }}
-        {{- end }}
-        {{- include "bm.from" (without $rule.from "ingress" "mfe-ingress") | trim | nindent 8 }}
+        {{- include "bm.from" (without $rule.from "ingress") | trim | nindent 8 }}
       ports:
     {{- end }}
         {{- range $rule.ports }}

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The image's entrypoint, before the nginx image's own /docker-entrypoint.sh (argv[1:], exec'd): writes the React SPA's
 runtime configuration (read by src/shared/api.ts and src/core/auth/keycloak-session.ts), so one image works against any API origin.
-  BM_API_URL   base URL of the APIs (default /api: same origin, behind the API gateway)
+  BM_API_URL   base URL of the APIs, e.g. http://localhost:4200/api (the gateway: another origin, CORS;
+               default /api = same origin)
   BM_AUTH_URL  Keycloak as the browser reaches it, e.g. http://localhost:8180
 """
 import os

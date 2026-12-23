@@ -5,17 +5,18 @@
 #                    (author.events, key ISNI / publication.events, key ISBN); the other service consumes.
 #   bm.reply_outbox: its saga replies to the other service's changes; the service's own OutboxRelay sends them with a
 #                    Kafka producer (author.replies, key ISBN / publication.replies, key ISNI), no Debezium.
-# Edge: Traefik is the API gateway and the SPA's entry point (http://localhost:4200, dashboard
-# http://localhost:8080/dashboard/). The micro-frontends are a separate compose project with their own Traefik
-# (docker-compose.mfe.yaml, http://localhost:4300), see the UI section.
-# It routes by the traefik.* labels below; containers without traefik.enable=true are not reachable through it.
+# Edge: Traefik is the API gateway, for the APIs only (http://localhost:4200/api, dashboard
+# http://localhost:8080/dashboard/). It routes by the traefik.* labels below; containers without traefik.enable=true are
+# not reachable through it.
+# UIs: outside the gateway, each on its own port (its nginx), calling the APIs cross-origin (CORS): micro-frontends
+# http://localhost:4300, Angular SPA http://localhost:4400, React SPA http://localhost:4500, see the UI section.
 # Identity: Keycloak (http://localhost:8180, realm "booksmanagement", imported from keycloak/) issues the access tokens
-# both UIs send and both services check (OAuth2 resource servers). One role: librarian (adds and edits authors and
+# the UIs send and both services check (OAuth2 resource servers). One role: librarian (adds and edits authors and
 # publications; reading is public). Keycloak's emails (password reset) go to Mailpit (http://localhost:8025).
 # Demo login: librarian@bm.local / librarian.
 # Another host (staging): BM_PUBLIC_HOST = the host name browsers use (all public URLs: Keycloak's hostname and the
 # tokens' issuer, the UIs' API/Keycloak URLs, the CORS origin, the realm's redirect URIs on Keycloak's first start),
-# BM_PUBLIC_IP = the address the browser-facing ports bind to (4200, 8180; e.g. 0.0.0.0). The tooling ports
+# BM_PUBLIC_IP = the address the browser-facing ports bind to (4200, 4300, 4400, 4500, 8180; e.g. 0.0.0.0). The tooling ports
 # (databases, Kafka, Connect, Mailpit) stay on DOCKER_IP (default loopback).
 # Observability: both services push traces and metrics over OTLP to fluent-bit and log JSON to stdout, which fluent-bit
 # tails; it forwards all three to lgtm (grafana/otel-lgtm: OpenTelemetry Collector, Tempo, Prometheus, Loki, Grafana in
@@ -23,10 +24,12 @@
 # (admin/admin), dashboards provisioned from observability/grafana/.
 # Kafka UI (topics, messages, consumer groups, connectors): optional, docker compose --profile kafka-ui up -d kafka-ui,
 # then http://localhost:8090.
+# Portainer (web UI for the local Docker engine): optional, docker compose --profile tools up -d portainer, then
+# https://localhost:9443.
 # Networks are split by tier (see networks: at the end).
 # Every container has a CPU and memory limit (deploy.resources.limits), so the stack can't take over the machine: about
-# 16 CPUs and 12.5 GB if all of them hit their limit at once. The memory limits are those of the Helm chart (values.yaml).
-# The optional kafka-ui adds up to 1 CPU and 512 MB.
+# 17 CPUs and 12.7 GB if all of them hit their limit at once. The memory limits are those of the Helm chart (values.yaml).
+# The optional kafka-ui adds up to 1 CPU and 512 MB, portainer 0.5 CPU and 256 MB.
 
 # Logging of the two services: fluent-bit finds their lines by the tag bm.<service> (the same for all replicas)
 x-service-logging: &service-logging
@@ -42,6 +45,12 @@ x-service-deploy: &service-deploy
   replicas: 3
   resources:   # per replica
     limits: {cpus: "1", memory: 640M}
+
+# The UI containers: where the browser reaches the APIs (the gateway, another origin) and Keycloak; written into config.js
+# at start
+x-ui-environment: &ui-environment
+  BM_API_URL: ${BM_API_URL:-http://${BM_PUBLIC_HOST:-localhost}:${BM_HTTP_PORT:-4200}/api}
+  BM_AUTH_URL: ${BM_AUTH_URL:-http://${BM_PUBLIC_HOST:-localhost}:${KEYCLOAK_HTTP_PORT:-8180}}
 
 # The Kafka nodes kafka-1, kafka-2, kafka-3 have all of this in common; they differ in node id, advertised addresses,
 # host port and volume.
@@ -141,15 +150,12 @@ services:
       traefik.http.routers.dashboard.service: api@internal
       # shared middlewares (referenced as <name>@docker by the other containers)
       traefik.http.middlewares.security-headers.headers.contentTypeNosniff: "true"
-      # SAMEORIGIN, not DENY: Keycloak's silent SSO check loads the SPA's silent-check-sso.html in an iframe of the
-      # SPA itself (other sites still can't frame it)
       traefik.http.middlewares.security-headers.headers.customFrameOptionsValue: SAMEORIGIN
       traefik.http.middlewares.security-headers.headers.referrerPolicy: strict-origin-when-cross-origin
       traefik.http.middlewares.compress.compress: "true"
-      # CORS for the APIs: the micro-frontends are served from their own origin by their own gateway
-      # (docker-compose.mfe.yaml). Traefik answers the preflight itself; other origins get no CORS headers.
-      # The SPA is same-origin and needs none.
-      traefik.http.middlewares.api-cors.headers.accessControlAllowOriginList: ${BM_MFE_ORIGIN:-http://${BM_PUBLIC_HOST:-localhost}:${BM_MFE_HTTP_PORT:-4300}}
+      # CORS for the APIs: each UI is served from its own origin, outside this gateway. Traefik answers the preflight
+      # itself; other origins get no CORS headers.
+      traefik.http.middlewares.api-cors.headers.accessControlAllowOriginList: ${BM_SPA_ORIGIN:-http://${BM_PUBLIC_HOST:-localhost}:${BM_SPA_HTTP_PORT:-4400}},${BM_REACT_ORIGIN:-http://${BM_PUBLIC_HOST:-localhost}:${BM_REACT_HTTP_PORT:-4500}},${BM_MFE_ORIGIN:-http://${BM_PUBLIC_HOST:-localhost}:${BM_MFE_HTTP_PORT:-4300}}
       traefik.http.middlewares.api-cors.headers.accessControlAllowMethods: GET,POST,PUT,DELETE,OPTIONS
       traefik.http.middlewares.api-cors.headers.accessControlAllowHeaders: Authorization,Content-Type,X-Request-Id
       traefik.http.middlewares.api-cors.headers.accessControlExposeHeaders: X-Request-Id,Location
@@ -192,9 +198,9 @@ services:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
       # the UIs' origins: placeholders in the realm file (bm-ui's redirect URIs/web origins), resolved on import
-      BM_SPA_ORIGIN: http://${BM_PUBLIC_HOST:-localhost}:${BM_HTTP_PORT:-4200}
+      BM_SPA_ORIGIN: ${BM_SPA_ORIGIN:-http://${BM_PUBLIC_HOST:-localhost}:${BM_SPA_HTTP_PORT:-4400}}
       BM_MFE_ORIGIN: ${BM_MFE_ORIGIN:-http://${BM_PUBLIC_HOST:-localhost}:${BM_MFE_HTTP_PORT:-4300}}
-      BM_REACT_ORIGIN: http://${BM_REACT_HOST:-react.localhost}:${BM_HTTP_PORT:-4200}
+      BM_REACT_ORIGIN: ${BM_REACT_ORIGIN:-http://${BM_PUBLIC_HOST:-localhost}:${BM_REACT_HTTP_PORT:-4500}}
     volumes:
       - ./keycloak/realm-booksmanagement.json:/opt/keycloak/data/import/realm-booksmanagement.json:ro
     ports:
@@ -496,7 +502,6 @@ services:
     # No host port: reached through Traefik (Traefik only routes to it while its HEALTHCHECK reports healthy).
     labels:
       traefik.enable: "true"
-      traefik.docker.network: bm-backend   # Traefik reaches it over the backend network (default: bm-edge)
       traefik.http.services.author-service.loadbalancer.server.port: "8081"
       traefik.http.routers.author-api.entrypoints: web
       traefik.http.routers.author-api.rule: PathPrefix(`/api/authors`) || PathPrefix(`/api/admin/authors`)
@@ -546,7 +551,6 @@ services:
       LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
     labels:
       traefik.enable: "true"
-      traefik.docker.network: bm-backend
       traefik.http.services.publication-service.loadbalancer.server.port: "8082"
       traefik.http.routers.publication-api.entrypoints: web
       traefik.http.routers.publication-api.rule: PathPrefix(`/api/books`) || PathPrefix(`/api/admin/books`)
@@ -575,16 +579,15 @@ services:
       - identity
       - observability
 
-  # Three variants of the same UI, side by side for comparison, hosted in the two usual ways:
-  #   SPA (frontend-spa/):             http://localhost:4200  here, behind the API gateway (Traefik): same origin as
-  #                                    /api, no CORS. Traefik routes any path but /api to it (explicit low priority:
-  #                                    the /api routers win).
-  #   React SPA (frontend-spa-react/): http://react.localhost:4200  the same, on its own host name (BM_REACT_HOST;
-  #                                    *.localhost resolves to the loopback in browsers): /api on that host still goes
-  #                                    to the services (their routers outrank priority 2), anything else to it.
-  #   micro-frontends (frontend-mfe/): http://localhost:4300  NOT behind this gateway, as if from another host: their
-  #                                    own compose project (docker-compose.mfe.yaml) with their own Traefik; the
-  #                                    browser calls the APIs cross-origin, this Traefik answers CORS (api-cors).
+  # ---- UIs -----------------------------------------------------------------------------------------------------------
+  # Three variants of the same UI, side by side for comparison. None is behind the API gateway: each is served by its own
+  # nginx on its own host port, as if hosted elsewhere (another host, a CDN), and the browser calls the APIs cross-origin
+  # at BM_API_URL (Traefik answers CORS for the three origins: api-cors). The nginx configurations add the security
+  # headers and gzip.
+  #   micro-frontends (frontend-mfe/):  http://localhost:4300  the shell; it also serves the remotes authors-mfe and
+  #                                     publications-mfe under /mfe/<name>/ (proxied, so all three are same-origin)
+  #   SPA (frontend-spa/):              http://localhost:4400
+  #   React SPA (frontend-spa-react/):  http://localhost:4500
   frontend-spa:
     container_name: frontend-spa
     build:
@@ -594,20 +597,12 @@ services:
     deploy:
       resources:
         limits: {cpus: "0.25", memory: 64M}
-    environment:
-      # Keycloak as the browser reaches it; written into config.js at start (APIs: /api, same origin)
-      BM_AUTH_URL: ${BM_AUTH_URL:-http://${BM_PUBLIC_HOST:-localhost}:${KEYCLOAK_HTTP_PORT:-8180}}
-    # no host port: reached only through Traefik
-    labels:
-      traefik.enable: "true"
-      traefik.http.services.frontend-spa.loadbalancer.server.port: "80"
-      traefik.http.routers.frontend-spa.entrypoints: web
-      traefik.http.routers.frontend-spa.rule: PathPrefix(`/`)
-      traefik.http.routers.frontend-spa.priority: "1"
-      traefik.http.routers.frontend-spa.middlewares: security-headers@docker,compress@docker
+    environment: *ui-environment
+    ports:
+      - ${BM_PUBLIC_IP:-${DOCKER_IP:-127.0.0.1}}:${BM_SPA_HTTP_PORT:-4400}:80
     logging: *logging
     networks:
-      - edge
+      - ui
 
   frontend-spa-react:
     container_name: frontend-spa-react
@@ -618,26 +613,93 @@ services:
     deploy:
       resources:
         limits: {cpus: "0.25", memory: 64M}
-    environment:
-      # Keycloak as the browser reaches it; written into config.js at start (APIs: /api, same origin)
-      BM_AUTH_URL: ${BM_AUTH_URL:-http://${BM_PUBLIC_HOST:-localhost}:${KEYCLOAK_HTTP_PORT:-8180}}
-    # no host port: reached only through Traefik, on its own host name
-    labels:
-      traefik.enable: "true"
-      traefik.http.services.frontend-spa-react.loadbalancer.server.port: "80"
-      traefik.http.routers.frontend-spa-react.entrypoints: web
-      traefik.http.routers.frontend-spa-react.rule: Host(`${BM_REACT_HOST:-react.localhost}`)
-      traefik.http.routers.frontend-spa-react.priority: "2"
-      traefik.http.routers.frontend-spa-react.middlewares: security-headers@docker,compress@docker
+    environment: *ui-environment
+    ports:
+      - ${BM_PUBLIC_IP:-${DOCKER_IP:-127.0.0.1}}:${BM_REACT_HTTP_PORT:-4500}:80
     logging: *logging
     networks:
-      - edge
+      - ui
+
+  # The micro-frontends' host. Starts without the remotes; one that is down answers 502 (the shell then shows its "not
+  # available" page).
+  shell:
+    container_name: shell
+    build:
+      context: frontend-mfe
+      target: shell
+    image: bm/shell:1.0
+    restart: always
+    deploy:
+      resources:
+        limits: {cpus: "0.25", memory: 64M}
+    environment: *ui-environment
+    ports:
+      - ${BM_PUBLIC_IP:-${DOCKER_IP:-127.0.0.1}}:${BM_MFE_HTTP_PORT:-4300}:80
+    logging: *logging
+    networks:
+      - ui
+
+  authors-mfe:
+    container_name: authors-mfe
+    build:
+      context: frontend-mfe
+      target: authors
+    image: bm/authors-mfe:1.0
+    restart: always
+    deploy:
+      resources:
+        limits: {cpus: "0.25", memory: 64M}
+    # no host port: reached only through the shell (/mfe/authors/)
+    logging: *logging
+    networks:
+      - ui
+
+  publications-mfe:
+    container_name: publications-mfe
+    build:
+      context: frontend-mfe
+      target: publications
+    image: bm/publications-mfe:1.0
+    restart: always
+    deploy:
+      resources:
+        limits: {cpus: "0.25", memory: 64M}
+    # no host port: reached only through the shell (/mfe/publications/)
+    logging: *logging
+    networks:
+      - ui
+
+  # ---- Tools ---------------------------------------------------------------------------------------------------------
+  # Portainer CE: a web UI for the local Docker engine (containers, logs, console, images, volumes, networks, compose
+  # stacks), a Docker Desktop alternative on Linux: https://localhost:9443 (self-signed certificate; create the admin user
+  # within 5 minutes of the first start, or restart the container). It also shows the kind cluster's node container;
+  # Kubernetes itself has Headlamp (k8s/README.md).
+  # Optional (profile tools): it needs read-write access to the Docker socket, i.e. root on this host, so it only starts
+  # when asked for and is published on the loopback only, whatever DOCKER_IP says.
+  portainer:
+    container_name: portainer
+    image: portainer/portainer-ce:2.45.4   # an LTS release
+    profiles: [tools]
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits: {cpus: "0.5", memory: 256M}
+    ports:
+      - 127.0.0.1:${PORTAINER_HTTPS_PORT:-9443}:9443
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - portainer-data:/data
+    security_opt:
+      - no-new-privileges:true
+    logging: *logging
+    networks:
+      - tools
 
 networks:
-  # Segmented by tier: a container joins only the networks it talks on. Traefik is the only bridge between the
-  # UI tier and the services; the UI containers can't reach the services, databases, Kafka or Kafka Connect.
-  #   edge:             traefik + frontend-spa, frontend-spa-react (static files only, the browser calls /api through Traefik)
-  # (The micro-frontends have their own network bm-mfe in docker-compose.mfe.yaml: no route to this stack.)
+  # Segmented by tier: a container joins only the networks it talks on. The UI containers serve static files only (the
+  # browser calls the APIs through Traefik): they can't reach Traefik, the services, databases, Kafka or Kafka Connect.
+  #   edge:             traefik (publishes its host ports)
+  #   ui:               frontend-spa, frontend-spa-react, shell, authors-mfe, publications-mfe
   #   backend:          traefik + author-service, publication-service
   #   author-data:      author-service, postgres, connect (Debezium reads the WAL)
   #   publication-data: publication-service, postgres, connect (Debezium reads the WAL)
@@ -645,10 +707,13 @@ networks:
   #   identity:         keycloak, mailpit, both services (token keys)
   #   keycloak-data:    keycloak, postgres
   #   observability:    fluent-bit, lgtm, both services (OTLP to fluent-bit), traefik (OTLP to lgtm)
-  # Fixed names: Traefik refers to them (providers.docker.network in traefik/traefik.yml = bm-edge, and the
-  # traefik.docker.network label on the services = bm-backend).
+  #   tools:            portainer
+  # Fixed names: Traefik refers to bm-backend (providers.docker.network in traefik/traefik.yml).
   edge:
     name: bm-edge
+    driver: bridge
+  ui:
+    name: bm-ui
     driver: bridge
   # internal: no outside access; Traefik publishes the host ports through the edge network
   backend:
@@ -676,6 +741,9 @@ networks:
   observability:
     name: bm-observability
     driver: bridge
+  tools:
+    name: bm-tools
+    driver: bridge
   # only Traefik <-> socket-proxy; no outside access
   socket-proxy:
     internal: true
@@ -701,3 +769,4 @@ volumes:
   kafka-3-data:
   lgtm-data:
   fluent-bit-state:
+  portainer-data:

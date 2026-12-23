@@ -189,7 +189,7 @@ compose, `terminationGracePeriodSeconds: 45` (after a 5 s `preStop` sleep) in th
 
 **A service run locally against the real infrastructure** (IDE or `spring-boot:run`, profile `dev`):
 `spring-boot-docker-compose` starts all containers of `docker-compose.yaml` except `author-service`, `publication-service`,
-`connect-init` (it depends on both), `traefik`, `frontend-spa` and `frontend-spa-react` before the context starts, and waits until they are healthy. The list is
+`connect-init` (it depends on both), `traefik`, the UIs and `portainer` before the context starts, and waits until they are healthy. The list is
 `spring.docker.compose.start.arguments`: add a new compose service there. The gateway (:4200) routes `/api` only to
 containers, so to use a UI with a locally run service, start its dev server (see below; it uses the same port, so if
 `traefik` still runs from `docker compose up`, stop it first). It is the same compose project as `docker compose up`, so running
@@ -207,19 +207,30 @@ it doesn't register Debezium's connectors. Once both services have started (thei
 docker compose up --no-deps connect-init
 ```
 
-The web UI exists in three variants, kept side by side for comparison: `frontend-spa/` (one Angular 22 single-page app)
-at http://localhost:4200, `frontend-spa-react/` (the same single-page app in React 19 + MUI 9, built with Vite) behind the
-same Traefik on its own host name http://react.localhost:4200, and `frontend-mfe/` (Angular 22 micro-frontends: a shell plus an authors and a publications
-remote, loaded with Native Federation) at http://localhost:4300. With docker compose both SPAs run behind
-**Traefik** (the API gateway: `/api/authors`, `/api/books`, `/api/admin/…`, the SPA on `/`; dashboard at
+The web UI exists in three variants, kept side by side for comparison: `frontend-mfe/` (Angular 22 micro-frontends: a shell
+plus an authors and a publications remote, loaded with Native Federation) at http://localhost:4300, `frontend-spa/` (one
+Angular 22 single-page app) at http://localhost:4400 and `frontend-spa-react/` (the same single-page app in React 19 +
+MUI 9, built with Vite) at http://localhost:4500 (`BM_MFE_HTTP_PORT`, `BM_SPA_HTTP_PORT`, `BM_REACT_HTTP_PORT`). All three are
+hosted outside the API gateway, as if from another host: each is served by its own nginx (which adds the security headers
+and gzip), the shell's also proxies `/mfe/<name>/` to the remotes. **Traefik** is the gateway of the APIs only
+(`/api/authors`, `/api/books`, `/api/admin/…` on http://localhost:4200, `BM_HTTP_PORT`; dashboard at
 http://localhost:8080/dashboard/; Swagger UI at http://author-service.localhost:4200/swagger-ui.html and
-http://publication-service.localhost:4200/swagger-ui.html; host port configurable with `BM_HTTP_PORT`). The
-micro-frontends are hosted outside the gateway, as if from another host: a separate compose project
-(`docker compose -f docker-compose.mfe.yaml up -d --build`) with its own Traefik (`BM_MFE_HTTP_PORT`, default 4300;
-the shell on `/`, the remotes under `/mfe/<name>/`); the browser calls the APIs cross-origin (`BM_API_URL`), with
-CORS answered by the application's Traefik. For
-development: `cd frontend-spa && npm install && npm start`, or `cd frontend-mfe && npm install && npm run start:all`
-(both on :4200, proxying the APIs to the services on :8081/:8082). See each folder's `README.md`.
+http://publication-service.localhost:4200/swagger-ui.html). The browser calls it cross-origin (`BM_API_URL`), and it answers
+CORS for the three UI origins. For
+development: `cd frontend-spa && npm install && npm start` (`frontend-spa-react`: the same), or
+`cd frontend-mfe && npm install && npm run start:all`
+(all on :4200, proxying the APIs to the services on :8081/:8082; `npm run start:gateway` proxies to the gateway of a
+compose stack started with `BM_HTTP_PORT=4280` instead). See each folder's `README.md`.
+
+**Upgrading from the separate compose files** (`docker-compose.mfe.yaml`, `docker-compose.tools.yaml`; UIs behind Traefik):
+
+- Remove the containers of the old projects first, their names and ports are reused:
+  `docker compose -p bm-mfe down` and `docker compose -p bm-tools down`. Portainer starts with a new, empty volume (the
+  old one, `bm-tools_portainer-data`, stays until you delete it).
+- Keycloak imports the realm on its first start only: an existing one doesn't know the origins http://localhost:4400 and
+  http://localhost:4500, so signing in there fails. Add them to the client `bm-ui` in the admin console (redirect URIs and
+  post-logout redirect URIs with `/*`, web origins without), or delete the realm and restart Keycloak.
+- kind: the new host ports need a new cluster (`k8s/kind/down.py`, then `up.py`; deletes its data).
 
 ## Observability (OpenTelemetry)
 
@@ -299,7 +310,7 @@ login page:
 docker compose up -d --build --wait
 ./mvnw -Pe2e -pl e2e-tests verify                              # headless Chromium (downloaded on first run)
 ./mvnw -Pe2e -pl e2e-tests verify -De2e.headless=false -De2e.slow-mo=300   # watch it
-./mvnw -Pe2e -pl e2e-tests verify -De2e.base-url=http://staging:4200 -De2e.api-url=http://staging:4200/api   # another stack
+./mvnw -Pe2e -pl e2e-tests verify -De2e.base-url=http://staging:4400 -De2e.api-url=http://staging:4200/api   # another stack
 ```
 
 The module is only in the reactor with `-Pe2e`, so `./mvnw clean verify` doesn't need a browser or the stack. Each

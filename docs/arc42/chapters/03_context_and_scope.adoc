@@ -23,7 +23,7 @@ include::../diagrams/c4-01-system-context.puml[]
 [cols="1,2,3",options="header"]
 |===
 | Channel | Protocol / format | Used by
-| UI → API | HTTPS/JSON REST, `Authorization: Bearer <JWT>`, errors `application/problem+json` | SPAs (Angular and React, same origin via Traefik), MFE (cross-origin, CORS by Traefik)
+| UI → API | HTTPS/JSON REST, `Authorization: Bearer <JWT>`, errors `application/problem+json` | all three UIs (cross-origin, CORS by Traefik)
 | UI ↔ Keycloak | OpenID Connect authorization code + PKCE (browser redirect), silent SSO iframe | all three UIs, public client `bm-ui`
 | Services → Keycloak | JWKS fetch (token signature) | both services
 | Keycloak → mail | SMTP | password reset

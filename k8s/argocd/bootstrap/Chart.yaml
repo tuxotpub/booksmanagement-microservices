@@ -1,8 +1,8 @@
 apiVersion: v2
 name: booksmanagement-gitops
 description: >-
-  Argo CD app of apps for the books management stack (GitOps): an AppProject and the Applications traefik,
-  traefik-mfe (the two ingress controllers, from the Traefik chart with k8s/kind/*-values.yaml) and booksmanagement
+  Argo CD app of apps for the books management stack (GitOps): an AppProject and the Applications traefik (the
+  ingress controller, from the Traefik chart with k8s/kind/traefik-values.yaml) and booksmanagement
   (k8s/helm/booksmanagement with k8s/argocd/envs/<env>.yaml). k8s/kind/up.py (GITOPS=<env>) creates the root
   Application that renders this chart.
 type: application

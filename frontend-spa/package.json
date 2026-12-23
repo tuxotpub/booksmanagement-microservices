@@ -4,6 +4,7 @@
   "scripts": {
     "ng": "ng",
     "start": "ng serve",
+    "start:gateway": "ng serve --configuration gateway",
     "build": "ng build",
     "test": "ng test --watch=false",
     "lint": "ng lint"

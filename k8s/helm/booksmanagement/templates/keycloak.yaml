@@ -77,7 +77,7 @@ spec:
               value: {{ .Values.publicUrls.keycloak | quote }}
             # the UIs' origins: placeholders in the realm file (bm-ui's redirect URIs/web origins), resolved on import
             - name: BM_SPA_ORIGIN
-              value: {{ .Values.publicUrls.app | quote }}
+              value: {{ .Values.publicUrls.spa | quote }}
             - name: BM_MFE_ORIGIN
               value: {{ .Values.publicUrls.mfe | quote }}
             - name: BM_REACT_ORIGIN

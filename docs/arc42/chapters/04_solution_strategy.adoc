@@ -10,7 +10,7 @@
 | *Choreographed saga* with pending state and compensation | New references are `PENDING` until the other side confirms; unknown keys are rejected and removed. | Reliability, data integrity
 | Retries + *dead-letter topics* | Poison messages are parked, never skipped silently. | Reliability, operability
 | *OIDC with Keycloak*, stateless JWT resource servers, one role | URL rules: reads public, changes for `librarian`. | Security
-| API gateway (*Traefik*) as the only bridge between UI tier and backend; networks split by tier | Least-privilege network topology. | Security
+| API gateway (*Traefik*) as the only way in to the backend, the UIs hosted outside it; networks split by tier | Least-privilege network topology. | Security
 | One error contract (RFC 9457) and correlation ids across HTTP and Kafka | Shared `booksmanagement-common` module. | Security, operability
 | Schema as code (*Flyway*) + auditing (*Envers*) | Reproducible schemas; revision tables in `bm_aud`. | Maintainability, F-5
 | Test pyramid: domain → service → controller → integration (H2) → E2E (Playwright) | No Docker needed below E2E. | Testability

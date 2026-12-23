@@ -36,7 +36,10 @@ npx prettier --write "src/**/*.{ts,tsx}"
 ```
 
 The dev server proxies `/api/authors`, `/api/admin/authors` → `localhost:8081` and `/api/books`, `/api/admin/books` →
-`localhost:8082` (`vite.config.ts`). API base: `API_URL` (`shared/api.ts`) from `window.__BM_CONFIG__` (`config.js`; docker:
+`localhost:8082` (`vite.config.ts`), so run the services (`./mvnw -pl author-service spring-boot:run`, …); the compose services publish no host ports. To use
+those, `npm run start:gateway` proxies `/api` to compose's API gateway on `:4280` (Vite mode `gateway`); start compose with
+`BM_HTTP_PORT=4280 docker compose up -d` (the gateway's default port is the dev server's).
+API base: `API_URL` (`shared/api.ts`) from `window.__BM_CONFIG__` (`config.js`; docker:
 written by `docker/bm-config.py` from `BM_API_URL`/`BM_AUTH_URL`). Build URLs from `API_URL`, never hard-code `/api`.
 
 ## Structure rules (as in frontend-spa)
@@ -81,8 +84,9 @@ Vitest + Testing Library (jsdom). `renderApp(path, user?)` renders the whole app
 ## Deployment
 
 `Dockerfile` (context `frontend-spa-react/`): `npm ci` + `npm run build`, nginx serving `dist/` (`docker/nginx.conf`:
-SPA fallback, no-cache for `index.html`/`config.js`, immutable `assets/`). In `../docker-compose.yaml` it sits behind
-Traefik like frontend-spa, but on its own host name: **http://react.localhost:4200** (`BM_REACT_HOST`; router priority 2,
-so the `/api` routers still win on that host: same origin, no CORS). Keycloak's `bm-ui` client allows that origin
-(`BM_REACT_ORIGIN`). The Helm chart does the same (`publicUrls.react`, Ingress with a host rule, kind:
-http://react.localhost:14200).
+SPA fallback, no-cache for `index.html`/`config.js`, immutable `assets/`, security headers, gzip; `add_header` at server
+level only). Like the other two UIs it is hosted **outside the API gateway**: `../docker-compose.yaml` publishes its nginx
+at **http://localhost:4500** (`BM_REACT_HTTP_PORT`, network `bm-ui`), and the browser calls the APIs cross-origin at
+`BM_API_URL` (`http://localhost:4200/api`, Traefik). Traefik's `api-cors` middleware and Keycloak's `bm-ui` client allow that
+origin (`BM_REACT_ORIGIN`); a new request header must be added to `api-cors` (and to the Helm chart's). The chart does the
+same with a NodePort Service (http://localhost:14500).

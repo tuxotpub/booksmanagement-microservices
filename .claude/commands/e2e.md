@@ -7,8 +7,7 @@ allowed-tools: Bash(docker compose:*), Bash(docker ps:*), Bash(./mvnw:*), Bash(c
 Arguments: `$ARGUMENTS` (UI under test: `spa` (default) or `mfe`; optional test method of `BooksManagementIT`).
 
 1. `docker compose ps --format '{{.Service}} {{.Health}}'`. If services are missing or unhealthy, ask before running
-   `docker compose up -d --build` (it rebuilds images and takes minutes). For `mfe`, also
-   `docker compose -f docker-compose.mfe.yaml up -d --build`.
+   `docker compose up -d --build` (it rebuilds images and takes minutes).
 2. Wait until `author-service`, `publication-service`, `keycloak`, `connect-init` (exited 0) and the UI are ready
    (poll `docker compose ps` every 10 s, at most 5 min; on failure show `docker compose logs --tail=50 <service>`).
 3. Run `./mvnw -Pe2e -pl e2e-tests verify` (+ `-De2e.base-url=http://localhost:4300` for `mfe`,

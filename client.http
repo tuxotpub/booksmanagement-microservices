@@ -1,7 +1,7 @@
 ### Manual endpoint tests (IntelliJ HTTP Client; the VS Code REST Client understands most of it).
 # Pick an environment from http-client.env.json:
 #   local   = services started with spring-boot:run (author :8081, publication :8082)
-#   compose = the docker compose stack behind Traefik (:4200)
+#   compose = the docker compose stack behind the gateway, Traefik (:4200)
 # Admin calls need a librarian token: run "Get token" first (Keycloak on :8180, test client bm-e2e).
 # Mutating requests use their own keys (ISNI 0000000999000001, ISBN http-isbn-1) so the seed data stays intact.
 

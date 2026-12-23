@@ -20,5 +20,5 @@ include::../diagrams/quality-tree.puml[]
 | QS-5 | Security | A visitor without a token, or a signed-in user without the role `librarian`, sends `POST`/`PUT`/`DELETE` to `/api/admin/**` → 401 or 403 problem, nothing changes.
 | QS-6 | Security | Any unexpected exception (e.g. JDBC error) → 500 with a generic `detail`; message and stack trace only in the ERROR log with the same `correlationId`.
 | QS-7 | Testability | `./mvnw clean verify` runs all unit and integration tests without Docker, Kafka or Keycloak.
-| QS-8 | Deployability | `docker compose up -d --build` starts the application (APIs, Keycloak, SPA) from source, `docker compose -f docker-compose.mfe.yaml up -d --build` the micro-frontends; a service container is healthy in ~3 s thanks to the AOT cache.
+| QS-8 | Deployability | `docker compose up -d --build` starts everything (APIs, Keycloak, the three UIs) from source; a service container is healthy in ~3 s thanks to the AOT cache.
 |===

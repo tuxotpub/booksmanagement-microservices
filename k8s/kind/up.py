@@ -2,12 +2,11 @@
 """Runs the books management stack on a local kind cluster (idempotent: re-run it after a code change).
   1. creates the kind cluster (k8s/kind/cluster.yaml) unless it exists
   2. installs Traefik (the application's ingress controller) and Headlamp (Kubernetes dashboard) with Helm
-  3. builds the images with docker compose (docker-compose.yaml + docker-compose.mfe.yaml, same images as the
-     compose stacks) and loads them into kind
+  3. builds the images with docker compose (docker-compose.yaml, same images as the compose stack) and loads them into
+     kind
   4. installs/upgrades the Helm chart k8s/helm/booksmanagement
-  5. installs the micro-frontends' own Traefik (release traefik-mfe)
-GitOps mode (GITOPS=<env>) instead of 3-5: installs Argo CD and a root Application (k8s/argocd/bootstrap), which
-deploys both Traefiks and the chart from the Git repository with k8s/argocd/envs/<env>.yaml, i.e. the images the
+GitOps mode (GITOPS=<env>) instead of 3-4: installs Argo CD and a root Application (k8s/argocd/bootstrap), which
+deploys Traefik and the chart from the Git repository with k8s/argocd/envs/<env>.yaml, i.e. the images the
 CI pipeline of that environment pushed (github: GHCR, gitlab: the GitLab registry). A cluster runs either mode:
 run down.py before switching.
 Needs docker, kind, kubectl, helm and Python 3 on the PATH.
@@ -49,7 +48,7 @@ TRAEFIK_CHART_VERSION = "43.1.0"  # also in k8s/argocd/bootstrap/values.yaml
 ARGOCD_CHART_VERSION = "10.20.12"
 HEADLAMP_CHART_VERSION = "0.46.0"
 
-# compose service -> image (docker-compose.yaml and docker-compose.mfe.yaml build them)
+# compose service -> image (docker-compose.yaml builds them)
 IMAGES = [
     "bm/author-service:1.0",
     "bm/publication-service:1.0",
@@ -59,8 +58,8 @@ IMAGES = [
     "bm/authors-mfe:1.0",
     "bm/publications-mfe:1.0",
 ]
-COMPOSE_SERVICES = ["author-service", "publication-service", "frontend-spa", "frontend-spa-react"]
-MFE_COMPOSE_SERVICES = ["shell", "authors-mfe", "publications-mfe"]
+COMPOSE_SERVICES = ["author-service", "publication-service", "frontend-spa", "frontend-spa-react", "shell",
+                    "authors-mfe", "publications-mfe"]
 
 
 def fail(message: str) -> None:
@@ -159,9 +158,10 @@ spec:
 Argo CD deploys the stack from {repo} ({branch}, k8s/argocd/envs/{env_name}.yaml); the first sync takes several minutes.
   Argo CD                 http://argocd.localhost:14200 (once Traefik runs), user admin, password:
                           kubectl --context {CONTEXT} -n argocd get secret argocd-initial-admin-secret -o jsonpath='{{.data.password}}' | base64 -d
-  SPA + APIs (Traefik)    http://localhost:14200
-  React SPA               http://react.localhost:14200
-  micro-frontends         http://localhost:14300 (own Traefik)
+  micro-frontends         http://localhost:14300
+  SPA                     http://localhost:14400
+  React SPA               http://localhost:14500
+  APIs (Traefik)          http://localhost:14200/api
   Keycloak                http://localhost:18180        demo login: librarian@bm.local / librarian
   Mailpit                 http://localhost:18025
   Traefik dashboard       http://localhost:18080/dashboard/
@@ -217,7 +217,6 @@ def main() -> None:
     if env("SKIP_BUILD") != "1":
         step("Building the images (docker compose build)")
         run("docker", "compose", "build", *COMPOSE_SERVICES, cwd=ROOT)
-        run("docker", "compose", "-f", "docker-compose.mfe.yaml", "build", *MFE_COMPOSE_SERVICES, cwd=ROOT)
 
     step("Loading the images into kind")
     # The tags stay the same across builds: the image ids go into the release as pod annotations, so a rebuilt image
@@ -235,13 +234,6 @@ def main() -> None:
         h("upgrade", "--install", "booksmanagement", CHART, "-n", NS, "--create-namespace", "-f", ids_file.name,
           *shlex.split(env("HELM_ARGS")))
 
-    # After the chart: an older release of it may still hold NodePort 30300 (the SPA's, before the SPA moved behind the
-    # application's Traefik); the upgrade frees it.
-    step("Traefik for the micro-frontends (their own ingress controller)")
-    h("upgrade", "--install", "traefik-mfe", "traefik/traefik", "--version", TRAEFIK_CHART_VERSION,
-      "-n", "traefik-mfe", "--create-namespace", "-f", KIND_DIR / "traefik-mfe-values.yaml", "--wait",
-      "--timeout", "5m")
-
     step("Waiting for the application")
     rollout = subprocess.run(["kubectl", "--context", CONTEXT, "-n", NS, "rollout", "status", "deploy/author-service",
                               "deploy/publication-service", "deploy/keycloak", "--timeout", "10m"],
@@ -251,9 +243,10 @@ def main() -> None:
 
     print(f"""
 Books management on kind ({CONTEXT}, namespace {NS}):
-  SPA + APIs (Traefik)    http://localhost:14200        Swagger UI: http://author-service.localhost:14200/swagger-ui.html
-  React SPA               http://react.localhost:14200
-  micro-frontends         http://localhost:14300 (own Traefik)
+  micro-frontends         http://localhost:14300
+  SPA                     http://localhost:14400
+  React SPA               http://localhost:14500
+  APIs (Traefik)          http://localhost:14200/api    Swagger UI: http://author-service.localhost:14200/swagger-ui.html
   Keycloak                http://localhost:18180        demo login: librarian@bm.local / librarian
   Mailpit                 http://localhost:18025
   Traefik dashboard       http://localhost:18080/dashboard/

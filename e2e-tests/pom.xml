@@ -13,7 +13,7 @@
 	<name>e2e-tests</name>
 	<description>
 		End-to-end tests (Java, Spring Boot test + Playwright) against a running stack (docker compose):
-		the browser drives the UI on http://localhost:4200, a RestClient prepares and cleans up test data.
+		the browser drives the UI on http://localhost:4400, a RestClient prepares and cleans up test data.
 		Only part of the reactor with -Pe2e.
 	</description>
 	<packaging>jar</packaging>

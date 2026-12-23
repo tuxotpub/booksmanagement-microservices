@@ -15,11 +15,10 @@ fails with "release version 25 not supported", set `JAVA_HOME` yourself (e.g. `~
 ./mvnw -pl author-service -am test -Dtest='AuthorAdminControllerTest#save_mapsDtoToDomainAndBack' -Dsurefire.failIfNoSpecifiedTests=false
 ./mvnw -pl author-service -am verify -Dtest=NONE -Dsurefire.failIfNoSpecifiedTests=false -Dit.test=AuthorAdminControllerTestIT   # one *IT (failsafe)
 ./mvnw -pl author-service spring-boot:run              # profile dev: PostgreSQL/Kafka/Keycloak started from docker-compose.yaml (spring-boot-docker-compose; needs common installed: ./mvnw install -pl booksmanagement-common)
-docker compose up -d --build                           # services + one PostgreSQL each + Keycloak + Kafka/Debezium + SPA (:4200) + React SPA (react.localhost:4200)
-docker compose -f docker-compose.mfe.yaml up -d --build # micro-frontends with their own Traefik (:4300)
+docker compose up -d --build                           # services + one PostgreSQL each + Keycloak + Kafka/Debezium + API gateway (:4200) + UIs: MFE (:4300), SPA (:4400), React SPA (:4500)
 ./mvnw -Pe2e -pl e2e-tests verify                      # Playwright E2E against the running compose stack
 k8s/kind/up.py                                         # same stack on a local kind cluster (Helm), see k8s/README.md
-docker compose -f docker-compose.tools.yaml up -d      # Portainer on https://localhost:9443
+docker compose --profile tools up -d portainer         # optional: Portainer on https://localhost:9443
 ```
 
 Shortcuts: `/test`, `/verify-changed`, `/e2e`, `/check-parity` (see `.claude/commands/`).
@@ -61,9 +60,9 @@ Don't silence a finding (suppression, `@Suppress`, `eslint-disable`, config chan
 | `publication-service/` | **Kotlin**, port 8082, `/api/books` + `/api/admin/books`, DB `publication_db`, Kafka (`publication.events`/`.replies`) | `publication-service/CLAUDE.md` |
 | `e2e-tests/` | Java Playwright E2E, only in the `e2e` profile | `.claude/rules/testing.md` |
 | `frontend-spa/` | Angular 22 single-page app (not in the Maven build) | `frontend-spa/CLAUDE.md` |
-| `frontend-spa-react/` | the same UI as a React 19 + MUI 9 single-page app (Vite), compose: http://react.localhost:4200 | `frontend-spa-react/CLAUDE.md` |
+| `frontend-spa-react/` | the same UI as a React 19 + MUI 9 single-page app (Vite), compose: http://localhost:4500 | `frontend-spa-react/CLAUDE.md` |
 | `frontend-mfe/` | the same UI as Angular 22 micro-frontends (Native Federation) | `frontend-mfe/CLAUDE.md` |
-| compose files, `traefik/`, `keycloak/`, `debezium/`, `observability/`, Dockerfiles, `Jenkinsfile` | Docker stack | `.claude/rules/deployment.md` |
+| `docker-compose.yaml`, `traefik/`, `keycloak/`, `debezium/`, `observability/`, Dockerfiles, `Jenkinsfile` | Docker stack | `.claude/rules/deployment.md` |
 | `k8s/`, `ci/`, CI pipelines | kind + Helm, Argo CD, GitHub/GitLab CI | `.claude/rules/kubernetes-ci.md` |
 
 ## Change symmetry (the most common miss)

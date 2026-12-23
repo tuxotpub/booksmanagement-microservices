@@ -10,7 +10,7 @@
 | TC-4 | Kafka (KRaft) + Debezium Connect for integration, in both directions | Both databases run with `wal_level=logical`; changes go through Debezium, only the saga replies are sent by the services (`OutboxRelay`, Kafka producer).
 | TC-5 | Keycloak as identity provider (OIDC/OAuth2) | Services are stateless resource servers; UIs use code flow + PKCE.
 | TC-6 | Angular 22 for the SPA and the micro-frontends (Native Federation), React 19 + MUI 9 for the second SPA | The three variants must stay functionally equal.
-| TC-7 | Docker Compose as the reference runtime (two projects: the application and the micro-frontends), Traefik as API gateway | Images build from source (services: the repository root as context); staging receives the built images, not the sources.
+| TC-7 | Docker Compose as the reference runtime (one project), Traefik as API gateway | Images build from source (services: the repository root as context); staging receives the built images, not the sources.
 | OC-1 | Flyway owns the schema | Migrations must run on H2 *and* PostgreSQL; until the product is productive, schema changes edit `V1__init_schema.sql` and no further migration is added.
 | OC-2 | The REST API (paths, JSON shape, `dd.MM.yyyy` dates, paged lists) is a contract of all three UIs | DTO changes require UI changes in all variants.
 | OC-3 | Build and unit/integration tests need no external infrastructure | H2 in-memory, Kafka listeners and the outbox relay not started in tests, Keycloak not contacted at start-up.

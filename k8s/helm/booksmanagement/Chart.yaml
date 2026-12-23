@@ -2,9 +2,8 @@ apiVersion: v2
 name: booksmanagement
 description: >-
   Books management on Kubernetes: author-service and publication-service (one PostgreSQL each), Kafka + Debezium
-  (transactional outbox), Keycloak (+ PostgreSQL, Mailpit) and both web UIs (SPA behind the ingress, micro-frontends
-  behind their own ingress controller). The Kubernetes counterpart of ../../../docker-compose.yaml and
-  ../../../docker-compose.mfe.yaml.
+  (transactional outbox), Keycloak (+ PostgreSQL, Mailpit) and the web UIs (Angular SPA, React SPA, micro-frontends, each
+  on its own node port, outside the ingress). The Kubernetes counterpart of ../../../docker-compose.yaml.
 type: application
 version: 0.1.0
 appVersion: "1.0"

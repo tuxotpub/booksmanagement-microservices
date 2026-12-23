@@ -18,11 +18,10 @@ Contained building blocks::
 [cols="1,1,3",options="header"]
 |===
 | Container | Technology | Responsibility
-| frontend-spa | Angular 22, nginx | The UI as one single-page app, served behind Traefik (same origin as `/api`).
-| frontend-spa-react | React 19, MUI 9, Vite, nginx | The same UI as a React single-page app, behind the same Traefik on its own host name (`react.localhost`, same origin as `/api` there).
-| frontend-mfe (shell + authors-mfe + publications-mfe) | Angular 22, Native Federation, nginx | The same UI as micro-frontends; the shell loads the remotes at runtime. Hosted *outside* the API gateway, as from another host: a separate compose project with its own Traefik (shell on `/`, remotes under `/mfe/<name>/`); the API is called cross-origin.
-| MFE gateway | Traefik v3 (file provider) | The micro-frontends' own entry point: routes `/mfe/<name>/` to the remotes (prefix stripped) and `/` to the shell; security headers, compression.
-| Traefik | Traefik v3 | API gateway: routes `/api/authors`, `/api/books` (catalog), `/api/admin/authors`, `/api/admin/books` (administration), `/` (SPA; on the host `react.localhost` the React SPA); CORS for the MFE origin; security headers, compression.
+| frontend-spa | Angular 22, nginx | The UI as one single-page app. Like the other two UIs hosted *outside* the API gateway, as from another host, by its own nginx; the API is called cross-origin.
+| frontend-spa-react | React 19, MUI 9, Vite, nginx | The same UI as a React single-page app, hosted the same way.
+| frontend-mfe (shell + authors-mfe + publications-mfe) | Angular 22, Native Federation, nginx | The same UI as micro-frontends; the shell loads the remotes at runtime. Hosted the same way: the shell's nginx also proxies `/mfe/<name>/` to the remotes, so they are same-origin with it.
+| Traefik | Traefik v3 | API gateway: routes `/api/authors`, `/api/books` (catalog), `/api/admin/authors`, `/api/admin/books` (administration); CORS for the origins of the UIs; security headers, compression.
 | author-service | Java, Spring Boot 4 | Authors: REST `/api/authors` (catalog, public), `/api/admin/authors` (administration, librarians), author side of the saga.
 | publication-service | Kotlin, Spring Boot 4 | Publications: REST `/api/books` (catalog, public), `/api/admin/books` (administration, librarians), publication side of the saga.
 | author_db / publication_db | PostgreSQL 17 | Schemas `bm` (data, `outbox`, `reply_outbox`) and `bm_aud` (Envers revisions) per service. Both databases, and Keycloak's, are on one server (`postgres`).

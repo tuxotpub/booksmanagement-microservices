@@ -15,8 +15,6 @@ CLAUDE.md
 frontend-spa
 frontend-spa-react
 frontend-mfe
-docker-compose.mfe.yaml
-docker-compose.tools.yaml
 ../booksmanagement-microservices/.github
 ../booksmanagement-microservices/.gitlab-ci.yml
 ci

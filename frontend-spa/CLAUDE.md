@@ -36,7 +36,9 @@ npx ng test --watch=false --include '**/author-form.spec.ts'
 ```
 
 The dev server proxies `/api/authors`, `/api/admin/authors` → `localhost:8081` and `/api/books`, `/api/admin/books` → `localhost:8082` (`proxy.conf.json`),
-so run the services (`./mvnw -pl author-service spring-boot:run`, …) or `docker compose up`.
+so run the services (`./mvnw -pl author-service spring-boot:run`, …); the compose services publish no host ports. To use
+those, `npm run start:gateway` proxies `/api` to compose's API gateway on `:4280` (`proxy.gateway.conf.json`); start compose with
+`BM_HTTP_PORT=4280 docker compose up -d` (the gateway's default port is the dev server's).
 API base: `API_URL` (`shared/api.ts`) is read at start-up from `window.__BM_CONFIG__`, set by `config.js` (a classic
 script in `index.html`): dev `public/config.js` = `/api` (proxied), docker = `BM_API_URL`, written by
 `docker/bm-config.py` at container start (the API is on another origin). Without `config.js` (tests) it is `/api`.
@@ -93,9 +95,9 @@ author-form/             signal form; author-form-model.ts holds the model, sche
   Started by `provideAppInitializer` in the app config, provided as `{ provide: AuthSession, useExisting:
   KeycloakSession }`. The only realm role is `librarian` (`user().librarian`); there is no self sign-up.
 - Keycloak URL: `window.__BM_CONFIG__.authUrl` from `config.js` (dev: `http://localhost:8180`; docker: `BM_AUTH_URL`,
-  written by `docker/bm-config.py`). The redirect URIs of `bm-ui` allow the compose origins (`http://localhost:4200/*`,
-  `http://localhost:4300/*`), the kind origins (`:14200`, `:14300`) and the staging origins (`BM_SPA_ORIGIN`/
-  `BM_MFE_ORIGIN` of the Keycloak container, placeholders in the realm file).
+  written by `docker/bm-config.py`). The redirect URIs of `bm-ui` allow the dev server (`http://localhost:4200/*`), the
+  compose origins (`:4300`, `:4400`, `:4500`), the kind origins (`:14300`, `:14400`, `:14500`) and the staging origins
+  (`BM_SPA_ORIGIN`/`BM_REACT_ORIGIN`/`BM_MFE_ORIGIN` of the Keycloak container, placeholders in the realm file).
 - UI rules: New/Edit/Delete of authors and publications for librarians only (`canEdit`, a component's `editable()`
   signal); everybody else just reads. `saveErrors` shows the `detail` of 403 too; 401 asks to sign in again.
 
@@ -111,10 +113,12 @@ Forms are driven through `component.model` and `submit(component.xForm)`. Top-le
 ## Deployment
 
 `frontend-spa/Dockerfile` (context `frontend-spa/`): `npm ci` + `ng build`, then nginx serving `dist/books-manager/browser`
-(`docker/bm-config.py`, the image's entrypoint, writes `config.js` from `BM_API_URL`/`BM_AUTH_URL` at container start). Unlike the MFE, the
-SPA is hosted **behind the API gateway**. In `../docker-compose.yaml`, Traefik (http://localhost:4200, `BM_HTTP_PORT`,
-network `bm-edge`) routes any path but `/api` to `frontend-spa` (low priority, so the `/api` routers win); it has no
-host port. Traefik's middlewares add the security headers and gzip; the nginx config (`docker/nginx.conf`) only
-serves the static files with the SPA fallback and no-cache for `index.html`/`config.js`. `BM_API_URL` stays `/api`
-(same origin, no CORS). The Helm chart in `../k8s/` does the same with an `Ingress`. The repo root `.dockerignore`
+(`docker/bm-config.py`, the image's entrypoint, writes `config.js` from `BM_API_URL`/`BM_AUTH_URL` at container start). Like
+the other two UIs, the SPA is hosted **outside the API gateway**: `../docker-compose.yaml` publishes its nginx at
+http://localhost:4400 (`BM_SPA_HTTP_PORT`, network `bm-ui`). The browser calls the APIs cross-origin at `BM_API_URL`
+(`http://localhost:4200/api`, Traefik), whose `api-cors` middleware allows this origin (`BM_SPA_ORIGIN`), the methods
+GET/POST/PUT/DELETE and the headers `Authorization`, `Content-Type`, `X-Request-Id`: a new request header must be added
+there (and in the Helm chart's `api-cors`), or the preflight fails. The nginx config (`docker/nginx.conf`) adds the
+security headers, gzip, the SPA fallback and no-cache for `index.html`/`config.js` (`add_header` at server level only).
+The Helm chart in `../k8s/` does the same with a NodePort Service (http://localhost:14400). The repo root `.dockerignore`
 excludes `frontend-spa/` (the services' build context is the root).
