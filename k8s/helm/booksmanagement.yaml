@@ -1,0 +1,3935 @@
+# GENERATED, for reading only: what Helm renders from the chart in booksmanagement/. Don't edit it and don't deploy it;
+# change the chart, then regenerate (from the repository root):
+#   helm template booksmanagement k8s/helm/booksmanagement -n booksmanagement --set kafkaUi.enabled=true
+# (output below this header). Default values.yaml, except that the optional Kafka UI is enabled so that every component
+# shows up (Deployment, Service, Ingress, its NetworkPolicy rules). k8s/kind/up.py also adds an image id annotation per pod.
+# Not included: Traefik (twice) and Headlamp, which come from their own charts.
+---
+# Source: booksmanagement/templates/networkpolicies.yaml
+# default: nothing may connect to the pods of this release unless a policy below allows it
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  labels:
+    app.kubernetes.io/name: default-deny-ingress
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/part-of: booksmanagement
+  policyTypes: [Ingress]
+---
+# Source: booksmanagement/templates/networkpolicies.yaml
+# Keycloak sends its emails to Mailpit's SMTP port
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mailpit-smtp
+  labels:
+    app.kubernetes.io/name: mailpit-smtp
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: mailpit
+      app.kubernetes.io/part-of: booksmanagement
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: keycloak
+              app.kubernetes.io/part-of: booksmanagement
+      ports:
+        - port: 1025
+---
+# Source: booksmanagement/templates/networkpolicies.yaml
+# the Kafka nodes among themselves: replication and the controller quorum
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kafka-cluster
+  labels:
+    app.kubernetes.io/name: kafka-cluster
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: kafka
+      app.kubernetes.io/part-of: booksmanagement
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: kafka
+              app.kubernetes.io/part-of: booksmanagement
+      ports:
+        - port: 9092
+        - port: 9093
+---
+# Source: booksmanagement/templates/networkpolicies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: author-service-ingress
+  labels:
+    app.kubernetes.io/name: author-service-ingress
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: author-service
+      app.kubernetes.io/part-of: booksmanagement
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: connect-init
+              app.kubernetes.io/part-of: booksmanagement
+      ports:
+        - port: 8081
+---
+# Source: booksmanagement/templates/networkpolicies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: authors-mfe-ingress
+  labels:
+    app.kubernetes.io/name: authors-mfe-ingress
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: authors-mfe
+      app.kubernetes.io/part-of: booksmanagement
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik-mfe
+        
+      ports:
+        - port: 80
+---
+# Source: booksmanagement/templates/networkpolicies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: connect-ingress
+  labels:
+    app.kubernetes.io/name: connect-ingress
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: connect
+      app.kubernetes.io/part-of: booksmanagement
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: connect-init
+              app.kubernetes.io/part-of: booksmanagement
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: kafka-ui
+              app.kubernetes.io/part-of: booksmanagement
+      ports:
+        - port: 8083
+---
+# Source: booksmanagement/templates/networkpolicies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: fluent-bit-ingress
+  labels:
+    app.kubernetes.io/name: fluent-bit-ingress
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: fluent-bit
+      app.kubernetes.io/part-of: booksmanagement
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: author-service
+              app.kubernetes.io/part-of: booksmanagement
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: publication-service
+              app.kubernetes.io/part-of: booksmanagement
+      ports:
+        - port: 4318
+---
+# Source: booksmanagement/templates/networkpolicies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: frontend-spa-ingress
+  labels:
+    app.kubernetes.io/name: frontend-spa-ingress
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: frontend-spa
+      app.kubernetes.io/part-of: booksmanagement
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+        
+      ports:
+        - port: 80
+---
+# Source: booksmanagement/templates/networkpolicies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: frontend-spa-react-ingress
+  labels:
+    app.kubernetes.io/name: frontend-spa-react-ingress
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: frontend-spa-react
+      app.kubernetes.io/part-of: booksmanagement
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+        
+      ports:
+        - port: 80
+---
+# Source: booksmanagement/templates/networkpolicies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kafka-ingress
+  labels:
+    app.kubernetes.io/name: kafka-ingress
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: kafka
+      app.kubernetes.io/part-of: booksmanagement
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: author-service
+              app.kubernetes.io/part-of: booksmanagement
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: publication-service
+              app.kubernetes.io/part-of: booksmanagement
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: kafka-ui
+              app.kubernetes.io/part-of: booksmanagement
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: connect
+              app.kubernetes.io/part-of: booksmanagement
+      ports:
+        - port: 9092
+---
+# Source: booksmanagement/templates/networkpolicies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kafka-ui-ingress
+  labels:
+    app.kubernetes.io/name: kafka-ui-ingress
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: kafka-ui
+      app.kubernetes.io/part-of: booksmanagement
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+        
+      ports:
+        - port: 8080
+---
+# Source: booksmanagement/templates/networkpolicies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: keycloak-ingress
+  labels:
+    app.kubernetes.io/name: keycloak-ingress
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: keycloak
+      app.kubernetes.io/part-of: booksmanagement
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - port: 8080
+---
+# Source: booksmanagement/templates/networkpolicies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lgtm-ingress
+  labels:
+    app.kubernetes.io/name: lgtm-ingress
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: lgtm
+      app.kubernetes.io/part-of: booksmanagement
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: fluent-bit
+              app.kubernetes.io/part-of: booksmanagement
+      ports:
+        - port: 3000
+        - port: 3100
+        - port: 4318
+---
+# Source: booksmanagement/templates/networkpolicies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mailpit-ingress
+  labels:
+    app.kubernetes.io/name: mailpit-ingress
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: mailpit
+      app.kubernetes.io/part-of: booksmanagement
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - port: 8025
+---
+# Source: booksmanagement/templates/networkpolicies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres-ingress
+  labels:
+    app.kubernetes.io/name: postgres-ingress
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: postgres
+      app.kubernetes.io/part-of: booksmanagement
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: author-service
+              app.kubernetes.io/part-of: booksmanagement
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: publication-service
+              app.kubernetes.io/part-of: booksmanagement
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: connect
+              app.kubernetes.io/part-of: booksmanagement
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: keycloak
+              app.kubernetes.io/part-of: booksmanagement
+      ports:
+        - port: 5432
+---
+# Source: booksmanagement/templates/networkpolicies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: publication-service-ingress
+  labels:
+    app.kubernetes.io/name: publication-service-ingress
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: publication-service
+      app.kubernetes.io/part-of: booksmanagement
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: connect-init
+              app.kubernetes.io/part-of: booksmanagement
+      ports:
+        - port: 8082
+---
+# Source: booksmanagement/templates/networkpolicies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: publications-mfe-ingress
+  labels:
+    app.kubernetes.io/name: publications-mfe-ingress
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: publications-mfe
+      app.kubernetes.io/part-of: booksmanagement
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik-mfe
+        
+      ports:
+        - port: 80
+---
+# Source: booksmanagement/templates/networkpolicies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: shell-ingress
+  labels:
+    app.kubernetes.io/name: shell-ingress
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: shell
+      app.kubernetes.io/part-of: booksmanagement
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik-mfe
+        
+      ports:
+        - port: 80
+---
+# Source: booksmanagement/templates/messaging.yaml
+# Voluntary disruptions (node drain) take down one node at a time: two of three stay in sync
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: kafka
+  labels:
+    app.kubernetes.io/name: kafka
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kafka
+      app.kubernetes.io/part-of: booksmanagement
+---
+# Source: booksmanagement/templates/services.yaml
+# Voluntary disruptions (node drain) take down one pod at a time
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: author-service
+  labels:
+    app.kubernetes.io/name: author-service
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: author-service
+      app.kubernetes.io/part-of: booksmanagement
+---
+# Source: booksmanagement/templates/services.yaml
+# Voluntary disruptions (node drain) take down one pod at a time
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: publication-service
+  labels:
+    app.kubernetes.io/name: publication-service
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: publication-service
+      app.kubernetes.io/part-of: booksmanagement
+---
+# Source: booksmanagement/templates/keycloak.yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: keycloak-admin
+  labels:
+    app.kubernetes.io/name: keycloak-admin
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+type: Opaque
+stringData:
+  username: "admin"
+  password: "admin"
+---
+# Source: booksmanagement/templates/messaging.yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: connect-connectors
+  labels:
+    app.kubernetes.io/name: connect-connectors
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+type: Opaque
+stringData:
+  author-outbox-connector.json: |-
+    {
+      "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
+      "database.dbname": "author_db",
+      "database.hostname": "postgres",
+      "database.password": "postgres",
+      "database.port": "5432",
+      "database.user": "postgres",
+      "heartbeat.action.query": "select pg_logical_emit_message(false, 'heartbeat', '')",
+      "heartbeat.interval.ms": "60000",
+      "key.converter": "org.apache.kafka.connect.storage.StringConverter",
+      "message.prefix.exclude.list": "heartbeat",
+      "plugin.name": "pgoutput",
+      "publication.autocreate.mode": "all_tables",
+      "publication.name": "author_outbox",
+      "slot.name": "author_outbox",
+      "table.include.list": "bm.outbox",
+      "tasks.max": "1",
+      "tombstones.on.delete": "false",
+      "topic.prefix": "author-db",
+      "transforms": "outbox",
+      "transforms.outbox.route.by.field": "aggregatetype",
+      "transforms.outbox.route.topic.replacement": "${routedByValue}.events",
+      "transforms.outbox.table.field.event.key": "aggregateid",
+      "transforms.outbox.table.field.event.payload": "payload",
+      "transforms.outbox.table.fields.additional.placement": "type:header:eventType",
+      "transforms.outbox.type": "io.debezium.transforms.outbox.EventRouter",
+      "value.converter": "org.apache.kafka.connect.storage.StringConverter"
+    }
+  publication-outbox-connector.json: |-
+    {
+      "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
+      "database.dbname": "publication_db",
+      "database.hostname": "postgres",
+      "database.password": "postgres",
+      "database.port": "5432",
+      "database.user": "postgres",
+      "heartbeat.action.query": "select pg_logical_emit_message(false, 'heartbeat', '')",
+      "heartbeat.interval.ms": "60000",
+      "key.converter": "org.apache.kafka.connect.storage.StringConverter",
+      "message.prefix.exclude.list": "heartbeat",
+      "plugin.name": "pgoutput",
+      "publication.autocreate.mode": "all_tables",
+      "publication.name": "publication_outbox",
+      "slot.name": "publication_outbox",
+      "table.include.list": "bm.outbox",
+      "tasks.max": "1",
+      "tombstones.on.delete": "false",
+      "topic.prefix": "publication-db",
+      "transforms": "outbox",
+      "transforms.outbox.route.by.field": "aggregatetype",
+      "transforms.outbox.route.topic.replacement": "${routedByValue}.events",
+      "transforms.outbox.table.field.event.key": "aggregateid",
+      "transforms.outbox.table.field.event.payload": "payload",
+      "transforms.outbox.table.fields.additional.placement": "type:header:eventType",
+      "transforms.outbox.type": "io.debezium.transforms.outbox.EventRouter",
+      "value.converter": "org.apache.kafka.connect.storage.StringConverter"
+    }
+---
+# Source: booksmanagement/templates/postgres.yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: postgres
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+type: Opaque
+stringData:
+  username: "postgres"
+  password: "postgres"
+---
+# Source: booksmanagement/templates/postgres.yaml
+# the database's own login
+apiVersion: v1
+kind: Secret
+metadata:
+  name: postgres-keycloak
+  labels:
+    app.kubernetes.io/name: postgres-keycloak
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+type: Opaque
+stringData:
+  username: "keycloak"
+  password: "keycloak"
+---
+# Source: booksmanagement/templates/keycloak.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: keycloak-realm
+  labels:
+    app.kubernetes.io/name: keycloak-realm
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+data:
+  realm-booksmanagement.json: |-
+    {
+      "realm": "booksmanagement",
+      "displayName": "Books Manager",
+      "enabled": true,
+      "sslRequired": "external",
+      "registrationAllowed": false,
+      "loginWithEmailAllowed": true,
+      "duplicateEmailsAllowed": false,
+      "verifyEmail": false,
+      "resetPasswordAllowed": true,
+      "rememberMe": true,
+      "bruteForceProtected": true,
+      "passwordPolicy": "length(8) and notUsername",
+      "accessTokenLifespan": 300,
+      "ssoSessionIdleTimeout": 1800,
+      "smtpServer": {
+        "host": "mailpit",
+        "port": "1025",
+        "from": "noreply@booksmanagement.local",
+        "fromDisplayName": "Books Manager"
+      },
+      "roles": {
+        "realm": [
+          {
+            "name": "uma_authorization",
+            "description": "${role_uma_authorization}"
+          },
+          {
+            "name": "offline_access",
+            "description": "${role_offline-access}"
+          },
+          {
+            "name": "librarian",
+            "description": "The only application role: adds, edits and deletes authors and publications (reading is public)"
+          },
+          {
+            "name": "default-roles-booksmanagement",
+            "description": "${role_default-roles}",
+            "composite": true,
+            "composites": {
+              "realm": [
+                "offline_access",
+                "uma_authorization"
+              ],
+              "client": {
+                "account": [
+                  "view-profile",
+                  "manage-account"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "defaultRole": {
+        "name": "default-roles-booksmanagement"
+      },
+      "clients": [
+        {
+          "clientId": "bm-ui",
+          "name": "Books Manager UI",
+          "description": "The SPAs (Angular, React) and the micro-frontends (origins: BM_SPA_ORIGIN/BM_REACT_ORIGIN/BM_MFE_ORIGIN of the Keycloak container, plus the compose and kind defaults): public client, authorization code + PKCE",
+          "enabled": true,
+          "publicClient": true,
+          "standardFlowEnabled": true,
+          "implicitFlowEnabled": false,
+          "directAccessGrantsEnabled": false,
+          "serviceAccountsEnabled": false,
+          "frontchannelLogout": true,
+          "redirectUris": [
+            "${BM_SPA_ORIGIN:http://localhost:4200}/*",
+            "${BM_MFE_ORIGIN:http://localhost:4300}/*",
+            "${BM_REACT_ORIGIN:http://react.localhost:4200}/*",
+            "http://localhost:4200/*",
+            "http://localhost:4300/*",
+            "http://react.localhost:4200/*",
+            "http://localhost:14200/*",
+            "http://localhost:14300/*",
+            "http://react.localhost:14200/*"
+          ],
+          "webOrigins": [
+            "${BM_SPA_ORIGIN:http://localhost:4200}",
+            "${BM_MFE_ORIGIN:http://localhost:4300}",
+            "${BM_REACT_ORIGIN:http://react.localhost:4200}",
+            "http://localhost:4200",
+            "http://localhost:4300",
+            "http://react.localhost:4200",
+            "http://localhost:14200",
+            "http://localhost:14300",
+            "http://react.localhost:14200"
+          ],
+          "attributes": {
+            "pkce.code.challenge.method": "S256",
+            "post.logout.redirect.uris": "${BM_SPA_ORIGIN:http://localhost:4200}/*##${BM_MFE_ORIGIN:http://localhost:4300}/*##${BM_REACT_ORIGIN:http://react.localhost:4200}/*##http://localhost:4200/*##http://localhost:4300/*##http://react.localhost:4200/*##http://localhost:14200/*##http://localhost:14300/*##http://react.localhost:14200/*"
+          },
+          "protocolMappers": [
+            {
+              "name": "audience bm-api",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-audience-mapper",
+              "config": {
+                "included.custom.audience": "bm-api",
+                "access.token.claim": "true",
+                "id.token.claim": "false",
+                "introspection.token.claim": "true"
+              }
+            }
+          ]
+        },
+        {
+          "clientId": "bm-e2e",
+          "name": "E2E tests",
+          "description": "DEV/TEST ONLY: the browser tests' set-up and clean-up through the API (service account = librarian)",
+          "enabled": true,
+          "publicClient": false,
+          "clientAuthenticatorType": "client-secret",
+          "secret": "bm-e2e-dev-secret",
+          "standardFlowEnabled": false,
+          "implicitFlowEnabled": false,
+          "directAccessGrantsEnabled": false,
+          "serviceAccountsEnabled": true,
+          "protocolMappers": [
+            {
+              "name": "audience bm-api",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-audience-mapper",
+              "config": {
+                "included.custom.audience": "bm-api",
+                "access.token.claim": "true",
+                "id.token.claim": "false",
+                "introspection.token.claim": "true"
+              }
+            }
+          ]
+        }
+      ],
+      "users": [
+        {
+          "id": "b0000000-0000-4000-8000-000000000001",
+          "username": "librarian@bm.local",
+          "email": "librarian@bm.local",
+          "emailVerified": true,
+          "firstName": "Libby",
+          "lastName": "Rarian",
+          "enabled": true,
+          "credentials": [
+            {
+              "type": "password",
+              "value": "librarian",
+              "temporary": false
+            }
+          ],
+          "realmRoles": [
+            "librarian",
+            "default-roles-booksmanagement"
+          ]
+        },
+        {
+          "username": "service-account-bm-e2e",
+          "enabled": true,
+          "serviceAccountClientId": "bm-e2e",
+          "realmRoles": [
+            "librarian"
+          ]
+        }
+      ]
+    }
+---
+# Source: booksmanagement/templates/observability.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: fluent-bit
+  labels:
+    app.kubernetes.io/name: fluent-bit
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+data:
+  fluent-bit.yaml: |
+    # Fluent Bit: the one telemetry agent between the services and lgtm (docker-compose.yaml; the Helm chart mounts the
+    # same files, templates/observability.yaml).
+    #   metrics, traces: the services push them over OTLP/HTTP (:4318), forwarded to lgtm's OTLP receiver
+    #   logs:            the services write JSON to stdout; tailed from the container log files, sent to Loki
+    # Environment (the only differences between Docker and Kubernetes):
+    #   LOG_PATH            glob of the container log files
+    #   LOG_READ_FROM_HEAD  whether files that exist at the first start are read from the beginning
+    service:
+      flush: 1
+      log_level: warn
+      parsers_file: parsers.yaml
+      # GET / for the Kubernetes probes
+      http_server: on
+      http_listen: 0.0.0.0
+      http_port: 2020
+  
+    pipeline:
+      inputs:
+        - name: opentelemetry
+          tag: otlp
+          listen: 0.0.0.0
+          port: 4318
+          mem_buf_limit: 32MB
+  
+        - name: tail
+          tag: logs
+          path: ${LOG_PATH}
+          path_key: file
+          read_from_head: ${LOG_READ_FROM_HEAD}
+          # unwraps Docker's json-file or the CRI format and joins lines they split (16 KB, e.g. long stack traces)
+          multiline.parser: docker, cri
+          # read positions: a restart continues where it stopped
+          db: /state/tail.db
+          # when Loki is unreachable reading pauses; the log files are the buffer
+          mem_buf_limit: 16MB
+          buffer_max_size: 1MB
+          skip_long_lines: on
+          refresh_interval: 5
+  
+      filters:
+        # only the services' containers; adds service_name
+        - name: lua
+          match: logs
+          script: logs.lua
+          call: select_service
+        # JSON lines: their fields next to the raw line; anything else (a JVM crash message) passes unparsed
+        - name: parser
+          match: logs
+          key_name: line
+          parser: json_log
+          reserve_data: on
+          preserve_key: on
+        - name: lua
+          match: logs
+          script: logs.lua
+          call: to_loki
+  
+      outputs:
+        - name: opentelemetry
+          match: otlp
+          host: lgtm
+          port: 4318
+          metrics_uri: /v1/metrics
+          traces_uri: /v1/traces
+          retry_limit: 5
+  
+        - name: loki
+          match: logs
+          host: lgtm
+          port: 3100
+          # labels: low cardinality only. The ids are structured metadata (searchable, not indexed): Grafana's links
+          # trace -> logs and log -> trace use trace_id. The line is the service's JSON, unchanged.
+          labels: job=fluent-bit, service_namespace=booksmanagement, service_name=$service_name
+          structured_metadata: level=$level, trace_id=$trace_id, span_id=$span_id, correlationId=$correlationId
+          remove_keys: service_name, level, trace_id, span_id, correlationId
+          line_format: json
+          drop_single_key: raw
+          retry_limit: no_limits
+  logs.lua: |
+    -- Log filters of fluent-bit.yaml.
+  
+    -- Keeps the lines of the services' containers and names their service, also for lines that aren't JSON.
+    --   Docker:     the logging option "tag: bm.<service>" (docker-compose.yaml), written to every line as attrs.tag
+    --   Kubernetes: the file name <pod>_<namespace>_<container>-<id>.log (LOG_PATH already selects the services)
+    -- "log" is renamed to "line": the ECS JSON has an object "log" of its own.
+    function select_service(tag, timestamp, record)
+      local service
+      if type(record.attrs) == "table" and record.attrs.tag then
+        service = string.match(record.attrs.tag, "^bm%.(.+)$")
+      elseif record.file then
+        service = string.match(record.file, "/[^/_]+_[^/_]+_([^/_]+)%-%x+%.log$")
+      end
+      if not service or not record.log then
+        return -1, timestamp, record
+      end
+      return 2, timestamp, {line = (string.gsub(record.log, "%s+$", "")), service_name = service}
+    end
+  
+    -- The raw line plus what the Loki output sends as label and structured metadata.
+    function to_loki(tag, timestamp, record)
+      local log = type(record.log) == "table" and record.log or {}
+      return 2, timestamp, {
+        line = record.line,
+        service_name = record.service_name,
+        level = log.level,
+        trace_id = record.traceId,
+        span_id = record.spanId,
+        correlationId = record.correlationId,
+      }
+    end
+  parsers.yaml: |
+    # The services' log lines: one JSON object per event (LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs)
+    parsers:
+      - name: json_log
+        format: json
+        time_key: "@timestamp"
+        time_format: "%Y-%m-%dT%H:%M:%S.%L%z"
+---
+# Source: booksmanagement/templates/observability.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: lgtm-dashboards
+  labels:
+    app.kubernetes.io/name: lgtm-dashboards
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+data:
+  dashboards.yaml: |
+    # Grafana dashboard provider of the project's dashboards (observability/grafana/dashboards/*.json), next to the
+    # JVM and RED dashboards bundled with grafana/otel-lgtm. Mounted into the lgtm container by docker-compose.yaml; the
+    # Helm chart provisions the same files from a ConfigMap (k8s/helm/booksmanagement/templates/observability.yaml).
+    apiVersion: 1
+    providers:
+      - name: booksmanagement
+        folder: Books management
+        type: file
+        disableDeletion: true
+        allowUiUpdates: true
+        options:
+          path: /otel-lgtm/grafana/conf/provisioning/dashboards/booksmanagement
+          foldersFromFilesStructure: false
+    
+  booksmanagement-overview.json: |
+    {
+      "uid": "booksmanagement-overview",
+      "title": "Books management: services overview",
+      "description": "author-service and publication-service: HTTP RED, saga messaging, JVM, logs and traces (Fluent Bit -> grafana/otel-lgtm). Generated from observability/grafana/ (edit the JSON, Grafana reloads it).",
+      "tags": [
+        "booksmanagement",
+        "opentelemetry"
+      ],
+      "editable": true,
+      "schemaVersion": 39,
+      "version": 1,
+      "time": {
+        "from": "now-30m",
+        "to": "now"
+      },
+      "refresh": "30s",
+      "timezone": "browser",
+      "links": [
+        {
+          "title": "JVM Overview (OpenTelemetry)",
+          "type": "link",
+          "url": "/d/b91844d7-121e-4d0a-93b8-a9c1a05703b3"
+        },
+        {
+          "title": "Explore traces",
+          "type": "link",
+          "url": "/explore?left=%7B%22datasource%22:%22tempo%22%7D"
+        }
+      ],
+      "templating": {
+        "list": [
+          {
+            "name": "service",
+            "label": "Service",
+            "type": "query",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "prometheus"
+            },
+            "multi": true,
+            "includeAll": true,
+            "allValue": ".+",
+            "current": {
+              "text": "All",
+              "value": "$__all"
+            },
+            "refresh": 2,
+            "sort": 1,
+            "query": {
+              "query": "label_values(jvm_class_count_classes{service_namespace=\"booksmanagement\"}, service_name)",
+              "refId": "service"
+            },
+            "definition": "label_values(jvm_class_count_classes{service_namespace=\"booksmanagement\"}, service_name)"
+          },
+          {
+            "name": "level",
+            "label": "Log level",
+            "type": "custom",
+            "multi": true,
+            "includeAll": true,
+            "allValue": ".+",
+            "query": "error,warn,info,debug",
+            "current": {
+              "text": "All",
+              "value": "$__all"
+            }
+          },
+          {
+            "name": "search",
+            "label": "Log text (regex)",
+            "type": "textbox",
+            "query": "",
+            "current": {
+              "text": "",
+              "value": ""
+            }
+          }
+        ]
+      },
+      "panels": [
+        {
+          "type": "row",
+          "id": 1,
+          "title": "Overview",
+          "collapsed": false,
+          "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 0
+          },
+          "panels": []
+        },
+        {
+          "type": "stat",
+          "id": 2,
+          "title": "Requests/s",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "description": "",
+          "gridPos": {
+            "h": 4,
+            "w": 6,
+            "x": 0,
+            "y": 1
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "reqps",
+              "decimals": 2,
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            },
+            "colorMode": "background",
+            "graphMode": "area"
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "refId": "A",
+              "expr": "sum(rate(http_server_request_duration_seconds_count{service_namespace=\"booksmanagement\", service_name=~\"$service\"}[$__rate_interval]))"
+            }
+          ]
+        },
+        {
+          "type": "stat",
+          "id": 3,
+          "title": "Server errors (5xx)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "description": "",
+          "gridPos": {
+            "h": 4,
+            "w": 6,
+            "x": 6,
+            "y": 1
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "decimals": 2,
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "orange",
+                    "value": 0.01
+                  },
+                  {
+                    "color": "red",
+                    "value": 0.05
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            },
+            "colorMode": "background",
+            "graphMode": "area"
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "refId": "A",
+              "expr": "sum(rate(http_server_request_duration_seconds_count{service_namespace=\"booksmanagement\", service_name=~\"$service\", http_response_status_code=~\"5..\"}[$__rate_interval])) / sum(rate(http_server_request_duration_seconds_count{service_namespace=\"booksmanagement\", service_name=~\"$service\"}[$__rate_interval]))"
+            }
+          ]
+        },
+        {
+          "type": "stat",
+          "id": 4,
+          "title": "p95 latency",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "description": "",
+          "gridPos": {
+            "h": 4,
+            "w": 6,
+            "x": 12,
+            "y": 1
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "decimals": 2,
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "orange",
+                    "value": 0.5
+                  },
+                  {
+                    "color": "red",
+                    "value": 1
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            },
+            "colorMode": "background",
+            "graphMode": "area"
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "refId": "A",
+              "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{service_namespace=\"booksmanagement\", service_name=~\"$service\"}[$__rate_interval])))"
+            }
+          ]
+        },
+        {
+          "type": "stat",
+          "id": 5,
+          "title": "Saga reply send failures",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "description": "Kafka sends of the outbox relays (saga replies) that failed in the time range; the rows stay in bm.reply_outbox and are sent again",
+          "gridPos": {
+            "h": 4,
+            "w": 6,
+            "x": 18,
+            "y": 1
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 2,
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "red",
+                    "value": 1
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            },
+            "colorMode": "background",
+            "graphMode": "area"
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "refId": "A",
+              "expr": "sum(increase({__name__=~\"spring_kafka_template_seconds_count|messaging_(client_operation|publish)_duration_seconds_count\", service_namespace=\"booksmanagement\", error!=\"none\"}[$__range])) or vector(0)"
+            }
+          ]
+        },
+        {
+          "type": "row",
+          "id": 6,
+          "title": "HTTP API (RED per route)",
+          "collapsed": false,
+          "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 5
+          },
+          "panels": []
+        },
+        {
+          "type": "timeseries",
+          "id": 7,
+          "title": "Requests/s by route",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 0,
+            "y": 6
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "reqps",
+              "custom": {
+                "fillOpacity": 10,
+                "showPoints": "never"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "refId": "A",
+              "expr": "sum by (service_name, http_request_method, http_route) (rate(http_server_request_duration_seconds_count{service_namespace=\"booksmanagement\", service_name=~\"$service\"}[$__rate_interval]))",
+              "legendFormat": "{{service_name}} {{http_request_method}} {{http_route}}"
+            }
+          ]
+        },
+        {
+          "type": "timeseries",
+          "id": 8,
+          "title": "Error responses/s by status",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 6
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "reqps",
+              "custom": {
+                "fillOpacity": 10,
+                "showPoints": "never"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "refId": "A",
+              "expr": "sum by (service_name, http_response_status_code) (rate(http_server_request_duration_seconds_count{service_namespace=\"booksmanagement\", service_name=~\"$service\", http_response_status_code=~\"[45]..\"}[$__rate_interval]))",
+              "legendFormat": "{{service_name}} {{http_response_status_code}}"
+            }
+          ],
+          "description": "4xx are client errors (validation 400, 401/403, 404, 409), 5xx server errors"
+        },
+        {
+          "type": "timeseries",
+          "id": 9,
+          "title": "Latency p95 by route",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 0,
+            "y": 14
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "custom": {
+                "fillOpacity": 10,
+                "showPoints": "never"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "refId": "A",
+              "expr": "histogram_quantile(0.95, sum by (le, service_name, http_route) (rate(http_server_request_duration_seconds_bucket{service_namespace=\"booksmanagement\", service_name=~\"$service\"}[$__rate_interval])))",
+              "legendFormat": "{{service_name}} {{http_route}}"
+            }
+          ]
+        },
+        {
+          "type": "timeseries",
+          "id": 10,
+          "title": "Gateway (Traefik) requests/s by service",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 14
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "reqps",
+              "custom": {
+                "fillOpacity": 10,
+                "showPoints": "never"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "refId": "A",
+              "expr": "sum by (service, code) (rate({__name__=~\"traefik_service_requests(_total)?\"}[$__rate_interval]))",
+              "legendFormat": "{{service}} {{code}}"
+            }
+          ],
+          "description": "Traefik's own metrics (OTLP), including the SPA's static files"
+        },
+        {
+          "type": "row",
+          "id": 11,
+          "title": "Saga messaging (Kafka, outbox)",
+          "collapsed": false,
+          "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 22
+          },
+          "panels": []
+        },
+        {
+          "type": "timeseries",
+          "id": 12,
+          "title": "Kafka records sent/s",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 0,
+            "y": 23
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "reqps",
+              "custom": {
+                "fillOpacity": 10,
+                "showPoints": "never"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "refId": "A",
+              "expr": "sum by (service_name) (rate({__name__=~\"spring_kafka_template_seconds_count|messaging_(client_operation|publish)_duration_seconds_count\", service_namespace=\"booksmanagement\", service_name=~\"$service\"}[$__rate_interval]))",
+              "legendFormat": "{{service_name}}"
+            }
+          ],
+          "description": "The outbox relays' saga replies (author.replies, publication.replies) and dead letters; the changes are published by Debezium"
+        },
+        {
+          "type": "timeseries",
+          "id": 13,
+          "title": "Kafka records processed/s",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 8,
+            "y": 23
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops",
+              "custom": {
+                "fillOpacity": 10,
+                "showPoints": "never"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "refId": "A",
+              "expr": "sum by (service_name) (rate({__name__=~\"spring_kafka_listener_seconds_count|messaging_process_duration_seconds_count\", service_namespace=\"booksmanagement\", service_name=~\"$service\"}[$__rate_interval]))",
+              "legendFormat": "{{service_name}}"
+            }
+          ],
+          "description": "publication.events consumed by author-service (Debezium outbox)"
+        },
+        {
+          "type": "timeseries",
+          "id": 14,
+          "title": "Kafka send failures/s",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 16,
+            "y": 23
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "custom": {
+                "fillOpacity": 10,
+                "showPoints": "never"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "refId": "A",
+              "expr": "sum by (service_name) (rate({__name__=~\"spring_kafka_template_seconds_count|messaging_(client_operation|publish)_duration_seconds_count\", service_namespace=\"booksmanagement\", service_name=~\"$service\", error!=\"none\"}[$__rate_interval]))"
+            }
+          ],
+          "description": "Failed sends of the outbox relays (the run stops and retries the row later)"
+        },
+        {
+          "type": "row",
+          "id": 15,
+          "title": "JVM and resources",
+          "collapsed": false,
+          "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 31
+          },
+          "panels": []
+        },
+        {
+          "type": "timeseries",
+          "id": 16,
+          "title": "Heap used",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 6,
+            "x": 0,
+            "y": 32
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "custom": {
+                "fillOpacity": 10,
+                "showPoints": "never"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "refId": "A",
+              "expr": "sum by (service_name, instance) (jvm_memory_used_bytes{service_namespace=\"booksmanagement\", service_name=~\"$service\", jvm_memory_type=\"heap\"})",
+              "legendFormat": "{{service_name}} {{instance}}"
+            }
+          ]
+        },
+        {
+          "type": "timeseries",
+          "id": 17,
+          "title": "CPU (JVM)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 6,
+            "x": 6,
+            "y": 32
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "custom": {
+                "fillOpacity": 10,
+                "showPoints": "never"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "refId": "A",
+              "expr": "max by (service_name, instance) (jvm_cpu_recent_utilization{service_namespace=\"booksmanagement\", service_name=~\"$service\"})",
+              "legendFormat": "{{service_name}} {{instance}}"
+            }
+          ]
+        },
+        {
+          "type": "timeseries",
+          "id": 18,
+          "title": "DB connection pool",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 6,
+            "x": 12,
+            "y": 32
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "custom": {
+                "fillOpacity": 10,
+                "showPoints": "never"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "refId": "A",
+              "expr": "sum by (service_name) (hikaricp_connections_active{service_namespace=\"booksmanagement\", service_name=~\"$service\"})",
+              "legendFormat": "{{service_name}} active"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "refId": "B",
+              "expr": "sum by (service_name) (hikaricp_connections_pending{service_namespace=\"booksmanagement\", service_name=~\"$service\"})",
+              "legendFormat": "{{service_name}} pending"
+            }
+          ]
+        },
+        {
+          "type": "timeseries",
+          "id": 19,
+          "title": "Log events/s by level",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 6,
+            "x": 18,
+            "y": 32
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops",
+              "custom": {
+                "fillOpacity": 10,
+                "showPoints": "never",
+                "stacking": {
+                  "mode": "normal"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "refId": "A",
+              "expr": "sum by (service_name, level) (rate(logback_events_total{service_namespace=\"booksmanagement\", service_name=~\"$service\", level=~\"warn|error\"}[$__rate_interval]))",
+              "legendFormat": "{{service_name}} {{level}}"
+            }
+          ]
+        },
+        {
+          "type": "row",
+          "id": 20,
+          "title": "Logs and traces",
+          "collapsed": false,
+          "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 40
+          },
+          "panels": []
+        },
+        {
+          "type": "logs",
+          "id": 21,
+          "title": "Logs (click a line: trace_id links to Tempo)",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "gridPos": {
+            "h": 12,
+            "w": 24,
+            "x": 0,
+            "y": 41
+          },
+          "options": {
+            "showTime": true,
+            "wrapLogMessage": true,
+            "sortOrder": "Descending",
+            "enableLogDetails": true,
+            "prettifyLogMessage": false
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "loki",
+                "uid": "loki"
+              },
+              "refId": "A",
+              "expr": "{service_namespace=\"booksmanagement\", service_name=~\"$service\"} |~ \"$search\" | detected_level=~\"$level\" | json message=\"message\", stack=\"error.stack_trace\" | line_format \"{{ if .message }}{{ .message }}{{ if .stack }}\\n{{ .stack }}{{ end }}{{ else }}{{ __line__ }}{{ end }}\" | drop __error__, __error_details__, message, stack"
+            }
+          ]
+        },
+        {
+          "type": "table",
+          "id": 22,
+          "title": "Recent traces (click the trace id)",
+          "datasource": {
+            "type": "tempo",
+            "uid": "tempo"
+          },
+          "gridPos": {
+            "h": 10,
+            "w": 12,
+            "x": 0,
+            "y": 53
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "tempo",
+                "uid": "tempo"
+              },
+              "refId": "A",
+              "queryType": "traceql",
+              "limit": 20,
+              "tableType": "traces",
+              "query": "{resource.service.namespace=\"booksmanagement\" || resource.service.name=\"traefik\"}"
+            }
+          ]
+        },
+        {
+          "type": "table",
+          "id": 23,
+          "title": "Recent error traces",
+          "datasource": {
+            "type": "tempo",
+            "uid": "tempo"
+          },
+          "gridPos": {
+            "h": 10,
+            "w": 12,
+            "x": 12,
+            "y": 53
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "tempo",
+                "uid": "tempo"
+              },
+              "refId": "A",
+              "queryType": "traceql",
+              "limit": 20,
+              "tableType": "traces",
+              "query": "{(resource.service.namespace=\"booksmanagement\" || resource.service.name=\"traefik\") && status=error}"
+            }
+          ]
+        }
+      ]
+    }
+---
+# Source: booksmanagement/templates/postgres.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init
+  labels:
+    app.kubernetes.io/name: postgres-init
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+data:
+  init-databases.sh: |
+    psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres <<'SQL'
+    create database "author_db";
+    revoke connect on database "author_db" from public;
+    SQL
+    psql -v ON_ERROR_STOP=1 -v password="$KEYCLOAK_DB_PASSWORD" -U "$POSTGRES_USER" -d postgres <<'SQL'
+    create role "keycloak" login password :'password';
+    create database "keycloak" owner "keycloak";
+    revoke connect on database "keycloak" from public;
+    SQL
+    psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres <<'SQL'
+    create database "publication_db";
+    revoke connect on database "publication_db" from public;
+    SQL
+---
+# Source: booksmanagement/templates/frontends.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend-spa
+  labels:
+    app.kubernetes.io/name: frontend-spa
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  selector:
+    app.kubernetes.io/name: frontend-spa
+    app.kubernetes.io/part-of: booksmanagement
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+# Source: booksmanagement/templates/frontends.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend-spa-react
+  labels:
+    app.kubernetes.io/name: frontend-spa-react
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  selector:
+    app.kubernetes.io/name: frontend-spa-react
+    app.kubernetes.io/part-of: booksmanagement
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+# Source: booksmanagement/templates/frontends.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: shell
+  labels:
+    app.kubernetes.io/name: shell
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  selector:
+    app.kubernetes.io/name: shell
+    app.kubernetes.io/part-of: booksmanagement
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+# Source: booksmanagement/templates/frontends.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: authors-mfe
+  labels:
+    app.kubernetes.io/name: authors-mfe
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  selector:
+    app.kubernetes.io/name: authors-mfe
+    app.kubernetes.io/part-of: booksmanagement
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+# Source: booksmanagement/templates/frontends.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: publications-mfe
+  labels:
+    app.kubernetes.io/name: publications-mfe
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  selector:
+    app.kubernetes.io/name: publications-mfe
+    app.kubernetes.io/part-of: booksmanagement
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+# Source: booksmanagement/templates/kafka-ui.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: kafka-ui
+  labels:
+    app.kubernetes.io/name: kafka-ui
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  selector:
+    app.kubernetes.io/name: kafka-ui
+    app.kubernetes.io/part-of: booksmanagement
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+# Source: booksmanagement/templates/keycloak.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak
+  labels:
+    app.kubernetes.io/name: keycloak
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  # in the cluster http://keycloak:8080, from the host publicUrls.keycloak (kind maps the node port)
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: keycloak
+    app.kubernetes.io/part-of: booksmanagement
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      nodePort: 30180
+---
+# Source: booksmanagement/templates/keycloak.yaml
+# Catches every email Keycloak sends (password reset). SMTP mailpit:1025 (the realm's
+# SMTP host), web UI on the node port.
+apiVersion: v1
+kind: Service
+metadata:
+  name: mailpit
+  labels:
+    app.kubernetes.io/name: mailpit
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: mailpit
+    app.kubernetes.io/part-of: booksmanagement
+  ports:
+    - name: http
+      port: 8025
+      targetPort: http
+      nodePort: 30025
+    - name: smtp
+      port: 1025
+      targetPort: smtp
+---
+# Source: booksmanagement/templates/messaging.yaml
+# Gives every node its own DNS name: kafka-broker-<n>.kafka-headless
+apiVersion: v1
+kind: Service
+metadata:
+  name: kafka-headless
+  labels:
+    app.kubernetes.io/name: kafka-headless
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  selector:
+    app.kubernetes.io/name: kafka
+    app.kubernetes.io/part-of: booksmanagement
+  clusterIP: None
+  # the nodes must find each other while they are still starting (controller quorum)
+  publishNotReadyAddresses: true
+  ports:
+    - name: plaintext
+      port: 9092
+      targetPort: plaintext
+    - name: controller
+      port: 9093
+      targetPort: controller
+---
+# Source: booksmanagement/templates/messaging.yaml
+# Kafka Connect with the Debezium PostgreSQL connector; REST API on :8083 (kubectl port-forward svc/connect 8083).
+# Its configs/offsets live in Kafka topics, so it needs no volume.
+apiVersion: v1
+kind: Service
+metadata:
+  name: connect
+  labels:
+    app.kubernetes.io/name: connect
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  selector:
+    app.kubernetes.io/name: connect
+    app.kubernetes.io/part-of: booksmanagement
+  ports:
+    - name: http
+      port: 8083
+      targetPort: http
+---
+# Source: booksmanagement/templates/observability.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: fluent-bit
+  labels:
+    app.kubernetes.io/name: fluent-bit
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  selector:
+    app.kubernetes.io/name: fluent-bit
+    app.kubernetes.io/part-of: booksmanagement
+  ports:
+    - name: otlp-http
+      port: 4318
+      targetPort: otlp-http
+---
+# Source: booksmanagement/templates/observability.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: lgtm
+  labels:
+    app.kubernetes.io/name: lgtm
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  selector:
+    app.kubernetes.io/name: lgtm
+    app.kubernetes.io/part-of: booksmanagement
+  ports:
+    - name: grafana
+      port: 3000
+      targetPort: grafana
+    - name: otlp-http
+      port: 4318
+      targetPort: otlp-http
+    - name: loki
+      port: 3100
+      targetPort: loki
+---
+# Source: booksmanagement/templates/postgres.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  selector:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: booksmanagement
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+---
+# Source: booksmanagement/templates/services.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: author-service
+  labels:
+    app.kubernetes.io/name: author-service
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  selector:
+    app.kubernetes.io/name: author-service
+    app.kubernetes.io/part-of: booksmanagement
+  ports:
+    - name: http
+      port: 8081
+      targetPort: http
+---
+# Source: booksmanagement/templates/services.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: publication-service
+  labels:
+    app.kubernetes.io/name: publication-service
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  selector:
+    app.kubernetes.io/name: publication-service
+    app.kubernetes.io/part-of: booksmanagement
+  ports:
+    - name: http
+      port: 8082
+      targetPort: http
+---
+# Source: booksmanagement/templates/observability.yaml
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: fluent-bit
+  labels:
+    app.kubernetes.io/name: fluent-bit
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: fluent-bit
+      app.kubernetes.io/part-of: booksmanagement
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: fluent-bit
+        app.kubernetes.io/part-of: booksmanagement
+      annotations:
+        checksum/config: "a1c5e4108afabdd6b11bc181bb61c519ee11db27e1bee9b1dee069e1512c7d09"
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      containers:
+        - name: fluent-bit
+          image: fluent/fluent-bit:5.2.2
+          imagePullPolicy: IfNotPresent
+          args: ["-c", "/fluent-bit/etc/bm/fluent-bit.yaml"]
+          env:
+            - name: LOG_PATH
+              value: "/var/log/containers/*_booksmanagement_author-service-*.log,/var/log/containers/*_booksmanagement_publication-service-*.log"
+            # the services' pods may start before this one
+            - name: LOG_READ_FROM_HEAD
+              value: "true"
+          ports:
+            - name: otlp-http
+              containerPort: 4318
+            - name: http
+              containerPort: 2020
+          readinessProbe:
+            httpGet: {path: /, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /, port: http}
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          # root (the image's default): the log files on the node are readable by root only
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            limits:
+              memory: 128Mi
+            requests:
+              cpu: 20m
+              memory: 32Mi
+          volumeMounts:
+            - name: config
+              mountPath: /fluent-bit/etc/bm
+            # /var/log/containers/*.log are links into /var/log/pods
+            - name: varlog
+              mountPath: /var/log
+              readOnly: true
+            - name: state
+              mountPath: /state
+      volumes:
+        - name: config
+          configMap:
+            name: fluent-bit
+        - name: varlog
+          hostPath: {path: /var/log, type: Directory}
+        # read positions in the log files: on the node, like the files, so a new pod continues where the old one stopped
+        - name: state
+          hostPath: {path: /var/lib/fluent-bit-booksmanagement, type: DirectoryOrCreate}
+---
+# Source: booksmanagement/templates/frontends.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend-spa
+  labels:
+    app.kubernetes.io/name: frontend-spa
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: frontend-spa
+      app.kubernetes.io/part-of: booksmanagement
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: frontend-spa
+        app.kubernetes.io/part-of: booksmanagement
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      containers:
+        - name: nginx
+          image: bm/frontend-spa:1.0
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: BM_AUTH_URL
+              value: "http://localhost:18180"
+          ports:
+            - name: http
+              containerPort: 80
+          readinessProbe:
+            httpGet: {path: /, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /, port: http}
+            periodSeconds: 30
+          securityContext:
+            allowPrivilegeEscalation: false
+          resources:
+            limits:
+              memory: 64Mi
+            requests:
+              cpu: 10m
+              memory: 16Mi
+---
+# Source: booksmanagement/templates/frontends.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend-spa-react
+  labels:
+    app.kubernetes.io/name: frontend-spa-react
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: frontend-spa-react
+      app.kubernetes.io/part-of: booksmanagement
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: frontend-spa-react
+        app.kubernetes.io/part-of: booksmanagement
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      containers:
+        - name: nginx
+          image: bm/frontend-spa-react:1.0
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: BM_AUTH_URL
+              value: "http://localhost:18180"
+          ports:
+            - name: http
+              containerPort: 80
+          readinessProbe:
+            httpGet: {path: /, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /, port: http}
+            periodSeconds: 30
+          securityContext:
+            allowPrivilegeEscalation: false
+          resources:
+            limits:
+              memory: 64Mi
+            requests:
+              cpu: 10m
+              memory: 16Mi
+---
+# Source: booksmanagement/templates/frontends.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shell
+  labels:
+    app.kubernetes.io/name: shell
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: shell
+      app.kubernetes.io/part-of: booksmanagement
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: shell
+        app.kubernetes.io/part-of: booksmanagement
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      containers:
+        - name: nginx
+          image: bm/shell:1.0
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: BM_API_URL
+              value: "http://localhost:14200/api"
+            - name: BM_AUTH_URL
+              value: "http://localhost:18180"
+          ports:
+            - name: http
+              containerPort: 80
+          readinessProbe:
+            httpGet: {path: /, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /, port: http}
+            periodSeconds: 30
+          securityContext:
+            allowPrivilegeEscalation: false
+          resources:
+            limits:
+              memory: 64Mi
+            requests:
+              cpu: 10m
+              memory: 16Mi
+---
+# Source: booksmanagement/templates/frontends.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: authors-mfe
+  labels:
+    app.kubernetes.io/name: authors-mfe
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: authors-mfe
+      app.kubernetes.io/part-of: booksmanagement
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: authors-mfe
+        app.kubernetes.io/part-of: booksmanagement
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      containers:
+        - name: nginx
+          image: bm/authors-mfe:1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 80
+          readinessProbe:
+            httpGet: {path: /remoteEntry.json, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /remoteEntry.json, port: http}
+            periodSeconds: 30
+          securityContext:
+            allowPrivilegeEscalation: false
+          resources:
+            limits:
+              memory: 64Mi
+            requests:
+              cpu: 10m
+              memory: 16Mi
+---
+# Source: booksmanagement/templates/frontends.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: publications-mfe
+  labels:
+    app.kubernetes.io/name: publications-mfe
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: publications-mfe
+      app.kubernetes.io/part-of: booksmanagement
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: publications-mfe
+        app.kubernetes.io/part-of: booksmanagement
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      containers:
+        - name: nginx
+          image: bm/publications-mfe:1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 80
+          readinessProbe:
+            httpGet: {path: /remoteEntry.json, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /remoteEntry.json, port: http}
+            periodSeconds: 30
+          securityContext:
+            allowPrivilegeEscalation: false
+          resources:
+            limits:
+              memory: 64Mi
+            requests:
+              cpu: 10m
+              memory: 16Mi
+---
+# Source: booksmanagement/templates/kafka-ui.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kafka-ui
+  labels:
+    app.kubernetes.io/name: kafka-ui
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kafka-ui
+      app.kubernetes.io/part-of: booksmanagement
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kafka-ui
+        app.kubernetes.io/part-of: booksmanagement
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100   # kafkaui
+      containers:
+        - name: kafka-ui
+          image: ghcr.io/kafbat/kafka-ui:v1.5.1
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: KAFKA_CLUSTERS_0_NAME
+              value: booksmanagement
+            - name: KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS
+              value: "kafka-broker-0.kafka-headless:9092,kafka-broker-1.kafka-headless:9092,kafka-broker-2.kafka-headless:9092"
+            - name: KAFKA_CLUSTERS_0_KAFKACONNECT_0_NAME
+              value: connect
+            - name: KAFKA_CLUSTERS_0_KAFKACONNECT_0_ADDRESS
+              value: http://connect:8083
+            - name: JAVA_OPTS
+              value: "-Xms128m -Xmx256m"
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet: {path: /actuator/health, port: http}
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: {path: /actuator/health, port: http}
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            timeoutSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          resources:
+            limits:
+              memory: 512Mi
+            requests:
+              cpu: 50m
+              memory: 384Mi
+---
+# Source: booksmanagement/templates/keycloak.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+  labels:
+    app.kubernetes.io/name: keycloak
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: keycloak
+      app.kubernetes.io/part-of: booksmanagement
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: keycloak
+        app.kubernetes.io/part-of: booksmanagement
+      annotations:
+        checksum/config: "be9217959a6866750576d2e5d5ff5035df2a4dd9a92614b9883d8e3d5b57c740"
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      # like compose's depends_on (condition: service_healthy): Keycloak exits if its database isn't up yet
+      initContainers:
+        - name: wait-for-postgres
+          image: postgres:17-alpine
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c", "until pg_isready -q -h postgres -p 5432; do echo waiting for postgres; sleep 2; done"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            runAsUser: 70    # postgres (alpine)
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {memory: 64Mi}
+      containers:
+        - name: keycloak
+          image: quay.io/keycloak/keycloak:26.4.7
+          imagePullPolicy: IfNotPresent
+          args: ["start", "--import-realm"]
+          env:
+            - name: KC_DB
+              value: postgres
+            - name: KC_DB_URL
+              value: jdbc:postgresql://postgres:5432/keycloak
+            - name: KC_DB_USERNAME
+              valueFrom:
+                secretKeyRef: {name: postgres-keycloak, key: username}
+            - name: KC_DB_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: postgres-keycloak, key: password}
+            - name: KC_HOSTNAME
+              value: "http://localhost:18180"
+            # the UIs' origins: placeholders in the realm file (bm-ui's redirect URIs/web origins), resolved on import
+            - name: BM_SPA_ORIGIN
+              value: "http://localhost:14200"
+            - name: BM_MFE_ORIGIN
+              value: "http://localhost:14300"
+            - name: BM_REACT_ORIGIN
+              value: "http://react.localhost:14200"
+            - name: KC_HTTP_ENABLED
+              value: "true"
+            - name: KC_HEALTH_ENABLED
+              value: "true"
+            - name: KC_BOOTSTRAP_ADMIN_USERNAME
+              valueFrom:
+                secretKeyRef: {name: keycloak-admin, key: username}
+            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: keycloak-admin, key: password}
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: management
+              containerPort: 9000
+          startupProbe:
+            httpGet: {path: /health/started, port: management}
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /health/ready, port: management}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /health/live, port: management}
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+          resources:
+            limits:
+              memory: 1Gi
+            requests:
+              cpu: 250m
+              memory: 512Mi
+          volumeMounts:
+            - name: realm
+              mountPath: /opt/keycloak/data/import
+              readOnly: true
+      volumes:
+        - name: realm
+          configMap:
+            name: keycloak-realm
+---
+# Source: booksmanagement/templates/keycloak.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mailpit
+  labels:
+    app.kubernetes.io/name: mailpit
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mailpit
+      app.kubernetes.io/part-of: booksmanagement
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mailpit
+        app.kubernetes.io/part-of: booksmanagement
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      containers:
+        - name: mailpit
+          image: axllent/mailpit:v1.27
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8025
+            - name: smtp
+              containerPort: 1025
+          readinessProbe:
+            httpGet: {path: /livez, port: http}
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+          resources:
+            limits:
+              memory: 128Mi
+            requests:
+              cpu: 10m
+              memory: 32Mi
+---
+# Source: booksmanagement/templates/messaging.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: connect
+  labels:
+    app.kubernetes.io/name: connect
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: connect
+      app.kubernetes.io/part-of: booksmanagement
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: connect
+        app.kubernetes.io/part-of: booksmanagement
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      containers:
+        - name: connect
+          image: quay.io/debezium/connect:3.4
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: BOOTSTRAP_SERVERS
+              value: "kafka-broker-0.kafka-headless:9092,kafka-broker-1.kafka-headless:9092,kafka-broker-2.kafka-headless:9092"
+            - name: GROUP_ID
+              value: bm-connect
+            - name: CONFIG_STORAGE_TOPIC
+              value: bm_connect_configs
+            - name: OFFSET_STORAGE_TOPIC
+              value: bm_connect_offsets
+            - name: STATUS_STORAGE_TOPIC
+              value: bm_connect_statuses
+            - name: CONNECT_CONFIG_STORAGE_REPLICATION_FACTOR
+              value: "3"
+            - name: CONNECT_OFFSET_STORAGE_REPLICATION_FACTOR
+              value: "3"
+            - name: CONNECT_STATUS_STORAGE_REPLICATION_FACTOR
+              value: "3"
+            - name: HEAP_OPTS
+              value: "-Xms256m -Xmx512m"
+          ports:
+            - name: http
+              containerPort: 8083
+          readinessProbe:
+            httpGet: {path: /connectors, port: http}
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /connectors, port: http}
+            initialDelaySeconds: 90
+            periodSeconds: 20
+            failureThreshold: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+          resources:
+            limits:
+              memory: 1Gi
+            requests:
+              cpu: 100m
+              memory: 512Mi
+---
+# Source: booksmanagement/templates/services.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: author-service
+  labels:
+    app.kubernetes.io/name: author-service
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: author-service
+      app.kubernetes.io/part-of: booksmanagement
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: author-service
+        app.kubernetes.io/part-of: booksmanagement
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100    # spring (see the service's Dockerfile)
+        runAsGroup: 101
+      # graceful shutdown: preStop sleep + Spring's shutdown phases (20s each) must end before SIGKILL
+      terminationGracePeriodSeconds: 45
+      # like compose's depends_on: Flyway needs the database at start-up
+      initContainers:
+        - name: wait-for-postgres
+          image: postgres:17-alpine
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c", "until pg_isready -q -h postgres -p 5432; do echo waiting for postgres; sleep 2; done"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            runAsUser: 70    # postgres (alpine)
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {memory: 64Mi}
+      containers:
+        - name: author-service
+          image: bm/author-service:1.0
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: SPRING_PROFILES_ACTIVE
+              value: "dev"
+            - name: JAVA_OPTS
+              value: "-Xmx256m -XX:+UseG1GC"
+            - name: DATASOURCE_URL
+              value: jdbc:postgresql://postgres:5432/author_db
+            - name: DATASOURCE_USERNAME
+              valueFrom:
+                secretKeyRef: {name: postgres, key: username}
+            - name: DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: postgres, key: password}
+            - name: KAFKA_BOOTSTRAP_SERVERS
+              value: "kafka-broker-0.kafka-headless:9092,kafka-broker-1.kafka-headless:9092,kafka-broker-2.kafka-headless:9092"
+            # behind the ingress: honour X-Forwarded-* (generated links, Swagger UI server URL)
+            - name: SERVER_FORWARD_HEADERS_STRATEGY
+              value: framework
+            # /actuator/health/liveness and /readiness for the probes
+            - name: MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED
+              value: "true"
+            # access tokens: keys from Keycloak (in-cluster URL), issuer = Keycloak as the browser reaches it
+            - name: KEYCLOAK_URL
+              value: http://keycloak:8080
+            - name: KEYCLOAK_ISSUER_URI
+              value: "http://localhost:18180/realms/booksmanagement"
+            # traces and metrics over OTLP/HTTP to Fluent Bit, which also tails the JSON log lines on stdout
+            # (observability.yaml); HOSTNAME (the pod name) = service.instance.id
+            - name: OTLP_ENDPOINT
+              value: http://fluent-bit:4318
+            - name: LOGGING_STRUCTURED_FORMAT_CONSOLE
+              value: ecs
+          ports:
+            - name: http
+              containerPort: 8081
+          # keeps serving while the ingress and kube-proxy drop the terminating pod's endpoint, then SIGTERM
+          lifecycle:
+            preStop:
+              sleep: {seconds: 5}
+          startupProbe:
+            httpGet: {path: /actuator/health/liveness, port: http}
+            periodSeconds: 5
+            failureThreshold: 36
+          livenessProbe:
+            httpGet: {path: /actuator/health/liveness, port: http}
+            periodSeconds: 20
+          # the ingress only routes to ready pods (like Traefik and the Docker HEALTHCHECK in compose)
+          readinessProbe:
+            httpGet: {path: /actuator/health/readiness, port: http}
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            limits:
+              memory: 640Mi
+            requests:
+              cpu: 100m
+              memory: 384Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+# Source: booksmanagement/templates/services.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: publication-service
+  labels:
+    app.kubernetes.io/name: publication-service
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: publication-service
+      app.kubernetes.io/part-of: booksmanagement
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: publication-service
+        app.kubernetes.io/part-of: booksmanagement
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100    # spring (see the service's Dockerfile)
+        runAsGroup: 101
+      # graceful shutdown: preStop sleep + Spring's shutdown phases (20s each) must end before SIGKILL
+      terminationGracePeriodSeconds: 45
+      # like compose's depends_on: Flyway needs the database at start-up
+      initContainers:
+        - name: wait-for-postgres
+          image: postgres:17-alpine
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c", "until pg_isready -q -h postgres -p 5432; do echo waiting for postgres; sleep 2; done"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            runAsUser: 70    # postgres (alpine)
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {memory: 64Mi}
+      containers:
+        - name: publication-service
+          image: bm/publication-service:1.0
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: SPRING_PROFILES_ACTIVE
+              value: "dev"
+            - name: JAVA_OPTS
+              value: "-Xmx256m -XX:+UseG1GC"
+            - name: DATASOURCE_URL
+              value: jdbc:postgresql://postgres:5432/publication_db
+            - name: DATASOURCE_USERNAME
+              valueFrom:
+                secretKeyRef: {name: postgres, key: username}
+            - name: DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: postgres, key: password}
+            - name: KAFKA_BOOTSTRAP_SERVERS
+              value: "kafka-broker-0.kafka-headless:9092,kafka-broker-1.kafka-headless:9092,kafka-broker-2.kafka-headless:9092"
+            # behind the ingress: honour X-Forwarded-* (generated links, Swagger UI server URL)
+            - name: SERVER_FORWARD_HEADERS_STRATEGY
+              value: framework
+            # /actuator/health/liveness and /readiness for the probes
+            - name: MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED
+              value: "true"
+            # access tokens: keys from Keycloak (in-cluster URL), issuer = Keycloak as the browser reaches it
+            - name: KEYCLOAK_URL
+              value: http://keycloak:8080
+            - name: KEYCLOAK_ISSUER_URI
+              value: "http://localhost:18180/realms/booksmanagement"
+            # traces and metrics over OTLP/HTTP to Fluent Bit, which also tails the JSON log lines on stdout
+            # (observability.yaml); HOSTNAME (the pod name) = service.instance.id
+            - name: OTLP_ENDPOINT
+              value: http://fluent-bit:4318
+            - name: LOGGING_STRUCTURED_FORMAT_CONSOLE
+              value: ecs
+          ports:
+            - name: http
+              containerPort: 8082
+          # keeps serving while the ingress and kube-proxy drop the terminating pod's endpoint, then SIGTERM
+          lifecycle:
+            preStop:
+              sleep: {seconds: 5}
+          startupProbe:
+            httpGet: {path: /actuator/health/liveness, port: http}
+            periodSeconds: 5
+            failureThreshold: 36
+          livenessProbe:
+            httpGet: {path: /actuator/health/liveness, port: http}
+            periodSeconds: 20
+          # the ingress only routes to ready pods (like Traefik and the Docker HEALTHCHECK in compose)
+          readinessProbe:
+            httpGet: {path: /actuator/health/readiness, port: http}
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            limits:
+              memory: 640Mi
+            requests:
+              cpu: 100m
+              memory: 384Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+# Source: booksmanagement/templates/messaging.yaml
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: kafka-broker
+  labels:
+    app.kubernetes.io/name: kafka-broker
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  serviceName: kafka-headless
+  replicas: 3
+  # all at once: the first node only gets ready when it finds a quorum. Updates still roll one node at a time.
+  podManagementPolicy: Parallel
+  # after an update, time for a restarted node's replicas to catch up before the next one restarts
+  minReadySeconds: 10
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kafka
+      app.kubernetes.io/part-of: booksmanagement
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kafka
+        app.kubernetes.io/part-of: booksmanagement
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      securityContext:
+        fsGroup: 1000   # appuser of apache/kafka
+      # on different machines where there are several
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: kafka
+                    app.kubernetes.io/part-of: booksmanagement
+      containers:
+        - name: kafka
+          image: apache/kafka:4.1.1
+          imagePullPolicy: IfNotPresent
+          # node id and advertised addresses from the pod's ordinal, then the image's own start script.
+          # PLAINTEXT: the cluster; EXTERNAL: localhost:29092, 29093, ... with
+          # kubectl port-forward pod/kafka-broker-<n> <29092+n>:29092 (only while compose's Kafka doesn't hold the ports)
+          command:
+            - bash
+            - -c
+            - |
+              ordinal="${HOSTNAME##*-}"
+              export KAFKA_NODE_ID="$((ordinal + 1))"
+              export KAFKA_ADVERTISED_LISTENERS="PLAINTEXT://${HOSTNAME}.kafka-headless:9092,EXTERNAL://localhost:$((29092 + ordinal))"
+              exec /__cacert_entrypoint.sh /etc/kafka/docker/run
+          env:
+            - name: CLUSTER_ID
+              value: "3kmMA2JXSw-RM6LVTQc7PQ"
+            - name: KAFKA_LOG_DIRS
+              value: /var/lib/kafka/data
+            - name: KAFKA_PROCESS_ROLES
+              value: broker,controller
+            - name: KAFKA_CONTROLLER_QUORUM_VOTERS
+              value: 1@kafka-broker-0.kafka-headless:9093,2@kafka-broker-1.kafka-headless:9093,3@kafka-broker-2.kafka-headless:9093
+            - name: KAFKA_CONTROLLER_LISTENER_NAMES
+              value: CONTROLLER
+            - name: KAFKA_LISTENERS
+              value: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:29092
+            - name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP
+              value: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT
+            - name: KAFKA_INTER_BROKER_LISTENER_NAME
+              value: PLAINTEXT
+            # replication: three copies of everything, acks=all waits for two
+            - name: KAFKA_DEFAULT_REPLICATION_FACTOR
+              value: "3"
+            - name: KAFKA_MIN_INSYNC_REPLICAS
+              value: "2"
+            - name: KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR
+              value: "3"
+            - name: KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR
+              value: "3"
+            - name: KAFKA_TRANSACTION_STATE_LOG_MIN_ISR
+              value: "2"
+            - name: KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS
+              value: "0"
+            # more than the services' replicas, so they can scale to 6 without repartitioning (which would break the
+            # per-key order)
+            - name: KAFKA_NUM_PARTITIONS
+              value: "6"
+            - name: KAFKA_HEAP_OPTS
+              value: "-Xms256m -Xmx512m"
+          ports:
+            - name: plaintext
+              containerPort: 9092
+            - name: controller
+              containerPort: 9093
+            - name: external
+              containerPort: 29092
+          readinessProbe:
+            tcpSocket: {port: plaintext}
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          # the controller port: the broker port stays closed without a quorum, and a restart wouldn't help then
+          livenessProbe:
+            tcpSocket: {port: controller}
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+          resources:
+            limits:
+              memory: 1Gi
+            requests:
+              cpu: 100m
+              memory: 512Mi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/kafka/data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 2Gi
+---
+# Source: booksmanagement/templates/observability.yaml
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: lgtm
+  labels:
+    app.kubernetes.io/name: lgtm
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  serviceName: lgtm
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: lgtm
+      app.kubernetes.io/part-of: booksmanagement
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: lgtm
+        app.kubernetes.io/part-of: booksmanagement
+      annotations:
+        checksum/config: "d871f83b90e8aa870d2e9649b43b4d939a7fada0ff901cd1a58a0b9245fe46d9"
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      containers:
+        - name: lgtm
+          image: grafana/otel-lgtm:0.43.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: grafana
+              containerPort: 3000
+            - name: otlp-http
+              containerPort: 4318
+            - name: loki
+              containerPort: 3100
+          # the image's own check (Grafana, Loki, Tempo, Prometheus and the Collector ready), as its Docker HEALTHCHECK
+          readinessProbe:
+            exec:
+              command: ["/otel-lgtm/docker/healthcheck.sh"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: {path: /api/health, port: grafana}
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          # the image runs as root (its default, like in compose) and writes below /otel-lgtm and /data
+          securityContext:
+            allowPrivilegeEscalation: false
+          resources:
+            limits:
+              memory: 2Gi
+            requests:
+              cpu: 100m
+              memory: 768Mi
+          volumeMounts:
+            # Prometheus/Tempo/Loki data and Grafana's database
+            - name: data
+              mountPath: /data
+            - name: dashboards
+              mountPath: /otel-lgtm/grafana/conf/provisioning/dashboards/booksmanagement.yaml
+              subPath: dashboards.yaml
+            - name: dashboards
+              mountPath: /otel-lgtm/grafana/conf/provisioning/dashboards/booksmanagement
+      volumes:
+        - name: dashboards
+          configMap:
+            name: lgtm-dashboards
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 2Gi
+---
+# Source: booksmanagement/templates/postgres.yaml
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: postgres
+      app.kubernetes.io/part-of: booksmanagement
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: postgres
+        app.kubernetes.io/part-of: booksmanagement
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      containers:
+        - name: postgres
+          image: postgres:17-alpine
+          imagePullPolicy: IfNotPresent
+          # wal_level: logical decoding for Debezium
+          args: ["postgres", "-c", "wal_level=logical", "-c", "max_connections=200"]
+          env:
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef: {name: postgres, key: username}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: postgres, key: password}
+            - name: KEYCLOAK_DB_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: postgres-keycloak, key: password}
+            # a sub-directory: the volume's root may hold lost+found
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          ports:
+            - name: postgres
+              containerPort: 5432
+          # over TCP: the temporary server that runs the init script listens on the Unix socket only
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+            periodSeconds: 5
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+          resources:
+            limits:
+              memory: 1Gi
+            requests:
+              cpu: 100m
+              memory: 256Mi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d
+              readOnly: true
+      volumes:
+        - name: init
+          configMap:
+            name: postgres-init
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 2Gi
+---
+# Source: booksmanagement/templates/messaging.yaml
+# Registers (or updates: PUT is idempotent) the outbox connectors once Connect is up and both services are ready
+# (Flyway has created bm.outbox), then exits. A new Job per release revision; finished Jobs are removed after an hour.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: connect-init-1
+  labels:
+    app.kubernetes.io/name: connect-init-1
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+  annotations:
+    # Argo CD renders the chart with helm template, where the revision is always 1: there the Job is a sync hook,
+    # deleted and created again on every sync (Helm ignores these annotations)
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 5
+  activeDeadlineSeconds: 1800
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: connect-init
+        app.kubernetes.io/part-of: booksmanagement
+      annotations:
+        checksum/config: "962328f93f936082147725d1f3e5201b0b440b60ff0215e49c0d913704ea3a39"
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+      containers:
+        - name: connect-init
+          image: curlimages/curl:8.17.0
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - |
+              wait_for() {
+                echo "waiting for $1"
+                until curl -sf -o /dev/null "$1"; do sleep 5; done
+              }
+              wait_for http://connect:8083/connectors
+              wait_for http://author-service:8081/actuator/health/readiness
+              wait_for http://publication-service:8082/actuator/health/readiness
+              for c in author publication; do
+                curl -sSf -X PUT -H 'Content-Type: application/json' \
+                  --data @/debezium/$c-outbox-connector.json http://connect:8083/connectors/$c-outbox-connector/config || exit 1
+                echo
+              done
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {memory: 64Mi}
+          volumeMounts:
+            - name: connectors
+              mountPath: /debezium
+              readOnly: true
+      volumes:
+        - name: connectors
+          secret:
+            secretName: connect-connectors
+---
+# Source: booksmanagement/templates/ingress.yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: api
+  labels:
+    app.kubernetes.io/name: api
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+    traefik.ingress.kubernetes.io/router.middlewares: booksmanagement-api-cors@kubernetescrd,booksmanagement-security-headers@kubernetescrd,booksmanagement-compress@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - http:
+        paths:
+          - path: /api/authors
+            pathType: Prefix
+            backend:
+              service:
+                name: author-service
+                port: {name: http}
+          - path: /api/admin/authors
+            pathType: Prefix
+            backend:
+              service:
+                name: author-service
+                port: {name: http}
+          - path: /api/books
+            pathType: Prefix
+            backend:
+              service:
+                name: publication-service
+                port: {name: http}
+          - path: /api/admin/books
+            pathType: Prefix
+            backend:
+              service:
+                name: publication-service
+                port: {name: http}
+---
+# Source: booksmanagement/templates/ingress.yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: frontend-spa
+  labels:
+    app.kubernetes.io/name: frontend-spa
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+    traefik.ingress.kubernetes.io/router.middlewares: booksmanagement-security-headers@kubernetescrd,booksmanagement-compress@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend-spa
+                port: {name: http}
+---
+# Source: booksmanagement/templates/ingress.yaml
+# the React SPA on its own host name; /api on that host still matches the api Ingress (longer rule: Host + path)
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: frontend-spa-react
+  labels:
+    app.kubernetes.io/name: frontend-spa-react
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+    traefik.ingress.kubernetes.io/router.middlewares: booksmanagement-security-headers@kubernetescrd,booksmanagement-compress@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: "react.localhost"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend-spa-react
+                port: {name: http}
+---
+# Source: booksmanagement/templates/ingress.yaml
+# the micro-frontends' own ingress controller: the shell ...
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: shell
+  labels:
+    app.kubernetes.io/name: shell
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+    traefik.ingress.kubernetes.io/router.middlewares: booksmanagement-security-headers@kubernetescrd,booksmanagement-compress@kubernetescrd
+spec:
+  ingressClassName: traefik-mfe
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: shell
+                port: {name: http}
+---
+# Source: booksmanagement/templates/ingress.yaml
+# ... and the remotes, under the shell's origin (federation.manifest.json: /mfe/<name>/remoteEntry.json)
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: mfe-remotes
+  labels:
+    app.kubernetes.io/name: mfe-remotes
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+    traefik.ingress.kubernetes.io/router.middlewares: booksmanagement-mfe-strip-prefix@kubernetescrd,booksmanagement-security-headers@kubernetescrd,booksmanagement-compress@kubernetescrd
+spec:
+  ingressClassName: traefik-mfe
+  rules:
+    - http:
+        paths:
+          - path: /mfe/authors/
+            pathType: Prefix
+            backend:
+              service:
+                name: authors-mfe
+                port: {name: http}
+          - path: /mfe/publications/
+            pathType: Prefix
+            backend:
+              service:
+                name: publications-mfe
+                port: {name: http}
+---
+# Source: booksmanagement/templates/ingress.yaml
+# whole service (Swagger UI, actuator) on its own host name, e.g. http://author-service.localhost:14200
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: service-hosts
+  labels:
+    app.kubernetes.io/name: service-hosts
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: author-service.localhost
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: author-service
+                port: {name: http}
+    - host: publication-service.localhost
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: publication-service
+                port: {name: http}
+---
+# Source: booksmanagement/templates/kafka-ui.yaml
+# On its own host name through the ingress controller, e.g. http://kafka-ui.localhost:14200
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: kafka-ui
+  labels:
+    app.kubernetes.io/name: kafka-ui
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: kafka-ui.localhost
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: kafka-ui
+                port: {name: http}
+---
+# Source: booksmanagement/templates/observability.yaml
+# Grafana on its own host name through the ingress controller, e.g. http://grafana.localhost:14200
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: grafana
+  labels:
+    app.kubernetes.io/name: grafana
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: grafana.localhost
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: lgtm
+                port: {name: grafana}
+---
+# Source: booksmanagement/templates/ingress.yaml
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: security-headers
+  labels:
+    app.kubernetes.io/name: security-headers
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  headers:
+    contentTypeNosniff: true
+    # SAMEORIGIN, not DENY: Keycloak's silent SSO check loads the UI's silent-check-sso.html in an iframe of the
+    # UI itself (other sites still can't frame it)
+    customFrameOptionsValue: SAMEORIGIN
+    referrerPolicy: strict-origin-when-cross-origin
+---
+# Source: booksmanagement/templates/ingress.yaml
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: compress
+  labels:
+    app.kubernetes.io/name: compress
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  compress: {}
+---
+# Source: booksmanagement/templates/ingress.yaml
+# /mfe/<name>/... -> /... on the remotes (used by the micro-frontends' Traefik)
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: mfe-strip-prefix
+  labels:
+    app.kubernetes.io/name: mfe-strip-prefix
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  stripPrefixRegex:
+    regex: ["^/mfe/[^/]+"]
+---
+# Source: booksmanagement/templates/ingress.yaml
+# CORS for the APIs: the micro-frontends are served from their own origin (publicUrls.mfe) by their own ingress controller.
+# Traefik answers the preflight itself; other origins get no CORS headers. A new request header or exposed response
+# header the UIs use must be added here (and in docker-compose.yaml's api-cors).
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: api-cors
+  labels:
+    app.kubernetes.io/name: api-cors
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  headers:
+    accessControlAllowOriginList: ["http://localhost:14300"]
+    accessControlAllowMethods: [GET, POST, PUT, DELETE, OPTIONS]
+    accessControlAllowHeaders: [Authorization, Content-Type, X-Request-Id]
+    accessControlExposeHeaders: [X-Request-Id, Location]
+    accessControlMaxAge: 3600
+    addVaryHeader: true
