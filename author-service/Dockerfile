@@ -47,10 +47,12 @@ COPY --from=extract /extract/extracted/snapshot-dependencies/ ./
 COPY --from=extract /extract/extracted/application/ ./
 
 # JDK 25 AOT cache (JEP 514): a training run that starts the context and exits, recording loaded/linked classes so
-# the real start-up is faster. A mismatch at run time only disables the cache. There is no database at build time
+# the real start-up is faster. G1 is pinned here and in JAVA_OPTS: the JVM would otherwise pick the GC by machine size,
+# and with another GC than the recorded one (SerialGC in a small container) it can't map the cache's archived heap and
+# may exit ("Unable to use AOT cache"). Keep -XX:+UseG1GC when overriding JAVA_OPTS. There is no database at build time
 # (H2 is test-only): the training run gets a PostgreSQL URL it never connects to (Hikari connects lazily, Hibernate
 # skips JDBC metadata, no Flyway, no SQL init) and no Kafka, outbox relay or OTLP export.
-RUN java -XX:AOTCacheOutput=app.aot -Dspring.context.exit=onRefresh \
+RUN java -XX:+UseG1GC -XX:AOTCacheOutput=app.aot -Dspring.context.exit=onRefresh \
         -Dspring.datasource.url=jdbc:postgresql://localhost:5432/aot -Dspring.datasource.username=aot \
         -Dspring.datasource.password=aot -Dspring.flyway.enabled=false -Dspring.sql.init.mode=never \
         -Dspring.jpa.database-platform=org.hibernate.dialect.PostgreSQLDialect \
@@ -61,7 +63,7 @@ RUN java -XX:AOTCacheOutput=app.aot -Dspring.context.exit=onRefresh \
 
 USER spring
 EXPOSE 8081
-ENV JAVA_OPTS="-Xmx256m"
+ENV JAVA_OPTS="-Xmx256m -XX:+UseG1GC"
 HEALTHCHECK --interval=15s --timeout=3s --start-period=30s --retries=5 \
     CMD wget -qO- http://localhost:8081/actuator/health | grep -q '"status":"UP"' || exit 1
 ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -XX:AOTCache=app.aot -jar application.jar"]
