@@ -389,6 +389,7 @@ When you're ready for the details:
 - [docs/technical-reference.md](docs/technical-reference.md): how the services sync (Kafka, Debezium, outboxes), login and roles in
   detail, error handling, database migrations.
 - [CLAUDE.md](CLAUDE.md): the full list of rules and conventions of the project.
+- [docs/claude-code-handbook.md](docs/claude-code-handbook.md): how the Claude Code files (rules, skills, commands, agents, hooks) work.
 - [frontend-spa/README.md](frontend-spa/README.md), [frontend-spa-react/README.md](frontend-spa-react/README.md) and [frontend-mfe/README.md](frontend-mfe/README.md): the website.
 
 ### Words you'll hear

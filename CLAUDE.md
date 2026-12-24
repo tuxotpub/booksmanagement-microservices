@@ -196,9 +196,14 @@ matching their `paths:` is read.
 | `.claude/rules/kubernetes-ci.md` | `k8s/`, `ci/`, CI pipelines | kind, Helm, Argo CD, GitOps |
 
 Automation in `.claude/`:
-- **Skills** (model- and user-invocable): `add-field`, `flyway-migration`, `mirror-change`, `add-list-endpoint`.
+- **Skills** (model- and user-invocable): `add-field`, `flyway-migration`, `mirror-change`, `add-list-endpoint`,
+  `add-setting`, `add-container`, `sync-docs`.
 - **Commands** (user-invoked): `/test`, `/verify-changed`, `/e2e`, `/check-parity`.
 - **Subagents** (read-only reviewers): `service-parity-checker`, `conventions-reviewer`, `deployment-parity-checker`.
 - **Hooks** (`settings.json`): JDK 25 at session start, block new migration files (pre-production: only V1), symmetry reminders after edits.
 
-Human-facing docs: `readme.md`, `docs/technical-reference.md`, `docs/arc42/`.
+**Rule: keep `docs/claude-code-handbook.md` up to date in the same change** when you add, rename, remove or repurpose a
+`CLAUDE.md`, rule, skill, command, agent, hook or `.claude/settings.json` entry, or when a change makes one of its examples
+wrong (it names real classes, properties and paths). Update the lists above too. No effect on the handbook → leave it alone.
+
+Human-facing docs: `readme.md`, `docs/technical-reference.md`, `docs/arc42/`, `docs/claude-code-handbook.md` (these Claude files explained).
