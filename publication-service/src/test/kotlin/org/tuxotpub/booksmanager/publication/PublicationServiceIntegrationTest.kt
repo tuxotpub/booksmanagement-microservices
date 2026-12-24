@@ -2,6 +2,7 @@ package org.tuxotpub.booksmanager.publication
 
 import jakarta.validation.ConstraintViolationException
 import java.nio.charset.StandardCharsets
+import java.time.LocalDateTime
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import org.apache.kafka.clients.consumer.ConsumerRecord
@@ -327,6 +328,28 @@ class PublicationServiceIntegrationTest {
     }
 
     @Test
+    fun auditTimestampsAreSetOnCreateAndUpdate() {
+        val start = LocalDateTime.now().minusSeconds(1)
+        val isbn = createPublication("timestamps-isbn")
+        assertThat(timestamp("created_on", isbn)).isAfter(start)
+        assertThat(timestamp("updated_on", isbn)).isAfter(start)
+
+        val old = LocalDateTime.of(2000, 1, 1, 0, 0)
+        jdbc.update(
+            "update bm.publication set created_on = ?, updated_on = ? where isbn = ?",
+            old,
+            old,
+            isbn
+        )
+        mockMvc.perform(
+            put("/api/admin/books").with(librarian).contentType(MediaType.APPLICATION_JSON)
+                .content("""{"isbn":"$isbn","title":"renamed","authors":[]}""")
+        ).andExpect(status().isOk)
+        assertThat(timestamp("created_on", isbn)).isEqualTo(old)
+        assertThat(timestamp("updated_on", isbn)).isAfter(start)
+    }
+
+    @Test
     fun updateWithoutReferenceOrDetailChangeWritesNoOutboxEvent() {
         val isbn = createPublication("noevent-isbn", isni(4))
         fun update(title: String) = mockMvc.perform(
@@ -629,6 +652,12 @@ class PublicationServiceIntegrationTest {
     /** An author reference with the details [name], s, e@test.com as JSON. */
     private fun ref(isni: String, name: String = "n") =
         """{"isni":"$isni","name":"$name","surname":"s","email":"e@test.com"}"""
+
+    private fun timestamp(column: String, isbn: String): LocalDateTime? = jdbc.queryForObject(
+        "select $column from bm.publication where isbn = ?",
+        LocalDateTime::class.java,
+        isbn
+    )
 
     /** Database id of the publication [isbn] (internal, for SQL checks only). */
     private fun idOf(isbn: String): Long = jdbc.queryForObject(

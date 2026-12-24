@@ -2,7 +2,8 @@
 
 Shared by both services. Deliberately **no** generic base repositories, services or controllers.
 
-- `BaseEntity<ID>`: generic identity id + audit timestamps, `@Audited`.
+- `BaseEntity<ID>`: generic identity id + audit timestamps (Spring Data `@CreatedDate`/`@LastModifiedDate`, enabled by
+  `@EnableJpaAuditing` in the auto-configuration), `@Audited`.
 - `RestResponseExceptionHandler` + `ApiProblems`: error responses (`.claude/rules/web-api.md`).
 - `paging/PageQuery`/`SortOrder`/`PageResult`: records used by the application ports. This package imports nothing but the
   JDK (no Spring Data types in the application layer). `web/PageDto` + `web/SortParameter`: the HTTP side.

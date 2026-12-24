@@ -104,6 +104,17 @@ config/                          OpenApiConfig, SecurityConfig, messaging config
   common's auto-configuration. Never put `@Component` in common.
 - The application layer never passes the database id.
 
+## Annotation-driven first
+
+**Rule: when an annotation does the job, use it** instead of the programmatic API. Among equivalent annotations, **Spring's
+come before any other library's**, and **JPA's (`jakarta.persistence`) before Hibernate's**. Details: `.claude/rules/annotations.md`.
+
+## Externalized configuration first
+
+**Rule: what can differ per environment or may need tuning goes in `application.properties`, not in code.** Use Boot's own
+property if there is one, else a `booksmanager.*` property bound by a validated `@ConfigurationProperties` class. Fixed
+contracts (topic names, headers, column lengths) stay constants. Details: `.claude/rules/configuration.md`.
+
 ## Domain-wide rules
 
 - **Public keys, no technical ids outside the service.** DTOs, URLs, Kafka messages and outbox rows never carry the
@@ -175,6 +186,8 @@ matching their `paths:` is read.
 | `author-service/CLAUDE.md` | author-service | Java idioms: records, Lombok, MapStruct, Mockito |
 | `publication-service/CLAUDE.md` | publication-service | Kotlin idioms: compiler plugins, extension functions, mockito-kotlin |
 | `booksmanagement-common/CLAUDE.md` | common | auto-configuration, shared beans |
+| `.claude/rules/annotations.md` | all Java and Kotlin files | annotation-first examples, priorities, exceptions, proxy pitfall |
+| `.claude/rules/configuration.md` | `application*.properties`, `config` packages | what to externalize, `@ConfigurationProperties`, profiles, secrets |
 | `.claude/rules/web-api.md` | web adapters, common, security config | controllers, validation, errors, paging, security, OpenAPI |
 | `.claude/rules/persistence.md` | persistence adapters, migrations, `data.sql`, application properties | Flyway, seed data, Envers, projections, merge-on-update |
 | `.claude/rules/messaging.md` | domain, application, messaging, debezium | outboxes, Debezium, relay, Kafka, saga, DLT |

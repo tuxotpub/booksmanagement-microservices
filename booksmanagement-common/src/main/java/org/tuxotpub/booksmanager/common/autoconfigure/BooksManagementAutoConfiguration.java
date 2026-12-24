@@ -12,6 +12,7 @@ import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
+import org.springframework.data.jpa.repository.config.EnableJpaAuditing;
 import org.tuxotpub.booksmanager.common.aop.LogAop;
 import org.tuxotpub.booksmanager.common.exceptions.RestResponseExceptionHandler;
 import org.tuxotpub.booksmanager.common.logging.CorrelationIdFilter;
@@ -70,6 +71,15 @@ public class BooksManagementAutoConfiguration {
   public HistogramBucketsMeterFilter histogramBucketsMeterFilter() {
     return new HistogramBucketsMeterFilter();
   }
+
+  /**
+   * Spring Data JPA auditing: sets the {@code @CreatedDate}/{@code @LastModifiedDate} columns of
+   * {@code BaseEntity}. Backs off if the service enables it itself.
+   */
+  @Configuration(proxyBeanMethods = false)
+  @EnableJpaAuditing
+  @ConditionalOnMissingBean(name = "jpaAuditingHandler")
+  static class JpaAuditingConfiguration {}
 
   /**
    * No spans/request metrics for the actuator's requests (health checks, probes). Only with the

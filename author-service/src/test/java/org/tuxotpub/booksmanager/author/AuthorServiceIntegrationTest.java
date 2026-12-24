@@ -30,6 +30,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import jakarta.validation.ConstraintViolationException;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
@@ -322,6 +323,28 @@ class AuthorServiceIntegrationTest {
     // deleted in the inserting transaction: Debezium publishes them from the WAL
     assertThat(rows("select count(*) from bm.outbox where aggregateid = ?", isni)).isZero();
     assertThat(replyRows(isni)).isEmpty(); // changes never go to the reply outbox
+  }
+
+  @Test
+  void auditTimestampsAreSetOnCreateAndUpdate() throws Exception {
+    LocalDateTime start = LocalDateTime.now().minusSeconds(1);
+    String isni = createAuthor(isni(12), "timestamps@test.com");
+    assertThat(timestamp("created_on", isni)).isAfter(start);
+    assertThat(timestamp("updated_on", isni)).isAfter(start);
+
+    LocalDateTime old = LocalDateTime.of(2000, 1, 1, 0, 0);
+    jdbc.update("update bm.author set created_on = ?, updated_on = ? where isni = ?", old, old, isni);
+    mockMvc
+        .perform(
+            put(ADMIN)
+                .with(librarian)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"isni\":\"%s\",\"name\":\"renamed\",\"surname\":\"s\",\"email\":\"timestamps@test.com\"}"
+                        .formatted(isni)))
+        .andExpect(status().isOk());
+    assertThat(timestamp("created_on", isni)).isEqualTo(old);
+    assertThat(timestamp("updated_on", isni)).isAfter(start);
   }
 
   @Test
@@ -737,6 +760,11 @@ class AuthorServiceIntegrationTest {
   }
 
   /** Database id of the author {@code isni} (internal, for SQL checks only). */
+  private LocalDateTime timestamp(String column, String isni) {
+    return jdbc.queryForObject(
+        "select " + column + " from bm.author where isni = ?", LocalDateTime.class, isni);
+  }
+
   private long idOf(String isni) {
     return jdbc.queryForObject("select id from bm.author where isni = ?", Long.class, isni);
   }
