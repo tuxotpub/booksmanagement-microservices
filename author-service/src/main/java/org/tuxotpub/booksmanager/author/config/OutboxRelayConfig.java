@@ -7,10 +7,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.core.KafkaOperations;
 import org.springframework.scheduling.annotation.EnableScheduling;
-import org.springframework.scheduling.annotation.SchedulingConfigurer;
-import org.springframework.scheduling.config.ScheduledTaskRegistrar;
-import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.tuxotpub.booksmanager.author.adapter.outbound.messaging.OutboxRelay;
+import org.tuxotpub.booksmanager.author.adapter.outbound.messaging.OutboxRowSender;
 import org.tuxotpub.booksmanager.author.adapter.outbound.messaging.ReplyOutboxJpaRepository;
 
 /**
@@ -22,36 +21,40 @@ import org.tuxotpub.booksmanager.author.adapter.outbound.messaging.ReplyOutboxJp
 @EnableConfigurationProperties(OutboxRelayProperties.class)
 public class OutboxRelayConfig {
 
-  /** The relay that sends the reply outbox to Kafka. */
+  /** Sends one row per transaction. */
   @Bean
-  public OutboxRelay outboxRelay(
+  public OutboxRowSender outboxRowSender(
       ReplyOutboxJpaRepository replyOutboxRepository,
       KafkaOperations<String, String> kafkaTemplate,
-      TransactionOperations transactionTemplate,
       OutboxRelayProperties properties) {
-    return new OutboxRelay(
-        replyOutboxRepository, kafkaTemplate, transactionTemplate, properties.sendTimeout());
+    return new OutboxRowSender(replyOutboxRepository, kafkaTemplate, properties.sendTimeout());
+  }
+
+  /** The relay that sends the reply outbox to Kafka. */
+  @Bean
+  public OutboxRelay outboxRelay(OutboxRowSender outboxRowSender) {
+    return new OutboxRelay(outboxRowSender);
   }
 
   /**
    * Runs the {@link OutboxRelay} every {@link OutboxRelayProperties#interval()} (pause between the
    * end of one run and the start of the next), if {@code booksmanager.outbox.relay.enabled}: on in
    * every environment (dev, stage, prod), off in the test profile (no Kafka; the tests call the
-   * relay directly). The condition reads the property itself: conditions are evaluated before the
-   * {@link OutboxRelayProperties} bean exists.
+   * relay directly). The condition and {@code @Scheduled} read their property from the
+   * environment, not from the {@link OutboxRelayProperties} bean.
    */
   @Configuration
   @EnableScheduling
   @ConditionalOnBooleanProperty("booksmanager.outbox.relay.enabled")
   @RequiredArgsConstructor
-  public static class Scheduling implements SchedulingConfigurer {
+  public static class Scheduling {
 
     private final OutboxRelay relay;
-    private final OutboxRelayProperties properties;
 
-    @Override
-    public void configureTasks(ScheduledTaskRegistrar registrar) {
-      registrar.addFixedDelayTask(relay::relayPending, properties.interval());
+    /** One run of the relay. */
+    @Scheduled(fixedDelayString = "${booksmanager.outbox.relay.interval}")
+    public void relayPending() {
+      relay.relayPending();
     }
   }
 }

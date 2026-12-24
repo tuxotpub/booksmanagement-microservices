@@ -12,7 +12,8 @@ import org.springframework.validation.annotation.Validated;
  *
  * @param enabled whether the relay runs; read by {@link OutboxRelayConfig.Scheduling}'s condition
  *     (conditions are evaluated before any properties bean exists), bound here for the metadata
- * @param interval pause between the end of one run and the start of the next
+ * @param interval pause between the end of one run and the start of the next; read by
+ *     {@link OutboxRelayConfig.Scheduling}'s {@code @Scheduled}, bound here for validation
  * @param sendTimeout how long a send waits for Kafka's acknowledgement before the run stops (the
  *     row stays)
  */

@@ -21,7 +21,6 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.springframework.kafka.core.KafkaOperations;
 import org.springframework.kafka.support.SendResult;
-import org.springframework.transaction.support.TransactionOperations;
 
 class OutboxRelayTest {
 
@@ -34,11 +33,7 @@ class OutboxRelayTest {
   private final KafkaOperations<String, String> kafka = mock(KafkaOperations.class);
 
   private final OutboxRelay relay =
-      new OutboxRelay(
-          replyOutboxRepository,
-          kafka,
-          TransactionOperations.withoutTransaction(),
-          Duration.ofSeconds(1));
+      new OutboxRelay(new OutboxRowSender(replyOutboxRepository, kafka, Duration.ofSeconds(1)));
 
   private final ReplyOutboxEventEntity confirmed =
       new ReplyOutboxEventEntity(

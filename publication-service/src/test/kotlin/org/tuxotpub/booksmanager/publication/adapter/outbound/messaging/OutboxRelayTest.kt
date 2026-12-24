@@ -18,7 +18,6 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.springframework.kafka.core.KafkaOperations
 import org.springframework.kafka.support.SendResult
-import org.springframework.transaction.support.TransactionOperations
 
 class OutboxRelayTest {
 
@@ -29,12 +28,8 @@ class OutboxRelayTest {
 
     private val replyOutboxRepository: ReplyOutboxJpaRepository = mock()
     private val kafka: KafkaOperations<String, String> = mock()
-    private val relay = OutboxRelay(
-        replyOutboxRepository,
-        kafka,
-        TransactionOperations.withoutTransaction(),
-        Duration.ofSeconds(1)
-    )
+    private val relay =
+        OutboxRelay(OutboxRowSender(replyOutboxRepository, kafka, Duration.ofSeconds(1)))
 
     private val confirmed = ReplyOutboxEventEntity(
         "publication",

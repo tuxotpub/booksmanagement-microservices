@@ -35,11 +35,12 @@ application/port/outbound/       AuthorEventPublisherPort / PublicationEventPubl
 application/port/inbound/        PublicationSyncUseCase / AuthorSyncUseCase (applies the other service's changes + saga confirmation/compensation)
 application/service/             PublicationSyncService / AuthorSyncService
 adapter/outbound/messaging/      OutboxEventEntity/OutboxJpaRepository (Debezium), ReplyOutboxEventEntity/ReplyOutboxJpaRepository,
-                                 AuthorOutboxEventPublisher / PublicationOutboxEventPublisher (+ wire payloads), OutboxRelay
+                                 AuthorOutboxEventPublisher / PublicationOutboxEventPublisher (+ wire payloads), OutboxRelay (loop) + OutboxRowSender
+                                 (one row per transaction)
 adapter/inbound/messaging/       PublicationEventListener / AuthorEventListener (@KafkaListener on <other>.events),
                                  PublicationReplyListener / AuthorReplyListener (on <other>.replies), EventRecords (shared:
                                  eventType, correlation id); wire messages of the other side
-config/                          OutboxRelayConfig (relay bean + nested Scheduling, SchedulingConfigurer), OutboxRelayProperties,
+config/                          OutboxRelayConfig (relay bean + nested Scheduling, @Scheduled), OutboxRelayProperties,
                                  KafkaErrorHandlingConfig, MessagingProperties
 ```
 
@@ -64,7 +65,8 @@ config/                          OutboxRelayConfig (relay bean + nested Scheduli
   log with payload) only rows that can never succeed: `RecordTooLargeException`, `InvalidTopicException`. The producer
   is idempotent with `acks=all`. Delivery is at-least-once (a timed-out send may still arrive), so reply handling must
   stay idempotent. Every instance runs a relay (both services have 3 replicas): each row is sent and deleted in one
-  transaction that locks it (`findFirstByOrderBySeqAsc`, `PESSIMISTIC_WRITE`), so the instances take turns. **Never use
+  transaction that locks it (`OutboxRowSender`, a separate `@Transactional` bean because self-invocation bypasses the
+  proxy; `findFirstByOrderBySeqAsc`, `PESSIMISTIC_WRITE`), so the instances take turns. **Never use
   `SKIP LOCKED` there** (rows would overtake each other), and keep the producer's `delivery.timeout.ms` below `send-timeout`
   (no late send after another instance took over). MDC `correlationId` =
   `outbox-<row id>`; `KafkaTemplate` observation adds the trace context to the record.
