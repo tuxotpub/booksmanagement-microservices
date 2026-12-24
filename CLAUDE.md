@@ -166,8 +166,9 @@ contracts (topic names, headers, column lengths) stay constants. Details: `.clau
   (an undeliverable row it drops at ERROR).
 - `LogAop` traces public methods of `..application.service..`: DEBUG = arguments + duration, TRACE = results. Off by
   default (`LOGGING_LEVEL_ORG_TUXOTPUB_BOOKSMANAGER=DEBUG`).
-- MDC `correlationId`: `CorrelationIdFilter` (`X-Request-Id`, validated, else a UUID, echoed), the Kafka listeners
-  (`topic-partition@offset`) and `OutboxRelay` (`outbox-<row id>`).
+- MDC `correlationId`: `CorrelationIdFilter` (`X-Request-Id`, validated, else a UUID, echoed); outside HTTP the annotation
+  `@CorrelationId("<SpEL over the parameters>")` (common, applied by `CorrelationIdAop`, only through the Spring proxy):
+  the Kafka listeners (`topic-partition@offset`) and `OutboxRowDelivery` (`outbox-<row id>`).
   Shown by `logging.pattern.correlation`. JSON logs: `LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs`.
 - Logback setup of both services: common's `logback-spring.xml` (console only: readable pattern or JSON). Levels stay in
   `application.properties`. A `logback-spring.xml` in a service would replace the shared one: don't add one.

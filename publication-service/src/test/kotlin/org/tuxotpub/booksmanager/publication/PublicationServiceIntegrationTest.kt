@@ -28,6 +28,7 @@ import org.mockito.kotlin.timeout
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
+import org.slf4j.MDC
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
@@ -48,6 +49,7 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
+import org.tuxotpub.booksmanager.common.logging.CorrelationIdFilter
 import org.tuxotpub.booksmanager.publication.adapter.inbound.messaging.AuthorEventListener
 import org.tuxotpub.booksmanager.publication.adapter.inbound.messaging.AuthorReplyListener
 import org.tuxotpub.booksmanager.publication.adapter.inbound.messaging.EventRecords
@@ -713,6 +715,24 @@ class PublicationServiceIntegrationTest {
     /** Runs the outbox relay once (all pending rows, also those of other tests). */
     private fun relay() {
         outboxRelay.relayPending()
+    }
+
+    @Test
+    fun relaySendsEachReplyWithTheRowIdAsCorrelationId() {
+        relay() // leftovers of other tests
+        var correlationId: String? = null
+        whenever(kafka.send(any<ProducerRecord<String, String>>())).thenAnswer {
+            correlationId = MDC.get(CorrelationIdFilter.MDC_KEY)
+            CompletableFuture.completedFuture<SendResult<String, String>>(null)
+        }
+        val row = replyOutboxRepository.saveAndFlush(
+            ReplyOutboxEventEntity("publication", "isni-mdc", "AuthorPublicationsConfirmed", "{}")
+        )
+
+        relay()
+
+        assertThat(correlationId).isEqualTo("outbox-${row.id}")
+        assertThat(MDC.get(CorrelationIdFilter.MDC_KEY)).isNull()
     }
 
     /** Every instance of the service runs a relay: the second one waits for the row the first one is sending. */

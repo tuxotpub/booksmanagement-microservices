@@ -18,5 +18,6 @@ The rule itself is in the root `CLAUDE.md` ("Annotation-driven first"). Details:
   `@NaturalId`, Envers' `@Audited`.
 - **The layer rules still hold:** `domain` stays free of framework annotations (Java: Lombok only), `application` uses only
   `@Service`/`@Transactional`, common has no `@Component`.
-- **Proxy pitfall:** `@Transactional`, `@Retryable` and `@Async` have no effect on calls within the same class. Put the
-  method in a bean of its own (like `OutboxRowSender`).
+- **Correlation id outside HTTP:** common's `@CorrelationId` over `MDC.put`/`MDC.putCloseable`.
+- **Proxy pitfall:** `@Transactional`, `@Retryable`, `@Async` and `@CorrelationId` have no effect on calls within the same class. Put the
+  method in a bean of its own (like `OutboxRowSender` and `OutboxRowDelivery`).

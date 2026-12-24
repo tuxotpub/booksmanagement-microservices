@@ -2,11 +2,19 @@ package org.tuxotpub.booksmanager.publication.adapter.inbound.messaging
 
 import java.nio.charset.StandardCharsets
 import org.apache.kafka.clients.consumer.ConsumerRecord
+import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.mockito.kotlin.any
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
+import org.mockito.kotlin.whenever
+import org.slf4j.MDC
+import org.springframework.aop.aspectj.annotation.AspectJProxyFactory
+import org.tuxotpub.booksmanager.common.aop.CorrelationIdAop
+import org.tuxotpub.booksmanager.common.logging.CorrelationIdFilter
 import org.tuxotpub.booksmanager.publication.application.port.inbound.AuthorSyncUseCase
 import org.tuxotpub.booksmanager.publication.domain.authorOf
 import org.tuxotpub.booksmanager.publication.domain.isbns
@@ -75,5 +83,20 @@ class AuthorEventListenerTest {
         listener.onMessage(record(null, """{"isni":"$A1"}"""))
         listener.onMessage(record("AuthorPublicationsChanged", null))
         verifyNoInteractions(authorSync)
+    }
+
+    @Test
+    fun handlesTheRecordWithItsCoordinatesAsCorrelationId() {
+        var correlationId: String? = null
+        doAnswer { correlationId = MDC.get(CorrelationIdFilter.MDC_KEY) }
+            .whenever(authorSync).onAuthorPublicationsChanged(any(), any(), any(), any())
+        val factory = AspectJProxyFactory(listener)
+        factory.addAspect(CorrelationIdAop())
+        val proxy = factory.getProxy<AuthorEventListener>()
+
+        proxy.onMessage(record("AuthorPublicationsChanged", """{"isni":"0000000121000016"}"""))
+
+        assertThat(correlationId).isEqualTo("${AuthorEventListener.EVENTS_TOPIC}-0@0")
+        assertThat(MDC.get(CorrelationIdFilter.MDC_KEY)).isNull()
     }
 }

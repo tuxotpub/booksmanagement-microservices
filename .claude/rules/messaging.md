@@ -36,7 +36,7 @@ application/port/inbound/        PublicationSyncUseCase / AuthorSyncUseCase (app
 application/service/             PublicationSyncService / AuthorSyncService
 adapter/outbound/messaging/      OutboxEventEntity/OutboxJpaRepository (Debezium), ReplyOutboxEventEntity/ReplyOutboxJpaRepository,
                                  AuthorOutboxEventPublisher / PublicationOutboxEventPublisher (+ wire payloads), OutboxRelay (loop) + OutboxRowSender
-                                 (one row per transaction)
+                                 (one row per transaction) + OutboxRowDelivery (send + delete the locked row)
 adapter/inbound/messaging/       PublicationEventListener / AuthorEventListener (@KafkaListener on <other>.events),
                                  PublicationReplyListener / AuthorReplyListener (on <other>.replies), EventRecords (shared:
                                  eventType, correlation id); wire messages of the other side
@@ -69,7 +69,7 @@ config/                          OutboxRelayConfig (relay bean + nested Scheduli
   proxy; `findFirstByOrderBySeqAsc`, `PESSIMISTIC_WRITE`), so the instances take turns. **Never use
   `SKIP LOCKED` there** (rows would overtake each other), and keep the producer's `delivery.timeout.ms` below `send-timeout`
   (no late send after another instance took over). MDC `correlationId` =
-  `outbox-<row id>`; `KafkaTemplate` observation adds the trace context to the record.
+  `outbox-<row id>` (`@CorrelationId` on `OutboxRowDelivery`, which runs in the sender's transaction); `KafkaTemplate` observation adds the trace context to the record.
 - Reply payloads must stay readable by the next version (rows can wait across a deployment).
 
 ## Saga (choreography, pending state, compensation)

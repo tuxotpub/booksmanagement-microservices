@@ -33,7 +33,10 @@ class OutboxRelayTest {
   private final KafkaOperations<String, String> kafka = mock(KafkaOperations.class);
 
   private final OutboxRelay relay =
-      new OutboxRelay(new OutboxRowSender(replyOutboxRepository, kafka, Duration.ofSeconds(1)));
+      new OutboxRelay(
+          new OutboxRowSender(
+              replyOutboxRepository,
+              new OutboxRowDelivery(replyOutboxRepository, kafka, Duration.ofSeconds(1))));
 
   private final ReplyOutboxEventEntity confirmed =
       new ReplyOutboxEventEntity(

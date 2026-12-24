@@ -28,8 +28,12 @@ class OutboxRelayTest {
 
     private val replyOutboxRepository: ReplyOutboxJpaRepository = mock()
     private val kafka: KafkaOperations<String, String> = mock()
-    private val relay =
-        OutboxRelay(OutboxRowSender(replyOutboxRepository, kafka, Duration.ofSeconds(1)))
+    private val relay = OutboxRelay(
+        OutboxRowSender(
+            replyOutboxRepository,
+            OutboxRowDelivery(replyOutboxRepository, kafka, Duration.ofSeconds(1))
+        )
+    )
 
     private val confirmed = ReplyOutboxEventEntity(
         "publication",

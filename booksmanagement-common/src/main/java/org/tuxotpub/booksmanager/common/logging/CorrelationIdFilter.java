@@ -16,7 +16,9 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * it is a safe token (letters, digits, {@code . _ -}, at most 64 chars: no log injection),
  * otherwise generated; echoed in the response header. The console pattern shows it via {@code
  * logging.pattern.correlation}; structured (JSON) logs include the MDC. Registered first in the
- * servlet filter chain by {@code BooksManagementAutoConfiguration}.
+ * servlet filter chain by {@code BooksManagementAutoConfiguration}. Not a {@link CorrelationId}
+ * method: a servlet filter with final methods can't be proxied, and the id also goes into the
+ * response.
  */
 public class CorrelationIdFilter extends OncePerRequestFilter {
 
@@ -30,8 +32,11 @@ public class CorrelationIdFilter extends OncePerRequestFilter {
       throws ServletException, IOException {
     String correlationId = correlationId(request.getHeader(HEADER));
     response.setHeader(HEADER, correlationId);
-    try (MDC.MDCCloseable ignored = MDC.putCloseable(MDC_KEY, correlationId)) {
+    MDC.put(MDC_KEY, correlationId);
+    try {
       chain.doFilter(request, response);
+    } finally {
+      MDC.remove(MDC_KEY);
     }
   }
 

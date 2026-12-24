@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import org.apache.kafka.clients.consumer.ConsumerRecord
 import org.springframework.kafka.annotation.KafkaListener
 import org.springframework.stereotype.Component
+import org.tuxotpub.booksmanager.common.logging.CorrelationId
 import org.tuxotpub.booksmanager.publication.application.port.inbound.AuthorSyncUseCase
 import org.tuxotpub.booksmanager.publication.domain.AuthorReference
 import org.tuxotpub.booksmanager.publication.domain.Isni
@@ -30,6 +31,7 @@ class AuthorEventListener(
 
     /** Its own consumer group (prefix: `spring.kafka.consumer.group-id`), so the two listeners don't rebalance each other. */
     @KafkaListener(topics = [EVENTS_TOPIC], groupId = "\${spring.kafka.consumer.group-id}-events")
+    @CorrelationId(EventRecords.CORRELATION_ID)
     fun onMessage(record: ConsumerRecord<String, String>) =
         EventRecords.handle(record) { eventType, value ->
             when (eventType) {

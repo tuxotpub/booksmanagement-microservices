@@ -6,6 +6,7 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 import org.tuxotpub.booksmanager.author.application.port.inbound.PublicationSyncUseCase;
 import org.tuxotpub.booksmanager.author.domain.Isni;
+import org.tuxotpub.booksmanager.common.logging.CorrelationId;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -31,6 +32,7 @@ public class PublicationEventListener {
    * don't rebalance each other.
    */
   @KafkaListener(topics = EVENTS_TOPIC, groupId = "${spring.kafka.consumer.group-id}-events")
+  @CorrelationId(EventRecords.CORRELATION_ID)
   public void onMessage(ConsumerRecord<String, String> record) {
     EventRecords.handle(
         record,

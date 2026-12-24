@@ -38,6 +38,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.producer.ProducerRecord;
@@ -45,6 +46,7 @@ import org.apache.kafka.common.errors.TimeoutException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -69,6 +71,7 @@ import org.tuxotpub.booksmanager.author.adapter.outbound.persistence.AuthorEntit
 import org.tuxotpub.booksmanager.author.adapter.outbound.persistence.AuthorJpaRepository;
 import org.tuxotpub.booksmanager.author.application.port.inbound.PublicationSyncUseCase;
 import org.tuxotpub.booksmanager.author.domain.Isni;
+import org.tuxotpub.booksmanager.common.logging.CorrelationIdFilter;
 
 /**
  * Full stack against the author-service's own (H2) database, migrated by Flyway (db/migration) and
@@ -797,6 +800,27 @@ class AuthorServiceIntegrationTest {
   /** Runs the outbox relay once (all pending rows, also those of other tests). */
   private void relay() {
     outboxRelay.relayPending();
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void relaySendsEachReplyWithTheRowIdAsCorrelationId() {
+    relay(); // leftovers of other tests
+    AtomicReference<String> correlationId = new AtomicReference<>();
+    when(kafka.send(any(ProducerRecord.class)))
+        .thenAnswer(
+            call -> {
+              correlationId.set(MDC.get(CorrelationIdFilter.MDC_KEY));
+              return acknowledged();
+            });
+    ReplyOutboxEventEntity row =
+        replyOutboxRepository.saveAndFlush(
+            new ReplyOutboxEventEntity("author", "isbn-mdc", "PublicationAuthorsConfirmed", "{}"));
+
+    relay();
+
+    assertThat(correlationId.get()).isEqualTo("outbox-" + row.getId());
+    assertThat(MDC.get(CorrelationIdFilter.MDC_KEY)).isNull();
   }
 
   /**

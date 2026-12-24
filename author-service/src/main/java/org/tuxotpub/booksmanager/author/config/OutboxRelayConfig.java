@@ -9,6 +9,7 @@ import org.springframework.kafka.core.KafkaOperations;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.tuxotpub.booksmanager.author.adapter.outbound.messaging.OutboxRelay;
+import org.tuxotpub.booksmanager.author.adapter.outbound.messaging.OutboxRowDelivery;
 import org.tuxotpub.booksmanager.author.adapter.outbound.messaging.OutboxRowSender;
 import org.tuxotpub.booksmanager.author.adapter.outbound.messaging.ReplyOutboxJpaRepository;
 
@@ -21,13 +22,20 @@ import org.tuxotpub.booksmanager.author.adapter.outbound.messaging.ReplyOutboxJp
 @EnableConfigurationProperties(OutboxRelayProperties.class)
 public class OutboxRelayConfig {
 
-  /** Sends one row per transaction. */
+  /** Delivers a locked row to Kafka. */
   @Bean
-  public OutboxRowSender outboxRowSender(
+  public OutboxRowDelivery outboxRowDelivery(
       ReplyOutboxJpaRepository replyOutboxRepository,
       KafkaOperations<String, String> kafkaTemplate,
       OutboxRelayProperties properties) {
-    return new OutboxRowSender(replyOutboxRepository, kafkaTemplate, properties.sendTimeout());
+    return new OutboxRowDelivery(replyOutboxRepository, kafkaTemplate, properties.sendTimeout());
+  }
+
+  /** Sends one row per transaction. */
+  @Bean
+  public OutboxRowSender outboxRowSender(
+      ReplyOutboxJpaRepository replyOutboxRepository, OutboxRowDelivery outboxRowDelivery) {
+    return new OutboxRowSender(replyOutboxRepository, outboxRowDelivery);
   }
 
   /** The relay that sends the reply outbox to Kafka. */

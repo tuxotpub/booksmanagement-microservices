@@ -8,7 +8,8 @@ Shared by both services. Deliberately **no** generic base repositories, services
 - `paging/PageQuery`/`SortOrder`/`PageResult`: records used by the application ports. This package imports nothing but the
   JDK (no Spring Data types in the application layer). `web/PageDto` + `web/SortParameter`: the HTTP side.
 - `LogAop`: DEBUG trace of the application services.
-- `CorrelationIdFilter`: `X-Request-Id`, MDC `correlationId`.
+- `CorrelationIdFilter`: `X-Request-Id`, MDC `correlationId`. `@CorrelationId` + `CorrelationIdAop`: the same MDC key for
+  methods outside HTTP (Kafka listeners, outbox relay), the id as a SpEL expression over the parameters.
 - `src/main/resources/logback-spring.xml`: console appender of both services, readable pattern or JSON
   (`logging.structured.format.console`).
 - `observability/ActuatorObservationPredicate` (no spans/metrics for `/actuator/**`) and `HistogramBucketsMeterFilter`

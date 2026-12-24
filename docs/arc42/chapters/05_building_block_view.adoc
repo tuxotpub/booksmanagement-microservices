@@ -92,6 +92,7 @@ Shared Java library, deliberately without generic base repositories/services/con
 | `RestResponseExceptionHandler`, `ApiProblems` | Single exit for all error responses (RFC 9457), logging per status class.
 | `ApiSecurity`, `KeycloakJwtAuthenticationConverter` | Stateless resource-server set-up, `realm_access.roles` → `ROLE_*`, 401/403 as problems.
 | `CorrelationIdFilter` | `X-Request-Id` → MDC `correlationId`, echoed in the response.
+| `@CorrelationId`, `CorrelationIdAop` | The same MDC entry for methods outside HTTP (Kafka listeners, outbox relay), from a SpEL expression.
 | `LogAop` | DEBUG/TRACE trace of the application services.
 | `paging` (`PageQuery`, `SortOrder`, `PageResult`), `web` (`PageDto`, `SortParameter`) | Paged lists: framework-free records for the application ports, the JSON page shape and the `sort` parameter for the controllers.
 | `ActuatorObservationPredicate`, `HistogramBucketsMeterFilter` | No spans/metrics for the actuator's requests; explicit histogram buckets for every timer.

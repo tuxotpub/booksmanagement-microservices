@@ -1,6 +1,9 @@
 package org.tuxotpub.booksmanager.author.adapter.inbound.messaging;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.tuxotpub.booksmanager.author.domain.TestPublications.isbns;
@@ -10,13 +13,18 @@ import static org.tuxotpub.booksmanager.author.domain.TestPublications.sameState
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.MDC;
+import org.springframework.aop.aspectj.annotation.AspectJProxyFactory;
 import org.tuxotpub.booksmanager.author.application.port.inbound.PublicationSyncUseCase;
 import org.tuxotpub.booksmanager.author.domain.Isni;
+import org.tuxotpub.booksmanager.common.aop.CorrelationIdAop;
+import org.tuxotpub.booksmanager.common.logging.CorrelationIdFilter;
 import tools.jackson.databind.json.JsonMapper;
 
 @ExtendWith(MockitoExtension.class)
@@ -105,5 +113,26 @@ class PublicationReplyListenerTest {
     listener.onMessage(record(null, "{\"isbn\":\"isbn9\"}"));
     listener.onMessage(record("AuthorPublicationsConfirmed", null));
     verifyNoInteractions(publicationSync);
+  }
+
+  @Test
+  void handlesTheRecordWithItsCoordinatesAsCorrelationId() {
+    AtomicReference<String> correlationId = new AtomicReference<>();
+    doAnswer(
+            call -> {
+              correlationId.set(MDC.get(CorrelationIdFilter.MDC_KEY));
+              return null;
+            })
+        .when(publicationSync)
+        .onAuthorPublicationsRejected(any(), any());
+    AspectJProxyFactory factory =
+        new AspectJProxyFactory(new PublicationReplyListener(publicationSync, jsonMapper));
+    factory.addAspect(new CorrelationIdAop());
+    PublicationReplyListener listener = factory.getProxy();
+
+    listener.onMessage(record("AuthorPublicationsRejected", "{\"isni\":\"0000000121000016\"}"));
+
+    assertThat(correlationId.get()).isEqualTo(PublicationReplyListener.REPLIES_TOPIC + "-0@0");
+    assertThat(MDC.get(CorrelationIdFilter.MDC_KEY)).isNull();
   }
 }

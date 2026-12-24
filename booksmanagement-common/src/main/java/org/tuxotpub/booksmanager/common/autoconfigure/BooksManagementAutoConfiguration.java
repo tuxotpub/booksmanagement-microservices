@@ -13,6 +13,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
 import org.springframework.data.jpa.repository.config.EnableJpaAuditing;
+import org.tuxotpub.booksmanager.common.aop.CorrelationIdAop;
 import org.tuxotpub.booksmanager.common.aop.LogAop;
 import org.tuxotpub.booksmanager.common.exceptions.RestResponseExceptionHandler;
 import org.tuxotpub.booksmanager.common.logging.CorrelationIdFilter;
@@ -35,6 +36,13 @@ public class BooksManagementAutoConfiguration {
   @ConditionalOnMissingBean
   public LogAop logAop() {
     return new LogAop();
+  }
+
+  /** Correlation id in the MDC during {@code @CorrelationId} methods (Kafka listeners, relay). */
+  @Bean
+  @ConditionalOnMissingBean
+  public CorrelationIdAop correlationIdAop() {
+    return new CorrelationIdAop();
   }
 
   /**

@@ -3,7 +3,6 @@ package org.tuxotpub.booksmanager.publication.adapter.inbound.messaging
 import java.nio.charset.StandardCharsets
 import org.apache.kafka.clients.consumer.ConsumerRecord
 import org.slf4j.LoggerFactory
-import org.slf4j.MDC
 import org.tuxotpub.booksmanager.publication.domain.Isbn
 import org.tuxotpub.booksmanager.publication.domain.Isni
 
@@ -12,31 +11,28 @@ object EventRecords {
 
     const val EVENT_TYPE_HEADER = "eventType"
 
-    /** MDC key of the correlation id, the same as for HTTP requests (CorrelationIdFilter). */
-    const val MDC_KEY = "correlationId"
+    /** Correlation id of a listener call (`@CorrelationId`): the coordinates of its parameter `record`. */
+    internal const val CORRELATION_ID =
+        "#record.topic() + '-' + #record.partition() + '@' + #record.offset()"
     private val log = LoggerFactory.getLogger(EventRecords::class.java)
 
     /**
      * Passes the record's event type (null without the header) and value to the handler; empty records are ignored.
-     * Every log line meanwhile (listener, use case, outbox publisher) carries the record's coordinates.
      */
     internal fun handle(
         record: ConsumerRecord<String, String>,
         handler: (eventType: String?, value: String) -> Unit
     ) {
-        val correlationId = "${record.topic()}-${record.partition()}@${record.offset()}"
-        MDC.putCloseable(MDC_KEY, correlationId).use {
-            val value: String? = record.value()
-            if (value == null) {
-                log.debug("Ignoring empty record on {} (key {})", record.topic(), record.key())
-                return
-            }
-            val eventType = record.headers().lastHeader(EVENT_TYPE_HEADER)
-                ?.value()
-                ?.toString(StandardCharsets.UTF_8)
-            log.debug("Received {} (key {})", eventType, record.key())
-            handler(eventType, value)
+        val value: String? = record.value()
+        if (value == null) {
+            log.debug("Ignoring empty record on {} (key {})", record.topic(), record.key())
+            return
         }
+        val eventType = record.headers().lastHeader(EVENT_TYPE_HEADER)
+            ?.value()
+            ?.toString(StandardCharsets.UTF_8)
+        log.debug("Received {} (key {})", eventType, record.key())
+        handler(eventType, value)
     }
 
     internal fun logIgnored(record: ConsumerRecord<String, String>, eventType: String?) =
