@@ -7,6 +7,7 @@ paths:
   - ".gitlab/**"
   - "Jenkinsfile.e2e"
   - "docker-compose.ci.yaml"
+  - "certs/**"
 ---
 
 # Kubernetes (kind + Helm), GitOps, CI pipelines
@@ -54,6 +55,27 @@ CORS headers, the realm's origins). Agent `deployment-parity-checker`.
 - Dashboards: Headlamp for Kubernetes (the Kubernetes Dashboard project is archived), Portainer CE for Docker
   (compose profile `tools`).
 
+## HTTPS (`TLS=1 k8s/kind/up.py`)
+
+Off by default (`tls.enabled`), same node and host ports. **Compose counterpart: `docker-compose.tls.yaml`**, change both. `up.py` creates the
+Secret `bm-tls` from `certs/create.py`; the chart only refers to it.
+- Values: `kind/tls-values.yaml` (chart, `publicUrls` as https), `kind/traefik-tls-values.yaml` (TLS on the entry point `web`, so
+  the `Ingress`es need no change). The Argo CD bootstrap uses both files (`tls.enabled`).
+- The UIs' nginx includes `/etc/nginx/tls/*.conf` (ConfigMap `frontend-tls`): **keep that line in all three nginx configs.**
+- Keycloak: HTTPS 8443 for the browser, HTTP 8080 only for the services, management port on HTTP (probes).
+- **A new `*.localhost` host needs its name in `NAMES` of `certs/create.py`** (no wildcard: browsers reject it).
+
+## Mutual TLS between the pods (`MESH=1 k8s/kind/up.py`)
+
+Off by default (`mesh.enabled`), for evaluation, no compose counterpart (on purpose). Istio ambient: `up.py` installs it
+(`ISTIO_VERSION`; check its supported Kubernetes versions before a bump) and labels the namespaces, in GitOps mode too; the
+chart has `templates/mesh.yaml` (`PeerAuthentication` STRICT).
+- **A pod the browser reaches by node port needs its container port in `$browserPorts` of `mesh.yaml`** (and `BROWSER` in
+  `kind/check-mesh.py`), else it is rejected.
+- NetworkPolicies: traffic between pods arrives on 15008. Rules with named sources get it automatically; never add it to
+  a rule open to anyone (`"*"`), because the tunnel reaches every port of the pod: write a second rule (as `keycloak-http`).
+- Label and `mesh.enabled` belong together: one without the other blocks all traffic or leaves it plaintext.
+
 ## GitHub Actions / GitLab CI (GitOps)
 
 `.github/workflows/ci.yml` and `.gitlab-ci.yml` do the same thing: **keep the two pipeline files in step.** Their logic
@@ -78,9 +100,13 @@ Runs `.gitlab-ci.yml` on this machine. Own compose project `bm-ci`, tooling only
 
 - `ci/local/setup.py` starts and configures it over the REST APIs. `.gitlab-ci.yml` stays free of local special cases:
   GitLab's own registry is off, and the project variables `CI_REGISTRY*` point at Nexus (`nexus:5000/booksmanagement`).
-- `nexus:5000` is plain HTTP: `dind-daemon.json` lists it as insecure, and `runner-config.toml` (a template) mounts that file
-  into Docker-in-Docker. Registry name or port changes go into `setup.py`, `dind-daemon.json` and the compose file.
-- Jobs join the network `bm-ci` and use the names `gitlab`/`nexus`. Don't use `*.localhost` names there: curl and git resolve
+- TLS ends at the Traefik container `proxy` (`ci/local/traefik*.yml`), the only one with host ports. On the network `bm-ci` it
+  owns the names `gitlab`/`nexus`; the real containers are `gitlab-app`/`nexus-app` on `bm-ci-backend`. **Never put them on
+  `bm-ci`**: the names would resolve to both.
+- Who trusts the CA (`certs/create.py`) and how: runner = `tls-ca-file`, the deploy job's git = file variable
+  `GIT_SSL_CAINFO`, Docker-in-Docker = `certs.d/nexus:5000/ca.crt`, mounted by `runner-config.toml` (a template). A registry name
+  or port change goes into `setup.py`, `certs/create.py`, `traefik.yml` and the compose file.
+- Jobs join the network `bm-ci`. Don't use `*.localhost` names there: curl and git resolve
   them to the job container itself.
 - The runner is at most as new as GitLab (same minor): bump both image versions together.
 

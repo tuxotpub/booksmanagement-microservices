@@ -1,0 +1,5 @@
+# Mounted by docker-compose.tls.yaml: the certificate of every router with tls=true (certs/create.py)
+tls:
+  stores:
+    default:
+      defaultCertificate: {certFile: /certs/tls.crt, keyFile: /certs/tls.key}

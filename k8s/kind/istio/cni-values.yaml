@@ -1,0 +1,4 @@
+# Istio's node agent (MESH=1 k8s/kind/up.py): redirects the traffic of the pods in the mesh to ztunnel.
+profile: ambient
+resources:
+  requests: {cpu: 20m, memory: 64Mi}

@@ -1,0 +1,93 @@
+# HTTPS for what the browser reaches, on top of docker-compose.yaml: the APIs (Traefik), the three UIs (their nginx) and
+# Keycloak, on the same host ports. Optional; the counterpart of TLS=1 k8s/kind/up.py.
+#   certs/create.py      once, and again after a year (the certificate expires); trust its CA: docs/technical-reference.md, "TLS"
+#   docker compose -f docker-compose.yaml -f docker-compose.tls.yaml up -d --build
+# Pass both files to every command: a plain `docker compose up -d` goes back to HTTP.
+# An existing Keycloak realm keeps its http:// origins, so signing in fails: delete the realm booksmanagement in the admin
+# console and restart Keycloak (users added since are lost).
+# Still plain: the traffic between the containers, Mailpit, Grafana, the Traefik dashboard and the optional tools.
+# The certificate is valid for localhost. BM_PUBLIC_HOST with another name needs its own in certs/generated/tls.crt and tls.key.
+
+# As in docker-compose.yaml, with https
+x-ui-environment: &ui-environment
+  BM_API_URL: ${BM_API_URL:-https://${BM_PUBLIC_HOST:-localhost}:${BM_HTTP_PORT:-4200}/api}
+  BM_AUTH_URL: ${BM_AUTH_URL:-https://${BM_PUBLIC_HOST:-localhost}:${KEYCLOAK_HTTP_PORT:-8180}}
+
+# nginx includes /etc/nginx/tls/*.conf (docker/nginx*.conf* of the UIs)
+x-ui-volumes: &ui-volumes
+  - ./certs/generated/tls.crt:/etc/nginx/tls-secret/tls.crt:ro
+  - ./certs/generated/tls.key:/etc/nginx/tls-secret/tls.key:ro
+x-ui-configs: &ui-configs
+  - source: nginx-tls
+    target: /etc/nginx/tls/tls.conf
+
+services:
+  traefik:
+    volumes:
+      - ./traefik/tls:/etc/traefik/dynamic:ro   # replaces the empty traefik/dynamic
+      - ./certs/generated/tls.crt:/certs/tls.crt:ro
+      - ./certs/generated/tls.key:/certs/tls.key:ro
+    labels:
+      traefik.http.middlewares.api-cors.headers.accessControlAllowOriginList: ${BM_SPA_ORIGIN:-https://${BM_PUBLIC_HOST:-localhost}:${BM_SPA_HTTP_PORT:-4400}},${BM_REACT_ORIGIN:-https://${BM_PUBLIC_HOST:-localhost}:${BM_REACT_HTTP_PORT:-4500}},${BM_MFE_ORIGIN:-https://${BM_PUBLIC_HOST:-localhost}:${BM_MFE_HTTP_PORT:-4300}}
+
+  # A new router on the entry point "web" needs its tls label here, else it answers HTTP only
+  author-service:
+    environment:
+      KEYCLOAK_ISSUER_URI: https://${BM_PUBLIC_HOST:-localhost}:${KEYCLOAK_HTTP_PORT:-8180}/realms/booksmanagement
+    labels:
+      traefik.http.routers.author-api.tls: "true"
+      traefik.http.routers.author-service.tls: "true"
+
+  publication-service:
+    environment:
+      KEYCLOAK_ISSUER_URI: https://${BM_PUBLIC_HOST:-localhost}:${KEYCLOAK_HTTP_PORT:-8180}/realms/booksmanagement
+    labels:
+      traefik.http.routers.publication-api.tls: "true"
+      traefik.http.routers.publication-service.tls: "true"
+
+  # HTTPS on 8443 for the browser; HTTP on 8080 stays for the services (token keys)
+  keycloak:
+    environment:
+      KC_HOSTNAME: https://${BM_PUBLIC_HOST:-localhost}:${KEYCLOAK_HTTP_PORT:-8180}
+      KC_HTTPS_CERTIFICATE_FILE: /etc/keycloak-tls/tls.crt
+      KC_HTTPS_CERTIFICATE_KEY_FILE: /etc/keycloak-tls/tls.key
+      KC_HTTP_MANAGEMENT_SCHEME: http   # the healthcheck's port: not HTTPS too
+      BM_SPA_ORIGIN: ${BM_SPA_ORIGIN:-https://${BM_PUBLIC_HOST:-localhost}:${BM_SPA_HTTP_PORT:-4400}}
+      BM_MFE_ORIGIN: ${BM_MFE_ORIGIN:-https://${BM_PUBLIC_HOST:-localhost}:${BM_MFE_HTTP_PORT:-4300}}
+      BM_REACT_ORIGIN: ${BM_REACT_ORIGIN:-https://${BM_PUBLIC_HOST:-localhost}:${BM_REACT_HTTP_PORT:-4500}}
+    volumes:
+      - ./certs/generated/tls.crt:/etc/keycloak-tls/tls.crt:ro
+      - ./certs/generated/tls.key:/etc/keycloak-tls/tls.key:ro
+    ports: !override
+      - ${BM_PUBLIC_IP:-${DOCKER_IP:-127.0.0.1}}:${KEYCLOAK_HTTP_PORT:-8180}:8443
+
+  frontend-spa:
+    environment: *ui-environment
+    volumes: *ui-volumes
+    configs: *ui-configs
+    ports: !override
+      - ${BM_PUBLIC_IP:-${DOCKER_IP:-127.0.0.1}}:${BM_SPA_HTTP_PORT:-4400}:443
+
+  frontend-spa-react:
+    environment: *ui-environment
+    volumes: *ui-volumes
+    configs: *ui-configs
+    ports: !override
+      - ${BM_PUBLIC_IP:-${DOCKER_IP:-127.0.0.1}}:${BM_REACT_HTTP_PORT:-4500}:443
+
+  shell:
+    environment: *ui-environment
+    volumes: *ui-volumes
+    configs: *ui-configs
+    ports: !override
+      - ${BM_PUBLIC_IP:-${DOCKER_IP:-127.0.0.1}}:${BM_MFE_HTTP_PORT:-4300}:443
+
+configs:
+  # the same as the chart's ConfigMap frontend-tls ($$ = a literal $ for compose)
+  nginx-tls:
+    content: |
+      listen 443 ssl;
+      ssl_certificate /etc/nginx/tls-secret/tls.crt;
+      ssl_certificate_key /etc/nginx/tls-secret/tls.key;
+      # http:// on this port: redirect instead of nginx's error 400
+      error_page 497 =301 https://$$http_host$$request_uri;

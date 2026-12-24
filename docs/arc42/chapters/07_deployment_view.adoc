@@ -71,6 +71,8 @@ The same stack also runs on a local single-node kind cluster, next to compose (n
 * Traefik (from its own chart) is the ingress controller for `/api`. Its `Middleware`s (`api-cors`,
   security headers, compression) match compose's labels. The UIs are outside it, as in compose (NodePort Services).
 * `NetworkPolicy`s replace the tier networks.
+* HTTPS is optional (`TLS=1`, a local CA): it ends at Traefik, the UIs' nginx and Keycloak; traffic inside the cluster stays plain.
+* Mutual TLS between the pods is optional too (`MESH=1`, under evaluation): Istio in ambient mode, without application changes.
 * Host ports are the compose ports + 10000 (API 14200, MFE 14300, SPA 14400, React SPA 14500, Keycloak 18180, Mailpit 18025, Traefik dashboard
   18080), so both stacks can run at the same time. Headlamp (18090) is the Kubernetes dashboard.
 * A change to the compose stack usually needs the matching change in the chart.

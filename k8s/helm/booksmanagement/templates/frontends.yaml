@@ -5,6 +5,8 @@ publicUrls.api/api (api-cors middleware).
   SPA (frontend-spa), React SPA (frontend-spa-react)
   micro-frontends (shell): the shell's nginx also proxies /mfe/<name>/ to the remotes (ClusterIP Services). It resolves
                            their names itself and ignores resolv.conf's search domains: fully qualified names.
+With tls.enabled the node ports lead to nginx's port 443: the ConfigMap frontend-tls is included by the images'
+nginx configuration (docker/nginx*.conf*, include /etc/nginx/tls/*.conf). Port 80 stays for the probes.
 The remotes only serve their files (GET / is a 404 there): their probes use /remoteEntry.json.
 */}}
 {{- $fe := .Values.frontends }}
@@ -18,7 +20,22 @@ The remotes only serve their files (GET / is a 404 there): their probes use /rem
       (dict "name" "shell" "image" $fe.shell.image "env" $shellEnv "nodePort" .Values.nodePorts.mfe)
       (dict "name" "authors-mfe" "image" $fe.authorsMfe.image "env" dict "probe" "/remoteEntry.json")
       (dict "name" "publications-mfe" "image" $fe.publicationsMfe.image "env" dict "probe" "/remoteEntry.json") }}
+{{- if .Values.tls.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "frontend-tls") | nindent 2 }}
+data:
+  tls.conf: |
+    listen 443 ssl;
+    ssl_certificate /etc/nginx/tls-secret/tls.crt;
+    ssl_certificate_key /etc/nginx/tls-secret/tls.key;
+    # http:// on this port: redirect instead of nginx's error 400
+    error_page 497 =301 https://$http_host$request_uri;
+---
+{{- end }}
 {{- range $app := $nginx }}
+{{- $tls := and $.Values.tls.enabled (hasKey $app "nodePort") }}
 apiVersion: v1
 kind: Service
 metadata:
@@ -30,9 +47,9 @@ spec:
   selector:
     {{- include "bm.selector" $app.name | nindent 4 }}
   ports:
-    - name: http
-      port: 80
-      targetPort: http
+    - name: {{ $tls | ternary "https" "http" }}
+      port: {{ $tls | ternary 443 80 }}
+      targetPort: {{ $tls | ternary "https" "http" }}
       {{- with $app.nodePort }}
       nodePort: {{ . }}
       {{- end }}
@@ -48,7 +65,7 @@ spec:
       {{- include "bm.selector" $app.name | nindent 6 }}
   template:
     metadata:
-      {{- include "bm.podMetadata" (dict "ctx" $ "name" $app.name "image" $app.image) | nindent 6 }}
+      {{- include "bm.podMetadata" (dict "ctx" $ "name" $app.name "image" $app.image "checksum" ($tls | ternary $.Values.tls.checksum "")) | nindent 6 }}
     spec:
       {{- include "bm.podDefaults" $ | nindent 6 }}
       containers:
@@ -65,6 +82,10 @@ spec:
           ports:
             - name: http
               containerPort: 80
+            {{- if $tls }}
+            - name: https
+              containerPort: 443
+            {{- end }}
           readinessProbe:
             httpGet: {path: {{ $app.probe | default "/" }}, port: http}
             periodSeconds: 10
@@ -75,5 +96,21 @@ spec:
             allowPrivilegeEscalation: false
           resources:
             {{- toYaml $.Values.frontends.resources | nindent 12 }}
+          {{- if $tls }}
+          volumeMounts:
+            - name: tls-config
+              mountPath: /etc/nginx/tls
+              readOnly: true
+            - name: tls
+              mountPath: /etc/nginx/tls-secret
+              readOnly: true
+      volumes:
+        - name: tls-config
+          configMap:
+            name: frontend-tls
+        - name: tls
+          secret:
+            secretName: {{ $.Values.tls.secretName }}
+          {{- end }}
 ---
 {{- end }}

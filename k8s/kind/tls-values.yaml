@@ -1,0 +1,11 @@
+# The booksmanagement chart over HTTPS (TLS=1 k8s/kind/up.py; also used by the Argo CD bootstrap): same host ports, other
+# scheme. up.py creates the Secret bm-tls from certs/generated/.
+tls:
+  enabled: true
+
+publicUrls:
+  api: https://localhost:14200
+  mfe: https://localhost:14300
+  spa: https://localhost:14400
+  react: https://localhost:14500
+  keycloak: https://localhost:18180

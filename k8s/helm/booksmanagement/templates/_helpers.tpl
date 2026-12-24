@@ -25,13 +25,17 @@ app.kubernetes.io/part-of: booksmanagement
 labels:
   {{- include "bm.selector" .name | nindent 2 }}
 {{- $imageId := index .ctx.Values.imageIds .image }}
-{{- if or $imageId .checksum }}
+{{- if or $imageId .checksum .ctx.Values.mesh.enabled }}
 annotations:
   {{- with $imageId }}
   booksmanagement/image-id: {{ . | quote }}
   {{- end }}
   {{- with .checksum }}
   checksum/config: {{ . | quote }}
+  {{- end }}
+  {{- if .ctx.Values.mesh.enabled }}
+  # rolls the pods when the mesh is switched on or off: open connections would stay as they are
+  booksmanagement/mesh: ambient
   {{- end }}
 {{- end }}
 {{- end }}

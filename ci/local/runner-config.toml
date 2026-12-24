@@ -5,7 +5,8 @@ check_interval = 3
 
 [[runners]]
   name = "bm-local"
-  url = "http://gitlab:8929"
+  url = "https://gitlab:8929"
+  tls-ca-file = "/etc/bm-ca.crt"   # the local CA (docker-compose.ci.yaml); the runner passes it on to its git and helper
   token = "@TOKEN@"
   executor = "docker"
   [runners.docker]
@@ -15,5 +16,5 @@ check_interval = 3
     network_mode = "bm-ci"    # reaches gitlab and nexus by name
     memory = "4g"             # per job container
     service_memory = "8g"     # Docker-in-Docker, which builds all images
-    # daemon.json: Docker-in-Docker accepts Nexus over plain HTTP. A path on the host, as the host's engine mounts it.
-    volumes = ["/certs/client", "/cache", "@DAEMON_JSON@:/etc/docker/daemon.json:ro"]
+    # certs.d: Docker-in-Docker trusts the CA for nexus:5000. A path on the host, as the host's engine mounts it.
+    volumes = ["/certs/client", "/cache", "@CERTS_D@:/etc/docker/certs.d:ro"]

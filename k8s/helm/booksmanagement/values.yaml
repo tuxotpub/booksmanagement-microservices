@@ -22,6 +22,22 @@ publicUrls:
   # Keycloak, its own origin = the tokens' issuer (compose: http://localhost:8180)
   keycloak: http://localhost:18180
 
+# HTTPS for what the browser reaches (kind: TLS=1 k8s/kind/up.py, which sets these values with k8s/kind/tls-values.yaml).
+# The UIs' nginx and Keycloak speak TLS themselves on the same node ports; the ingress controller has its own setting
+# (k8s/kind/traefik-tls-values.yaml). publicUrls must then be https://. Traffic inside the cluster and Mailpit stay on HTTP.
+tls:
+  enabled: false
+  # Secret of type kubernetes.io/tls in the release's namespace, not created by the chart; valid for the hosts of publicUrls
+  secretName: bm-tls
+  # any value that changes with the certificate: rolls the pods that read it at start (set by up.py)
+  checksum: ""
+
+# Istio ambient mesh (kind: MESH=1 k8s/kind/up.py): mutual TLS for all traffic between the pods (templates/mesh.yaml), and the
+# mesh's port in the NetworkPolicies. Needs Istio in ambient mode, and the label istio.io/dataplane-mode=ambient on this
+# release's namespace and the ingress controller's: without the labels nothing reaches the pods any more.
+mesh:
+  enabled: false
+
 # NodePorts of what the browser reaches without the ingress (k8s/kind/cluster.yaml maps them to the host).
 nodePorts:
   keycloak: 30180

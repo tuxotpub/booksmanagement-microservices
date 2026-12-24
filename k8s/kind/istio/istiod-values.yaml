@@ -1,0 +1,7 @@
+# Istio's control plane (MESH=1 k8s/kind/up.py), sized for a local cluster (the chart requests 2 GB). It issues and renews
+# the workload certificates. A real cluster: more memory and at least two replicas.
+profile: ambient
+autoscaleEnabled: false
+resources:
+  requests: {cpu: 50m, memory: 256Mi}
+  limits: {memory: 1Gi}

@@ -19,3 +19,4 @@ frontend-mfe
 ../booksmanagement-microservices/.gitlab-ci.yml
 ci
 k8s
+certs

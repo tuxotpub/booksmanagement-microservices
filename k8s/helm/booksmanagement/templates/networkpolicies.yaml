@@ -11,9 +11,13 @@ Who may connect to whom, the counterpart of compose's tier networks (ingress sid
   ingress controller -> kafka-ui -> kafka, connect, if kafkaUi.enabled
   keycloak           -> postgres, mailpit (SMTP)
   anyone             -> keycloak:8080, mailpit:8025 (the browser, via their node ports)
+  with tls.enabled: anyone -> the UIs on 443 and keycloak:8443; keycloak:8080 only from the services
   both services      -> fluent-bit (OTLP 4318), if observability.enabled
   ingress controller, fluent-bit -> lgtm (OTLP 4318, Loki 3100; Grafana 3000 via the ingress), if observability.enabled
 Probes come from the kubelet on the node and are not subject to these policies.
+With mesh.enabled the traffic between pods arrives in Istio's tunnel (HBONE) on port 15008, whatever the real port, so each
+rule with named sources also allows 15008. The port alone is then no longer checked (Istio could: AuthorizationPolicy).
+Probes come from a link-local address there, which is allowed too.
 */}}
 {{- if .Values.networkPolicies.enabled }}
 {{- $ingressNs := .Values.networkPolicies.ingressControllerNamespace }}
@@ -26,17 +30,22 @@ Probes come from the kubelet on the node and are not subject to these policies.
 {{- end }}
 {{- /* name -> (port, sources); a source list "*" = anyone, "ingress" = the namespace of the ingress
        controller */}}
+{{- $uiPort := .Values.tls.enabled | ternary 443 80 }}
 {{- $rules := dict
-      "frontend-spa" (dict "ports" (list 80) "from" (list "*"))
-      "frontend-spa-react" (dict "ports" (list 80) "from" (list "*"))
-      "shell" (dict "ports" (list 80) "from" (list "*"))
+      "frontend-spa" (dict "ports" (list $uiPort) "from" (list "*"))
+      "frontend-spa-react" (dict "ports" (list $uiPort) "from" (list "*"))
+      "shell" (dict "ports" (list $uiPort) "from" (list "*"))
       "authors-mfe" (dict "ports" (list 80) "from" (list "shell"))
       "publications-mfe" (dict "ports" (list 80) "from" (list "shell"))
       "kafka" (dict "ports" (list 9092) "from" (append $kafkaClients "connect"))
       "connect" (dict "ports" (list 8083) "from" $connectClients)
-      "keycloak" (dict "ports" (list 8080) "from" (list "*"))
+      "keycloak" (dict "ports" (list (.Values.tls.enabled | ternary 8443 8080)) "from" (list "*"))
       "postgres" (dict "ports" (list 5432) "from" (concat (keys .Values.services.instances | sortAlpha) (list "connect" "keycloak")))
       "mailpit" (dict "ports" (list 8025) "from" (list "*")) }}
+{{- /* the services, if the browser's rule doesn't cover them: another port (TLS) or the tunnel (mesh) */}}
+{{- if or .Values.tls.enabled .Values.mesh.enabled }}
+{{- $_ := set $rules "keycloak-http" (dict "selector" "keycloak" "ports" (list 8080) "from" (keys .Values.services.instances | sortAlpha)) }}
+{{- end }}
 {{- if .Values.kafkaUi.enabled }}
 {{- $_ := set $rules "kafka-ui" (dict "ports" (list 8080) "from" (list "ingress")) }}
 {{- end }}
@@ -73,6 +82,9 @@ spec:
         {{- include "bm.from" (list "keycloak") | trim | nindent 8 }}
       ports:
         - port: 1025
+        {{- if .Values.mesh.enabled }}
+        - port: 15008
+        {{- end }}
 ---
 # the Kafka nodes among themselves: replication and the controller quorum
 apiVersion: networking.k8s.io/v1
@@ -90,7 +102,26 @@ spec:
       ports:
         - port: 9092
         - port: 9093
+        {{- if .Values.mesh.enabled }}
+        - port: 15008
+        {{- end }}
 ---
+{{- if .Values.mesh.enabled }}
+# the kubelet's probes of pods in the mesh: Istio rewrites their source to this fixed address
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "mesh-probes") | nindent 2 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/part-of: booksmanagement
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - ipBlock: {cidr: 169.254.7.127/32}
+---
+{{- end }}
 {{- range $name := keys $rules | sortAlpha }}
 {{- $rule := index $rules $name }}
 apiVersion: networking.k8s.io/v1
@@ -117,6 +148,9 @@ spec:
     {{- end }}
         {{- range $rule.ports }}
         - port: {{ . }}
+        {{- end }}
+        {{- if and $.Values.mesh.enabled (not (has "*" $rule.from)) }}
+        - port: 15008
         {{- end }}
 ---
 {{- end }}

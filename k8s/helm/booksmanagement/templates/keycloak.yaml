@@ -1,5 +1,5 @@
 {{- /*
-Keycloak in production mode with its own database (keycloak), HTTP only. Its own origin, like a real IdP
+Keycloak in production mode with its own database (keycloak), HTTP only (tls.enabled: HTTPS for the browser, port 8443). Its own origin, like a real IdP
 (not behind the ingress): the browser and the tokens' issuer use publicUrls.keycloak (NodePort), the services
 reach it as http://keycloak:8080 (token keys). The realm (files/ -> keycloak/realm-booksmanagement.json) is
 imported on the first start only; after changing it, delete the realm in the admin console and restart Keycloak.
@@ -36,6 +36,11 @@ spec:
     - name: http
       port: 8080
       targetPort: http
+      {{- if .Values.tls.enabled }}
+    - name: https
+      port: 8443
+      targetPort: https
+      {{- end }}
       nodePort: {{ .Values.nodePorts.keycloak }}
 ---
 apiVersion: apps/v1
@@ -51,7 +56,7 @@ spec:
       {{- include "bm.selector" "keycloak" | nindent 6 }}
   template:
     metadata:
-      {{- include "bm.podMetadata" (dict "ctx" $ "name" "keycloak" "image" .Values.keycloak.image "checksum" (sha256sum $realm)) | nindent 6 }}
+      {{- include "bm.podMetadata" (dict "ctx" $ "name" "keycloak" "image" .Values.keycloak.image "checksum" (sha256sum (print $realm (.Values.tls.enabled | ternary .Values.tls.checksum "")))) | nindent 6 }}
     spec:
       {{- include "bm.podDefaults" $ | nindent 6 }}
       # like compose's depends_on (condition: service_healthy): Keycloak exits if its database isn't up yet
@@ -82,6 +87,15 @@ spec:
               value: {{ .Values.publicUrls.mfe | quote }}
             - name: BM_REACT_ORIGIN
               value: {{ .Values.publicUrls.react | quote }}
+            {{- if .Values.tls.enabled }}
+            - name: KC_HTTPS_CERTIFICATE_FILE
+              value: /etc/keycloak-tls/tls.crt
+            - name: KC_HTTPS_CERTIFICATE_KEY_FILE
+              value: /etc/keycloak-tls/tls.key
+            - name: KC_HTTP_MANAGEMENT_SCHEME   # the probes' port: not HTTPS too
+              value: http
+            {{- end }}
+            # also with TLS: the services fetch the token keys from http://keycloak:8080
             - name: KC_HTTP_ENABLED
               value: "true"
             - name: KC_HEALTH_ENABLED
@@ -95,6 +109,10 @@ spec:
           ports:
             - name: http
               containerPort: 8080
+            {{- if .Values.tls.enabled }}
+            - name: https
+              containerPort: 8443
+            {{- end }}
             - name: management
               containerPort: 9000
           startupProbe:
@@ -115,7 +133,17 @@ spec:
             - name: realm
               mountPath: /opt/keycloak/data/import
               readOnly: true
+            {{- if .Values.tls.enabled }}
+            - name: tls
+              mountPath: /etc/keycloak-tls
+              readOnly: true
+            {{- end }}
       volumes:
+        {{- if .Values.tls.enabled }}
+        - name: tls
+          secret:
+            secretName: {{ .Values.tls.secretName }}
+        {{- end }}
         - name: realm
           configMap:
             name: keycloak-realm

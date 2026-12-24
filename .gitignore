@@ -26,3 +26,6 @@ target/
 ### Logs ###
 *.log
 *.log.*.gz
+
+### Local CA and TLS certificates (certs/create.py) ###
+/certs/generated/

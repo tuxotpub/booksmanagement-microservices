@@ -86,6 +86,13 @@ publish no host ports.
   are defined on the traefik container. `api-cors` allows the `Authorization` header.
 - Traefik skips containers whose Docker `HEALTHCHECK` is not healthy. Services run with `SERVER_FORWARD_HEADERS_STRATEGY=framework`.
 
+## HTTPS (`docker-compose.tls.yaml`, optional)
+
+An override of `docker-compose.yaml` (chart: `tls.enabled`), certificate from `certs/create.py`. It repeats the public URLs with
+`https://`: **a new or changed `http://${BM_PUBLIC_HOST…}` in `docker-compose.yaml` needs its counterpart there**, a new router on
+`web` its `tls` label, a new UI its port 443. Traefik gets the certificate through the file provider (`traefik/tls`
+mounted over the empty `traefik/dynamic`). Check: `docker compose -f docker-compose.yaml -f docker-compose.tls.yaml config`.
+
 ## Networks (split by tier; a container joins only the networks it talks on)
 
 `bm-edge` (traefik only: publishes its host ports), `bm-ui` (the five UI containers), `bm-backend` (traefik + both services, `internal`), `bm-author-data`/`bm-publication-data` (service + `postgres` +

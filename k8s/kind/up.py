@@ -16,6 +16,10 @@ Environment:
   BM_NAMESPACE   namespace of the application         (default booksmanagement)
   SKIP_BUILD=1   don't build the images, only load the existing ones
   HELM_ARGS      extra arguments for the application's helm upgrade, e.g. "--set networkPolicies.enabled=false"
+  TLS=1          HTTPS for the UIs, the APIs, Keycloak and the *.localhost tools, on the same ports (certs/create.py; needs
+                 openssl). Set it on every run: without it, the stack goes back to HTTP
+  MESH=1         Istio ambient mesh: mutual TLS for all traffic between the pods (check: k8s/kind/check-mesh.py). Set it on
+                 every run: without it, the pods leave the mesh (Istio itself stays installed)
   GITOPS         github | gitlab (k8s/argocd/envs/<env>.yaml): GitOps mode with Argo CD
   GITOPS_REPO    Git repository Argo CD follows   (default: git remote origin, as https)
   GITOPS_BRANCH  its branch                       (default master)
@@ -23,6 +27,9 @@ Environment:
   REGISTRY_USER, REGISTRY_TOKEN  pull credentials for private images (secret bm-registry; REGISTRY_SERVER default
                  ghcr.io or registry.gitlab.com)
 """
+import base64
+import hashlib
+import json
 import os
 import re
 import shlex
@@ -44,6 +51,11 @@ CHART = ROOT / "k8s/helm/booksmanagement"
 CLUSTER = env("KIND_CLUSTER", "booksmanagement")
 NS = env("BM_NAMESPACE", "booksmanagement")
 CONTEXT = f"kind-{CLUSTER}"
+TLS = env("TLS") == "1"
+SCHEME = "https" if TLS else "http"
+TLS_SECRET = "bm-tls"  # also in the chart's values.yaml and traefik-tls-values.yaml
+MESH = env("MESH") == "1"
+ISTIO_VERSION = "1.32.2"  # supports Kubernetes 1.33 to 1.37
 TRAEFIK_CHART_VERSION = "43.1.0"  # also in k8s/argocd/bootstrap/values.yaml
 ARGOCD_CHART_VERSION = "10.20.12"
 HEADLAMP_CHART_VERSION = "0.46.0"
@@ -93,13 +105,49 @@ def k_apply_dry_run(*create_args: str, label: str | None = None) -> None:
     k("apply", "-f", "-", input=manifest)
 
 
+def tls_secrets() -> str:
+    """Creates the certificate (certs/create.py) and its Secrets for Traefik and the application. Returns the checksum
+    that rolls the pods after a renewal."""
+    step(f"TLS certificate (Secret {TLS_SECRET})")
+    run(sys.executable, ROOT / "certs/create.py")
+    data = {name: (ROOT / "certs/generated" / name).read_bytes() for name in ("tls.crt", "tls.key")}
+    for namespace in ("traefik", NS):
+        k_apply_dry_run("create", "namespace", namespace)
+        k("apply", "-f", "-", input=json.dumps({
+            "apiVersion": "v1", "kind": "Secret", "type": "kubernetes.io/tls",
+            "metadata": {"name": TLS_SECRET, "namespace": namespace},
+            "data": {name: base64.b64encode(content).decode() for name, content in data.items()}}))
+    return hashlib.sha256(data["tls.crt"]).hexdigest()
+
+
+def mesh() -> None:
+    """MESH=1: installs Istio in ambient mode and puts Traefik's and the application's namespace into the mesh. Else takes
+    them out of it (the chart then closes the mesh's port)."""
+    namespaces = ("traefik", NS)
+    if not MESH:
+        for namespace in namespaces:
+            k("label", "namespace", namespace, "istio.io/dataplane-mode-", check=False, quiet=True)
+        return
+    step(f"Istio {ISTIO_VERSION} (ambient mode)")
+    run("helm", "repo", "add", "istio", "https://blob.istio.io/istio-release/charts", "--force-update", capture=True)
+    run("helm", "repo", "update", "istio", capture=True)
+    # order: CRDs, control plane, node agent, node proxy
+    for release, chart, values in (("istio-base", "base", None), ("istiod", "istiod", "istiod-values.yaml"),
+                                   ("istio-cni", "cni", "cni-values.yaml"), ("ztunnel", "ztunnel", "ztunnel-values.yaml")):
+        h("upgrade", "--install", release, f"istio/{chart}", "--version", ISTIO_VERSION, "-n", "istio-system",
+          "--create-namespace", *(["-f", KIND_DIR / "istio" / values] if values else []), "--wait", "--timeout", "5m")
+    for namespace in namespaces:
+        k_apply_dry_run("create", "namespace", namespace)
+        k("label", "namespace", namespace, "istio.io/dataplane-mode=ambient", "--overwrite")
+
+
 def install_headlamp() -> None:
     step("Headlamp (Kubernetes dashboard)")
     h("upgrade", "--install", "headlamp", "headlamp/headlamp", "--version", HEADLAMP_CHART_VERSION,
       "-n", "headlamp", "--create-namespace", "-f", KIND_DIR / "headlamp-values.yaml")
 
 
-def gitops(env_name: str) -> None:
+def gitops(env_name: str, tls_checksum: str) -> None:
     """GitOps mode: Headlamp, Argo CD, credentials, then the root Application (k8s/argocd/bootstrap); Argo CD deploys
     the rest from Git."""
     repo = env("GITOPS_REPO") or run("git", "-C", ROOT, "remote", "get-url", "origin", capture=True).stdout.strip()
@@ -147,6 +195,8 @@ spec:
         targetRevision: {branch}
         env: {env_name}
         namespace: {NS}
+        tls: {{enabled: {str(TLS).lower()}, checksum: "{tls_checksum}"}}
+        mesh: {{enabled: {str(MESH).lower()}}}
   destination:
     server: https://kubernetes.default.svc
     namespace: argocd
@@ -156,16 +206,16 @@ spec:
 
     print(f"""
 Argo CD deploys the stack from {repo} ({branch}, k8s/argocd/envs/{env_name}.yaml); the first sync takes several minutes.
-  Argo CD                 http://argocd.localhost:14200 (once Traefik runs), user admin, password:
+  Argo CD                 {SCHEME}://argocd.localhost:14200 (once Traefik runs), user admin, password:
                           kubectl --context {CONTEXT} -n argocd get secret argocd-initial-admin-secret -o jsonpath='{{.data.password}}' | base64 -d
-  micro-frontends         http://localhost:14300
-  SPA                     http://localhost:14400
-  React SPA               http://localhost:14500
-  APIs (Traefik)          http://localhost:14200/api
-  Keycloak                http://localhost:18180        demo login: librarian@bm.local / librarian
+  micro-frontends         {SCHEME}://localhost:14300
+  SPA                     {SCHEME}://localhost:14400
+  React SPA               {SCHEME}://localhost:14500
+  APIs (Traefik)          {SCHEME}://localhost:14200/api
+  Keycloak                {SCHEME}://localhost:18180        demo login: librarian@bm.local / librarian
   Mailpit                 http://localhost:18025
   Traefik dashboard       http://localhost:18080/dashboard/
-  Grafana                 http://grafana.localhost:14200 (logs, metrics, traces), admin / admin
+  Grafana                 {SCHEME}://grafana.localhost:14200 (logs, metrics, traces), admin / admin
   Headlamp (k8s UI)       http://localhost:18090        token: kubectl --context {CONTEXT} create token headlamp -n headlamp""")
 
 
@@ -202,14 +252,20 @@ def main() -> None:
             fail("The cluster runs the Helm releases of up.py: run k8s/kind/down.py first (deletes the data).")
         if not (ROOT / f"k8s/argocd/envs/{gitops_env}.yaml").is_file():
             fail(f"no k8s/argocd/envs/{gitops_env}.yaml")
-        gitops(gitops_env)
+        mesh()
+        gitops(gitops_env, tls_secrets() if TLS else "")
         return
     if k("get", "application", "booksmanagement-root", "-n", "argocd", check=False, quiet=True).returncode == 0:
         fail("The cluster is managed by Argo CD: run k8s/kind/down.py first, or up.py with GITOPS=<env>.")
 
+    tls_checksum = tls_secrets() if TLS else ""
+
+    mesh()
+
     step("Traefik (ingress controller)")
     h("upgrade", "--install", "traefik", "traefik/traefik", "--version", TRAEFIK_CHART_VERSION,
-      "-n", "traefik", "--create-namespace", "-f", KIND_DIR / "traefik-values.yaml", *traefik_otlp_endpoints(),
+      "-n", "traefik", "--create-namespace", "-f", KIND_DIR / "traefik-values.yaml",
+      *(["-f", KIND_DIR / "traefik-tls-values.yaml"] if TLS else []), *traefik_otlp_endpoints(),
       "--wait", "--timeout", "5m")
 
     install_headlamp()
@@ -232,6 +288,8 @@ def main() -> None:
         step(f"booksmanagement chart (namespace {NS})")
         # HELM_ARGS is a list of arguments
         h("upgrade", "--install", "booksmanagement", CHART, "-n", NS, "--create-namespace", "-f", ids_file.name,
+          *(["-f", KIND_DIR / "tls-values.yaml", "--set-string", f"tls.checksum={tls_checksum}"] if TLS else []),
+          *(["--set", "mesh.enabled=true"] if MESH else []),
           *shlex.split(env("HELM_ARGS")))
 
     step("Waiting for the application")
@@ -243,14 +301,14 @@ def main() -> None:
 
     print(f"""
 Books management on kind ({CONTEXT}, namespace {NS}):
-  micro-frontends         http://localhost:14300
-  SPA                     http://localhost:14400
-  React SPA               http://localhost:14500
-  APIs (Traefik)          http://localhost:14200/api    Swagger UI: http://author-service.localhost:14200/swagger-ui.html
-  Keycloak                http://localhost:18180        demo login: librarian@bm.local / librarian
+  micro-frontends         {SCHEME}://localhost:14300
+  SPA                     {SCHEME}://localhost:14400
+  React SPA               {SCHEME}://localhost:14500
+  APIs (Traefik)          {SCHEME}://localhost:14200/api    Swagger UI: {SCHEME}://author-service.localhost:14200/swagger-ui.html
+  Keycloak                {SCHEME}://localhost:18180        demo login: librarian@bm.local / librarian
   Mailpit                 http://localhost:18025
   Traefik dashboard       http://localhost:18080/dashboard/
-  Grafana                 http://grafana.localhost:14200 (logs, metrics, traces), admin / admin
+  Grafana                 {SCHEME}://grafana.localhost:14200 (logs, metrics, traces), admin / admin
   Headlamp (k8s UI)       http://localhost:18090        token: kubectl --context {CONTEXT} create token headlamp -n headlamp""")
 
 

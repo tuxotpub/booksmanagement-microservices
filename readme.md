@@ -157,6 +157,8 @@ docker compose down            # stop everything (your data is kept)
 docker compose down -v         # stop everything AND delete all data (fresh start)
 ```
 
+**With HTTPS** instead of HTTP: see [TLS](docs/technical-reference.md#tls).
+
 ### Option B: run one service alone (fast, for backend work)
 
 This starts the author-service in the `dev` environment: it starts the containers it needs (PostgreSQL, Kafka,
@@ -203,6 +205,8 @@ k8s/kind/up.py      # create the cluster and install everything (run it again af
 k8s/kind/down.py    # delete the cluster and its data
 ```
 
+With `TLS=1 k8s/kind/up.py` the app uses HTTPS instead: [k8s/README.md](k8s/README.md#https).
+
 It also installs **Headlamp**, a web dashboard for Kubernetes: http://localhost:18090. All the details are in
 [k8s/README.md](k8s/README.md).
 
@@ -247,8 +251,9 @@ ci/local/setup.py      # starts and configures everything; the first time takes 
 ```
 
 The first run stops and asks you to accept the licence of Nexus; do that, then run it again. At the end it prints the
-addresses, the logins and the `git push` command that starts the pipeline. GitLab is on http://localhost:8929, Nexus on
-http://localhost:8481.
+addresses, the logins and the `git push` command that starts the pipeline. GitLab is on https://localhost:8929, Nexus on
+https://localhost:8481. Your browser warns about the certificate until you trust the local certificate authority: see
+[TLS](docs/technical-reference.md#tls).
 
 - The pipeline tests, builds and pushes the images, then commits their tag to the project in your local GitLab. Don't
   push that `deploy: …` commit to GitHub or gitlab.com: it points to your local Nexus.
@@ -304,6 +309,7 @@ booksmanagement/
 ├── k8s/                     The same app on Kubernetes (kind + Helm chart, Argo CD for GitOps)
 ├── ci/                      Scripts the pipelines share (publish images, GitOps deploy, chart checks, E2E tests)
 ├── ci/local/                Setup of the local GitLab + Nexus (docker-compose.ci.yaml)
+├── certs/                   Creates certificates for HTTPS on your machine (create.py)
 ├── .github/workflows/       GitHub Actions pipelines (build, nightly E2E tests)
 ├── .gitlab-ci.yml           GitLab CI/CD pipeline (its nightly E2E tests: .gitlab/e2e.yml)
 ├── Jenkinsfile              Jenkins pipeline (deploys with Docker Compose to a staging server)

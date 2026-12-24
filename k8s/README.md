@@ -9,6 +9,8 @@ cluster).
 k8s/
   kind/cluster.yaml          kind cluster: one node, NodePorts mapped to 127.0.0.1 (table below)
   kind/traefik-values.yaml   Traefik = ingress controller (API gateway), as in compose
+  kind/tls-values.yaml, kind/traefik-tls-values.yaml   on top of the two charts' values for TLS=1 (HTTPS)
+  kind/istio/, kind/check-mesh.py   Istio's values for MESH=1 (mutual TLS between the pods), and its check
   kind/headlamp-values.yaml  Headlamp = Kubernetes dashboard
   kind/up.py, kind/down.py   create/update and delete everything
   helm/booksmanagement/      the application chart
@@ -58,6 +60,59 @@ kubectl -n booksmanagement logs -f deploy/author-service
 E2E tests against the cluster:
 `./mvnw -Pe2e -pl e2e-tests verify -Dspring.profiles.active=kind`
 (the micro-frontends: also `-De2e.base-url=http://localhost:14300`)
+
+## HTTPS
+
+```bash
+TLS=1 k8s/kind/up.py    # also with GITOPS=...; set it on every run, without it the stack goes back to HTTP
+```
+
+Same host ports, `https://` instead of `http://` for the APIs, the three UIs, Keycloak and the `*.localhost` hosts (Swagger UI,
+Grafana, Kafka UI, Argo CD). First trust the local CA: [TLS](../docs/technical-reference.md#tls).
+
+- `up.py` creates the certificate and puts it into the Secret `bm-tls` in the namespaces `traefik` and `booksmanagement`.
+  Traefik's entry point `web` switches to TLS; the UIs' nginx (443) and Keycloak (8443) speak TLS themselves behind the same node
+  ports (chart value `tls.enabled`). Another certificate: put it into that Secret, valid for the hosts of `publicUrls`.
+- **An existing cluster** keeps its old sign-in URLs, because Keycloak imports the realm on its first start only: delete the
+  realm `booksmanagement` in the admin console and restart Keycloak (this deletes the users added since), or recreate the
+  cluster. The same applies when going back to HTTP.
+- Mailpit, the Traefik dashboard and Headlamp stay on HTTP. So does the traffic inside the cluster (services, databases,
+  Kafka), unless you add the [mesh](#mutual-tls-inside-the-cluster-istio-ambient).
+- With GitOps, the branch Argo CD follows must contain the TLS values files, and its UI images must be built from a commit
+  that has the `include /etc/nginx/tls/*.conf` line.
+- The E2E profile `kind` expects HTTP.
+
+## Mutual TLS inside the cluster (Istio ambient)
+
+```bash
+MESH=1 k8s/kind/up.py           # combine with TLS=1 for the browser's side; set both on every run
+k8s/kind/check-mesh.py          # after using the app for a minute: who talks to whom, encrypted or not
+```
+
+Istio encrypts all traffic between the pods with mutual TLS: Kafka, PostgreSQL, OTLP and logs to Grafana's backend, Kafka
+Connect, Traefik → services, services → Keycloak. No application changes and no sidecars: one proxy per node (`ztunnel`) does it,
+with certificates that Istio issues and renews.
+
+- `up.py` installs Istio (namespace `istio-system`, values in `kind/istio/`) and labels the namespaces `traefik` and
+  `booksmanagement` with `istio.io/dataplane-mode=ambient`. The chart value `mesh.enabled` adds the `PeerAuthentication`s
+  (`STRICT`: plaintext is rejected) and Istio's port 15008 in the NetworkPolicies, and rolls the pods.
+- **Not encrypted by the mesh:** what the browser reaches through a node port (the UIs, Keycloak, Mailpit; the first two have
+  `TLS=1`), the kubelet's probes, and traffic to pods outside the two namespaces (DNS, the Kubernetes API has its own TLS).
+- Switching on or off restarts the pods; expect a short outage. Without `MESH=1` the pods leave the mesh, and Istio stays
+  installed but unused (`down.py` removes everything).
+
+What to look at before using it for real:
+
+| Question | How |
+|---|---|
+| Is everything encrypted? | `check-mesh.py` |
+| Is plaintext really rejected? | Take the NetworkPolicies away, which would block the test first: `HELM_ARGS="--set networkPolicies.enabled=false" MESH=1 k8s/kind/up.py`, then `kubectl run plain -n default --rm -it --restart=Never --image=curlimages/curl:8.17.0 -- curl -m 5 http://author-service.booksmanagement:8081/actuator/health`. It must fail, and `check-mesh.py` shows it as rejected. Afterwards run `up.py` without `HELM_ARGS` |
+| What does it cost? | Response times (Grafana) and memory of `istiod` and `ztunnel`, with and without `MESH=1`, under the same load |
+| What if Istio fails? | `kubectl -n istio-system rollout restart ds/ztunnel` (open connections break: do Kafka, Debezium and the services recover?), or `scale deploy/istiod --replicas=0` (existing pods keep working until their certificates expire, new ones don't start properly) |
+
+A kind cluster has one node, so it can't show the real case: traffic crossing between nodes. Known limits of this setup: all
+pods share the ServiceAccount `default` and so one identity, and the NetworkPolicies can't tell ports apart inside the tunnel. A real
+cluster would add a ServiceAccount per component and `AuthorizationPolicy`s.
 
 ## GitOps with Argo CD
 

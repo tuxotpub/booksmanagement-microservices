@@ -1,0 +1,5 @@
+# Istio's node proxy (MESH=1 k8s/kind/up.py): mutual TLS for every TCP connection between pods in the mesh. Sized for a local
+# cluster (the chart requests 512 MB).
+resources:
+  requests: {cpu: 50m, memory: 128Mi}
+  limits: {memory: 512Mi}

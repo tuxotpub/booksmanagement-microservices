@@ -1,0 +1,29 @@
+# Traefik in front of the local GitLab and Nexus (docker-compose.ci.yaml): ends TLS, forwards plain HTTP. Static
+# configuration; the routes are in traefik-routes.yml.
+global:
+  checkNewVersion: false
+  sendAnonymousUsage: false
+
+entryPoints:
+  gitlab:
+    address: ":8929"
+    http: {tls: {}}
+    transport: &no-timeout   # no limit for big uploads: git pushes, image layers (default: 60 s per request)
+      respondingTimeouts: {readTimeout: 0}
+  nexus:
+    address: ":8481"
+    http: {tls: {}}
+    transport: *no-timeout
+  registry:
+    address: ":5000"
+    http: {tls: {}}
+    transport: *no-timeout
+  ping:
+    address: ":8080"
+
+ping:
+  entryPoint: ping
+
+providers:
+  file:
+    filename: /etc/traefik/routes.yml

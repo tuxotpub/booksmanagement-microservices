@@ -22,6 +22,7 @@
 # tails; it forwards all three to lgtm (grafana/otel-lgtm: OpenTelemetry Collector, Tempo, Prometheus, Loki, Grafana in
 # one container). Traefik exports its spans and metrics to lgtm directly. Grafana on http://localhost:3000
 # (admin/admin), dashboards provisioned from observability/grafana/.
+# HTTPS for the APIs, the UIs and Keycloak: optional, add docker-compose.tls.yaml (see there).
 # Kafka UI (topics, messages, consumer groups, connectors): optional, docker compose --profile kafka-ui up -d kafka-ui,
 # then http://localhost:8090.
 # Portainer (web UI for the local Docker engine): optional, docker compose --profile tools up -d portainer, then
@@ -128,6 +129,7 @@ services:
         limits: {cpus: "0.5", memory: 256M}
     volumes:
       - ./traefik/traefik.yml:/etc/traefik/traefik.yml:ro
+      - ./traefik/dynamic:/etc/traefik/dynamic:ro
     ports:
       - ${BM_PUBLIC_IP:-${DOCKER_IP:-127.0.0.1}}:${BM_HTTP_PORT:-4200}:80
       - 127.0.0.1:${TRAEFIK_DASHBOARD_PORT:-8080}:8080

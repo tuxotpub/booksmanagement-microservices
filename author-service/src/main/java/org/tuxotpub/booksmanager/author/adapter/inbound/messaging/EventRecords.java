@@ -34,6 +34,7 @@ public final class EventRecords {
    */
   static void handle(ConsumerRecord<String, String> record, BiConsumer<String, String> handler) {
     String correlationId = record.topic() + "-" + record.partition() + "@" + record.offset();
+    //Thread-wide (persists across all logs until closed)
     try (MDC.MDCCloseable ignored = MDC.putCloseable(MDC_KEY, correlationId)) {
       if (record.value() == null) {
         log.debug("Ignoring empty record on {} (key {})", record.topic(), record.key());

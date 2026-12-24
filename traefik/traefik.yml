@@ -27,6 +27,9 @@ providers:
     # Network to reach the containers over (the services are on several). A container that isn't on it needs the label
     # traefik.docker.network.
     network: bm-backend
+  # Only for the certificate of docker-compose.tls.yaml (traefik/tls); empty otherwise (traefik/dynamic)
+  file:
+    directory: /etc/traefik/dynamic
 
 api:
   dashboard: true

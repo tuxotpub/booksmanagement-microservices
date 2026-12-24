@@ -1,0 +1,16 @@
+# Routes of the local GitLab and Nexus (see traefik.yml): one entry point (port) each, whatever the host name
+# (localhost from the host, gitlab/nexus from the pipeline's jobs).
+tls:
+  stores:
+    default:
+      defaultCertificate: {certFile: /certs/tls.crt, keyFile: /certs/tls.key}
+
+http:
+  routers:
+    gitlab: {entryPoints: [gitlab], rule: "PathPrefix(`/`)", service: gitlab}
+    nexus: {entryPoints: [nexus], rule: "PathPrefix(`/`)", service: nexus}
+    registry: {entryPoints: [registry], rule: "PathPrefix(`/`)", service: registry}
+  services:
+    gitlab: {loadBalancer: {servers: [{url: "http://gitlab-app:80"}]}}
+    nexus: {loadBalancer: {servers: [{url: "http://nexus-app:8081"}]}}
+    registry: {loadBalancer: {servers: [{url: "http://nexus-app:5000"}]}}

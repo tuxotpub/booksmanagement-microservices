@@ -232,6 +232,42 @@ compose stack started with `BM_HTTP_PORT=4280` instead). See each folder's `READ
   post-logout redirect URIs with `/*`, web origins without), or delete the realm and restart Keycloak.
 - kind: the new host ports need a new cluster (`k8s/kind/down.py`, then `up.py`; deletes its data).
 
+## TLS
+
+By default everything runs on plain HTTP on the loopback (browsers treat `localhost` as secure). HTTPS exists
+for three local setups, with certificates of a local CA that `certs/create.py` creates in `certs/generated/` (not in git):
+
+| Setup | Where TLS ends | Still plain HTTP |
+|---|---|---|
+| compose (`docker-compose.tls.yaml`): optional | Traefik (APIs, `*-service.localhost`), the UIs' nginx, Keycloak | traffic between the containers, Mailpit, Grafana, Traefik dashboard, optional tools |
+| GitLab + Nexus (`ci/local/setup.py`): always | the Traefik container `proxy` in `docker-compose.ci.yaml` | proxy → GitLab, Nexus |
+| kind (`TLS=1 k8s/kind/up.py`): optional | Traefik (APIs, `*.localhost` hosts), the UIs' nginx, Keycloak; see [k8s/README.md](../k8s/README.md#https) | traffic inside the cluster, Mailpit, Traefik dashboard, Headlamp |
+
+For the traffic inside the cluster (Kafka, PostgreSQL, OTLP, …) there is a second option with its own certificates, Istio's mutual
+TLS (`MESH=1`): [k8s/README.md](../k8s/README.md#mutual-tls-inside-the-cluster-istio-ambient).
+
+For compose, same ports with `https://`; pass both files to every command, a plain `docker compose up -d` goes back to HTTP:
+
+```bash
+certs/create.py
+docker compose -f docker-compose.yaml -f docker-compose.tls.yaml up -d --build
+```
+
+Keycloak keeps the origins of its first start, so signing in fails on an existing realm: delete the realm `booksmanagement`
+in the admin console and restart Keycloak (users added since are lost). The same applies when going back to HTTP. The E2E tests
+and `spring-boot:run` use HTTP.
+
+`setup.py` and `up.py` call `certs/create.py` themselves. It keeps the CA (10 years) and renews the certificate (397 days) from 30 days
+before it expires: run the setup script again then (compose: `certs/create.py`, then restart `traefik`, `keycloak` and the UIs). The CA can only sign for `localhost`, `gitlab`, `nexus` and `127.0.0.1`,
+but keep `ca.key` private anyway.
+
+Trust `certs/generated/ca.crt` once, else browsers warn (and block the UIs' calls to the APIs and Keycloak):
+
+- curl, git and other system tools (Debian/Ubuntu): `sudo cp certs/generated/ca.crt
+  /usr/local/share/ca-certificates/bm-local-ca.crt && sudo update-ca-certificates`
+- Chrome/Chromium (package `libnss3-tools`): `certutil -d sql:$HOME/.pki/nssdb -A -t C,, -n bm-local-ca -i certs/generated/ca.crt`
+- Firefox: Settings → Privacy & Security → Certificates → View Certificates → Authorities → Import
+
 ## Observability (OpenTelemetry)
 
 Centralised logs, metrics and traces with one agent, **Fluent Bit** (`observability/fluent-bit/`, used by compose and the

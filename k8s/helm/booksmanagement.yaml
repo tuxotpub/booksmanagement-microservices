@@ -2857,6 +2857,7 @@ spec:
               value: "http://localhost:14300"
             - name: BM_REACT_ORIGIN
               value: "http://localhost:14500"
+            # also with TLS: the services fetch the token keys from http://keycloak:8080
             - name: KC_HTTP_ENABLED
               value: "true"
             - name: KC_HEALTH_ENABLED

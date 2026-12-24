@@ -2,12 +2,13 @@
 """Starts the local GitLab, runner and Nexus (docker-compose.ci.yaml) and configures them for .gitlab-ci.yml. Idempotent:
 re-run it after a change (not while a pipeline runs: the runner is registered anew).
   - Nexus: admin password, Docker repository bm-docker (port 5000), user "ci" who may push to it
+  - certificates: certs/create.py (a local CA; trust it as docs/technical-reference.md, "TLS", says)
   - GitLab: private project root/booksmanagement, its default branch (deploy job and force pushes allowed), the CI/CD
-    variables CI_REGISTRY* (Nexus instead of GitLab's registry) and GITOPS_TOKEN, an instance runner
+    variables CI_REGISTRY* (Nexus instead of GitLab's registry), GITOPS_TOKEN and GIT_SSL_CAINFO, an instance runner
 Then push a branch as the last lines of the output say: that starts the pipeline.
   ci/local/setup.py                       # stops at Nexus' licence until it is accepted in the UI
   ci/local/setup.py --accept-nexus-eula   # accepts it for you: https://www.sonatype.com/usage/community-edition-eula
-Needs docker with the compose plugin and Python 3.
+Needs docker with the compose plugin, openssl and Python 3.
 
 Environment (the ports: docker-compose.ci.yaml):
   NEXUS_ADMIN_PASSWORD  password setup.py gives Nexus' admin      (default bm-nexus-local)
@@ -19,6 +20,7 @@ import datetime
 import json
 import os
 import secrets
+import ssl
 import subprocess
 import sys
 import time
@@ -29,13 +31,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 HERE = ROOT / "ci/local"
+CERTS = ROOT / "certs/generated"
 COMPOSE = ["docker", "compose", "-f", str(ROOT / "docker-compose.ci.yaml")]
 NEXUS_PASSWORD = os.environ.get("NEXUS_ADMIN_PASSWORD") or "bm-nexus-local"
 CI_USER = "ci"
 CI_PASSWORD = os.environ.get("NEXUS_CI_PASSWORD") or "bm-nexus-ci-local"
 BRANCH = os.environ.get("GITLAB_BRANCH") or "main"
 DOCKER_REPO = "bm-docker"
-REGISTRY = "nexus:5000"  # as the jobs see it; also in dind-daemon.json
+REGISTRY = "nexus:5000"  # as the jobs see it; also in certs/create.py
 PROJECT = "booksmanagement"
 RUNNER = "bm-local"
 TOKEN_NAME = "bm-local-ci"
@@ -49,6 +52,11 @@ def compose(*args: str, input: str | None = None, capture: bool = False) -> str:
     result = subprocess.run([*COMPOSE, *args], cwd=ROOT, input=input, text=True, check=True,
                             stdout=subprocess.PIPE if capture else None)
     return (result.stdout or "").strip()
+
+
+def urlopen(request: urllib.request.Request | str, timeout: int):
+    """Trusts the local CA only."""
+    return urllib.request.urlopen(request, timeout=timeout, context=ssl.create_default_context(cafile=CERTS / "ca.crt"))
 
 
 class Api:
@@ -67,7 +75,7 @@ class Api:
             data = (body if isinstance(body, str) else json.dumps(body)).encode()
         request = urllib.request.Request(self.base + path, data=data, headers=headers, method=method)
         try:
-            with urllib.request.urlopen(request, timeout=60) as response:
+            with urlopen(request, timeout=60) as response:
                 status, text = response.status, response.read().decode()
         except urllib.error.HTTPError as e:
             status, text = e.code, e.read().decode(errors="replace")
@@ -85,11 +93,11 @@ def nexus_api(url: str, password: str) -> Api:
 
 
 def wait_for(url: str) -> None:
-    """The port opens before the application answers."""
+    """The proxy answers (502) before the application does."""
     deadline = time.monotonic() + 300
     while True:
         try:
-            with urllib.request.urlopen(url, timeout=10):
+            with urlopen(url, timeout=10):
                 return
         except OSError:  # includes URLError and HTTPError
             if time.monotonic() > deadline:
@@ -113,8 +121,8 @@ def setup_nexus(url: str, accept_eula: bool) -> None:
     status, eula = api.call("GET", "/system/eula", ok=(200, 404))
     if status == 200 and not eula["accepted"]:
         if not accept_eula:
-            sys.exit(f"Nexus' Community Edition licence isn't accepted yet. Sign in at {url} (admin / {NEXUS_PASSWORD}) and\n"
-                     "finish the setup wizard, or run this script with --accept-nexus-eula. Then run it again.")
+            sys.exit(f"Nexus' Community Edition licence isn't accepted yet. Sign in at {url} (admin /\n"
+                     f"{NEXUS_PASSWORD}) and finish the setup wizard, or run this script with --accept-nexus-eula. Then run it again.")
         api.call("POST", "/system/eula", {**eula, "accepted": True})
 
     repository = {
@@ -171,12 +179,17 @@ def setup_project(api: Api) -> None:
         "name": "gitops", "scopes": ["write_repository"], "access_level": 30, "expires_at": expires.isoformat()})[1]
 
     # project variables; GitLab predefines CI_REGISTRY* only with its own registry, which is off
-    for key, value, secret in (("CI_REGISTRY", REGISTRY, False),
-                               ("CI_REGISTRY_IMAGE", f"{REGISTRY}/{PROJECT}", False),
-                               ("CI_REGISTRY_USER", CI_USER, False),
-                               ("CI_REGISTRY_PASSWORD", CI_PASSWORD, True),
-                               ("GITOPS_TOKEN", gitops["token"], True)):
-        variable = {"key": key, "value": value, "masked": secret, "protected": secret, "raw": True}
+    variables = [{"key": key, "value": value, "masked": secret, "protected": secret, "raw": True} for key, value, secret in (
+        ("CI_REGISTRY", REGISTRY, False),
+        ("CI_REGISTRY_IMAGE", f"{REGISTRY}/{PROJECT}", False),
+        ("CI_REGISTRY_USER", CI_USER, False),
+        ("CI_REGISTRY_PASSWORD", CI_PASSWORD, True),
+        ("GITOPS_TOKEN", gitops["token"], True))]
+    # a file: git in the deploy job trusts GitLab's certificate
+    variables.append({"key": "GIT_SSL_CAINFO", "value": (CERTS / "ca.crt").read_text(), "variable_type": "file",
+                      "masked": False, "protected": False, "raw": True})
+    for variable in variables:
+        key = variable["key"]
         exists = api.call("GET", f"{project}/variables/{key}", ok=(200, 404))[0] == 200
         api.call(*(("PUT", f"{project}/variables/{key}") if exists else ("POST", f"{project}/variables")), variable)
 
@@ -189,7 +202,7 @@ def setup_runner(api: Api) -> None:
     token = api.call("POST", "/user/runners", {
         "runner_type": "instance_type", "description": RUNNER, "run_untagged": True})[1]["token"]
     config = (HERE / "runner-config.toml").read_text(encoding="utf-8")
-    config = config.replace("@TOKEN@", token).replace("@DAEMON_JSON@", str(HERE / "dind-daemon.json"))
+    config = config.replace("@TOKEN@", token).replace("@CERTS_D@", str(CERTS / "certs.d"))
     # the runner reloads a changed file by itself
     compose("exec", "-T", "gitlab-runner", "sh", "-c", "umask 077; cat > /etc/gitlab-runner/config.toml", input=config)
 
@@ -198,11 +211,18 @@ def main() -> None:
     if sys.argv[1:] not in ([], ["--accept-nexus-eula"]):
         sys.exit(f"usage: {sys.argv[0]} [--accept-nexus-eula]")
 
+    step("Certificates")
+    certificate = CERTS / "tls.crt"
+    before = certificate.read_bytes() if certificate.is_file() else None
+    subprocess.run([sys.executable, str(ROOT / "certs/create.py")], check=True)
+
     step("Starting the containers (GitLab's first start takes several minutes)")
     compose("up", "-d", "--wait", "--wait-timeout", "1500")
-    nexus_url = f"http://{compose('port', 'nexus', '8081', capture=True)}"
-    gitlab_url = f"http://{compose('port', 'gitlab', '8929', capture=True)}"
-    registry = compose("port", "nexus", "5000", capture=True)
+    if before not in (None, certificate.read_bytes()):
+        compose("restart", "proxy")  # it reads the files at start only
+    nexus_url = f"https://{compose('port', 'proxy', '8481', capture=True)}"
+    gitlab_url = f"https://{compose('port', 'proxy', '8929', capture=True)}"
+    registry = compose("port", "proxy", "5000", capture=True)
 
     setup_nexus(nexus_url, bool(sys.argv[1:]))
 
@@ -218,10 +238,11 @@ def main() -> None:
         api.call("DELETE", "/personal_access_tokens/self")
 
     print(f"""
-Done.
+Done. The browser warns until it trusts {CERTS / 'ca.crt'} (docs/technical-reference.md, "TLS").
   GitLab  {gitlab_url}  root / bm-Local-4711 (or your GITLAB_ROOT_PASSWORD of the first start)
   Nexus   {nexus_url}  admin / {NEXUS_PASSWORD}
 Start the pipeline (it runs what is committed; sign in as root):
+  git config http.{gitlab_url}/.sslCAInfo {CERTS / 'ca.crt'}      # once: trust the local CA
   git remote add gitlab-local {gitlab_url}/root/{PROJECT}.git      # once
   git push --force gitlab-local HEAD:{BRANCH}
 Pull an image it has pushed (tag = the first 12 characters of the commit):

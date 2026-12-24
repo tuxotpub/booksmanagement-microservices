@@ -8,6 +8,13 @@ targetRevision: master
 env: github
 # namespace of the application (one release per namespace, see the chart)
 namespace: booksmanagement
+# HTTPS (k8s/kind/tls-values.yaml, traefik-tls-values.yaml); up.py creates the Secrets. checksum: see the chart's tls.checksum
+tls:
+  enabled: false
+  checksum: ""
+# Istio ambient mesh (the chart's mesh.enabled); up.py installs Istio and labels the namespaces
+mesh:
+  enabled: false
 
 traefik:
   repoURL: https://traefik.github.io/charts
