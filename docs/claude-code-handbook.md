@@ -89,7 +89,7 @@ All of them have a `paths:` header, so none loads at session start. A rule witho
 | [messaging](../.claude/rules/messaging.md) | domain, application, messaging adapters, Kafka and relay config, Debezium |
 | [testing](../.claude/rules/testing.md) | `src/test`, `e2e-tests` |
 | [deployment](../.claude/rules/deployment.md) | Dockerfiles, compose, Traefik, Keycloak, Debezium, observability, Jenkinsfile |
-| [kubernetes-ci](../.claude/rules/kubernetes-ci.md) | `k8s/`, `ci/`, the pipelines |
+| [kubernetes-ci](../.claude/rules/kubernetes-ci.md) | `k8s/`, `ci/`, the pipelines, `docker-compose.ci.yaml` |
 
 **Applied here:** the rules follow the layers of the hexagonal architecture and the deployment, so a file usually loads two or
 three of them:

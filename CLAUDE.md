@@ -63,7 +63,7 @@ Don't silence a finding (suppression, `@Suppress`, `eslint-disable`, config chan
 | `frontend-spa-react/` | the same UI as a React 19 + MUI 9 single-page app (Vite), compose: http://localhost:4500 | `frontend-spa-react/CLAUDE.md` |
 | `frontend-mfe/` | the same UI as Angular 22 micro-frontends (Native Federation) | `frontend-mfe/CLAUDE.md` |
 | `docker-compose.yaml`, `traefik/`, `keycloak/`, `debezium/`, `observability/`, Dockerfiles, `Jenkinsfile` | Docker stack | `.claude/rules/deployment.md` |
-| `k8s/`, `ci/`, CI pipelines | kind + Helm, Argo CD, GitHub/GitLab CI | `.claude/rules/kubernetes-ci.md` |
+| `k8s/`, `ci/`, CI pipelines, `docker-compose.ci.yaml` | kind + Helm, Argo CD, GitHub/GitLab CI, local GitLab + Nexus | `.claude/rules/kubernetes-ci.md` |
 
 ## Change symmetry (the most common miss)
 
@@ -205,7 +205,7 @@ matching their `paths:` is read.
 | `.claude/rules/messaging.md` | domain, application, messaging, debezium | outboxes, Debezium, relay, Kafka, saga, DLT |
 | `.claude/rules/testing.md` | `src/test`, `e2e-tests` | per-layer tests, ITs, fixtures, E2E |
 | `.claude/rules/deployment.md` | Dockerfiles, compose, traefik, keycloak, Jenkinsfile | images, networks, gateway, Keycloak, Kafka |
-| `.claude/rules/kubernetes-ci.md` | `k8s/`, `ci/`, CI pipelines | kind, Helm, Argo CD, GitOps |
+| `.claude/rules/kubernetes-ci.md` | `k8s/`, `ci/`, CI pipelines, `docker-compose.ci.yaml` | kind, Helm, Argo CD, GitOps, local GitLab + Nexus |
 
 Automation in `.claude/`:
 - **Skills** (model- and user-invocable): `add-field`, `flyway-migration`, `mirror-change`, `add-list-endpoint`,

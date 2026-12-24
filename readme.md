@@ -236,6 +236,26 @@ Portainer, a web UI for Docker (an alternative to Docker Desktop), is optional; 
 docker compose --profile tools up -d portainer     # then open https://localhost:9443
 ```
 
+### Try the GitLab pipeline on your machine
+
+Optional: your own GitLab with a runner, and Nexus, which stores the Docker images the pipeline builds (like a private
+Docker Hub). They live in their own file, `docker-compose.ci.yaml`, and need about 9 GB of memory plus up to 12 GB for a
+running job, so stop the app first (`docker compose stop`).
+
+```bash
+ci/local/setup.py      # starts and configures everything; the first time takes several minutes
+```
+
+The first run stops and asks you to accept the licence of Nexus; do that, then run it again. At the end it prints the
+addresses, the logins and the `git push` command that starts the pipeline. GitLab is on http://localhost:8929, Nexus on
+http://localhost:8481.
+
+- The pipeline tests, builds and pushes the images, then commits their tag to the project in your local GitLab. Don't
+  push that `deploy: …` commit to GitHub or gitlab.com: it points to your local Nexus.
+- No Argo CD follows the local GitLab, and the nightly browser tests need more memory than one job gets there.
+- Stop: `docker compose -f docker-compose.ci.yaml stop`. Every pipeline run on the default branch adds images to Nexus; to
+  delete everything: `docker compose -f docker-compose.ci.yaml down -v`.
+
 ---
 
 ## 5. Run the tests
@@ -283,6 +303,7 @@ booksmanagement/
 ├── traefik/                 Setup of the "front door"
 ├── k8s/                     The same app on Kubernetes (kind + Helm chart, Argo CD for GitOps)
 ├── ci/                      Scripts the pipelines share (publish images, GitOps deploy, chart checks, E2E tests)
+├── ci/local/                Setup of the local GitLab + Nexus (docker-compose.ci.yaml)
 ├── .github/workflows/       GitHub Actions pipelines (build, nightly E2E tests)
 ├── .gitlab-ci.yml           GitLab CI/CD pipeline (its nightly E2E tests: .gitlab/e2e.yml)
 ├── Jenkinsfile              Jenkins pipeline (deploys with Docker Compose to a staging server)

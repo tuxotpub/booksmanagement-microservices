@@ -1,0 +1,120 @@
+# Local GitLab + Nexus to try the GitLab pipeline (.gitlab-ci.yml) on this machine: test, build the images, push them to
+# Nexus, commit the deployed tag. Tooling, not part of the product: its own compose project (bm-ci), no Helm counterpart.
+#   ci/local/setup.py                                   start and configure everything (see there)
+#   docker compose -f docker-compose.ci.yaml stop       stop it, keep the data
+#   docker compose -f docker-compose.ci.yaml down -v    remove it with all repositories, pipelines and images
+# GitLab http://localhost:8929 (root), Nexus http://localhost:8481 (admin), Docker registry localhost:5000. Containers and
+# pipeline jobs use http://gitlab:8929, http://nexus:8081 and nexus:5000 instead; GitLab shows its clone URLs that way.
+# Memory: up to about 9 GB (limits below) plus the jobs (ci/local/runner-config.toml): stop the application stack first.
+# Everything is published on the loopback only, whatever DOCKER_IP says: known default passwords, plain HTTP, and a
+# runner with the Docker socket (root on this host).
+name: bm-ci
+
+x-logging: &logging
+  driver: "json-file"
+  options:
+    max-file: "3"
+    max-size: "10m"
+
+services:
+  gitlab:
+    image: gitlab/gitlab-ce:19.6.4-ce.0
+    hostname: gitlab
+    restart: "no"   # on demand: not back after a reboot
+    shm_size: 256m
+    stop_grace_period: 2m
+    deploy:
+      resources:
+        limits: {cpus: "4", memory: 6G}
+    environment:
+      # read on the first start only (empty volumes)
+      GITLAB_ROOT_PASSWORD: ${GITLAB_ROOT_PASSWORD:-bm-Local-4711}
+      # Nexus is the registry, so GitLab's own is off and CI_REGISTRY* are project variables (ci/local/setup.py). The rest
+      # saves memory (GitLab docs, "Running GitLab in a memory-constrained environment").
+      GITLAB_OMNIBUS_CONFIG: |
+        external_url 'http://gitlab:8929'
+        registry['enable'] = false
+        gitlab_rails['registry_enabled'] = false
+        gitlab_rails['usage_ping_enabled'] = false
+        puma['worker_processes'] = 0
+        sidekiq['concurrency'] = 10
+        prometheus_monitoring['enable'] = false
+        gitlab_kas['enable'] = false
+        gitlab_rails['env'] = {'MALLOC_CONF' => 'dirty_decay_ms:1000,muzzy_decay_ms:1000'}
+    ports:
+      - 127.0.0.1:${GITLAB_HTTP_PORT:-8929}:8929
+    volumes:
+      - gitlab-config:/etc/gitlab
+      - gitlab-logs:/var/log/gitlab
+      - gitlab-data:/var/opt/gitlab
+    # the image's own check, but the first start takes several minutes
+    healthcheck:
+      test: ["CMD", "/opt/gitlab/bin/gitlab-healthcheck", "--fail", "--max-time", "10"]
+      interval: 15s
+      timeout: 30s
+      retries: 10
+      start_period: 15m
+    logging: *logging
+    networks:
+      - ci
+
+  # Starts the job containers on the host's Docker engine. Logs "config.toml: no such file" until setup.py has written it.
+  gitlab-runner:
+    image: gitlab/gitlab-runner:alpine-v19.6.3
+    restart: "no"
+    depends_on:
+      gitlab:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits: {cpus: "1", memory: 256M}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - gitlab-runner-config:/etc/gitlab-runner
+    security_opt:
+      - no-new-privileges:true
+    logging: *logging
+    networks:
+      - ci
+
+  # Community Edition: its licence has to be accepted once (setup.py says how)
+  nexus:
+    image: sonatype/nexus3:3.99.2
+    restart: "no"
+    stop_grace_period: 2m
+    deploy:
+      resources:
+        limits: {cpus: "2", memory: 3G}
+    environment:
+      INSTALL4J_ADD_VM_PARAMS: -Xms1g -Xmx1536m -XX:MaxDirectMemorySize=1g -Djava.util.prefs.userRoot=/nexus-data/javaprefs
+    ports:
+      - 127.0.0.1:${NEXUS_HTTP_PORT:-8481}:8081
+      - 127.0.0.1:${NEXUS_DOCKER_PORT:-5000}:5000   # the Docker repository bm-docker (created by setup.py)
+    volumes:
+      - nexus-data:/nexus-data
+    ulimits:
+      nofile: 65536
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8081"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 5m
+    security_opt:
+      - no-new-privileges:true
+    logging: *logging
+    networks:
+      - ci
+
+networks:
+  # fixed name: the runner attaches the job containers to it (network_mode in ci/local/runner-config.toml)
+  ci:
+    name: bm-ci
+    driver: bridge
+
+volumes:
+  gitlab-config:
+  gitlab-logs:
+  gitlab-data:
+  gitlab-runner-config:
+  nexus-data:

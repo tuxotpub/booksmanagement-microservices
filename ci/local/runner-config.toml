@@ -1,0 +1,19 @@
+# Template of the local GitLab runner's config.toml: ci/local/setup.py fills in @...@ and copies it into the container.
+# After a change, run setup.py again.
+concurrent = 1   # one job at a time: memory
+check_interval = 3
+
+[[runners]]
+  name = "bm-local"
+  url = "http://gitlab:8929"
+  token = "@TOKEN@"
+  executor = "docker"
+  [runners.docker]
+    image = "alpine:3.22"
+    pull_policy = "if-not-present"
+    privileged = true         # Docker-in-Docker (job images)
+    network_mode = "bm-ci"    # reaches gitlab and nexus by name
+    memory = "4g"             # per job container
+    service_memory = "8g"     # Docker-in-Docker, which builds all images
+    # daemon.json: Docker-in-Docker accepts Nexus over plain HTTP. A path on the host, as the host's engine mounts it.
+    volumes = ["/certs/client", "/cache", "@DAEMON_JSON@:/etc/docker/daemon.json:ro"]

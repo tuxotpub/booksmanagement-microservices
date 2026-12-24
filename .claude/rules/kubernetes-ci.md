@@ -6,6 +6,7 @@ paths:
   - ".gitlab-ci.yml"
   - ".gitlab/**"
   - "Jenkinsfile.e2e"
+  - "docker-compose.ci.yaml"
 ---
 
 # Kubernetes (kind + Helm), GitOps, CI pipelines
@@ -70,6 +71,18 @@ lives in `ci/*.py` (Python 3, stdlib only, shared).
   **a new job in `.gitlab-ci.yml` must extend `.not-scheduled` or `.default-branch`**, else it runs nightly too.
   Jenkins' agent is permanent: compose project `bm-e2e` (removed with its volumes) and image tag `e2e` (`BM_E2E_IMAGE_TAG`
   in `docker-compose.e2e.yaml`), so it never touches the `bm/*:1.0` images the `Jenkinsfile` deploys.
+
+## Local GitLab + Nexus (`docker-compose.ci.yaml`, `ci/local/`)
+
+Runs `.gitlab-ci.yml` on this machine. Own compose project `bm-ci`, tooling only: **no Helm counterpart**, loopback only.
+
+- `ci/local/setup.py` starts and configures it over the REST APIs. `.gitlab-ci.yml` stays free of local special cases:
+  GitLab's own registry is off, and the project variables `CI_REGISTRY*` point at Nexus (`nexus:5000/booksmanagement`).
+- `nexus:5000` is plain HTTP: `dind-daemon.json` lists it as insecure, and `runner-config.toml` (a template) mounts that file
+  into Docker-in-Docker. Registry name or port changes go into `setup.py`, `dind-daemon.json` and the compose file.
+- Jobs join the network `bm-ci` and use the names `gitlab`/`nexus`. Don't use `*.localhost` names there: curl and git resolve
+  them to the job container itself.
+- The runner is at most as new as GitLab (same minor): bump both image versions together.
 
 ## Argo CD
 

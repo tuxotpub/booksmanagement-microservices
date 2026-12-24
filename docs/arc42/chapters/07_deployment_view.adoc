@@ -90,3 +90,4 @@ registry (GHCR, GitLab's container registry) tagged with the commit, and commit 
 values file (`k8s/argocd/envs/github.yaml`, `gitlab.yaml`). Argo CD in the cluster (`GITOPS=<env> k8s/kind/up.py`)
 follows the repository: an app of apps (`k8s/argocd/bootstrap`) deploys Traefik, then the chart, and
 keeps the cluster in the state of Git (automated sync, prune, self-heal). The pipelines never touch the cluster.
+`docker-compose.ci.yaml` runs a local GitLab with Nexus as its registry, to try the GitLab pipeline on a developer machine.
