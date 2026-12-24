@@ -1,0 +1,44 @@
+// Nightly E2E tests (Playwright) against the compose stack, which the tests build and start on the agent. Independent of
+// the Jenkinsfile: a job of its own, nothing is deployed. Same as .github/workflows/e2e.yml and .gitlab/e2e.yml.
+//
+// Once: New Item > Pipeline > Pipeline script from SCM, script path Jenkinsfile.e2e, then run it by hand: Jenkins knows
+// the schedule below only after the first build.
+//
+// The agent needs Docker with the compose plugin, a JDK 25, Python 3, about 4 CPUs and 16 GB, and Chromium's system
+// libraries (once, as root: see "End-to-end tests" in docs/technical-reference.md). No other copy of the stack may run on
+// it: container names and ports are fixed, so the build would fail (and leave that copy alone).
+pipeline {
+    agent any
+    triggers {
+        cron('H 2 * * *')
+    }
+    options {
+        disableConcurrentBuilds()
+        timeout(time: 1, unit: 'HOURS')
+        buildDiscarder(logRotator(numToKeepStr: '14'))
+    }
+    environment {
+        // containers and volumes of its own, so that `down -v` deletes nothing else
+        COMPOSE_PROJECT_NAME = 'bm-e2e'
+        // the Jenkinsfile's bm/*:1.0 images may be waiting for the approval of their deployment: don't replace them
+        BM_E2E_IMAGE_TAG = 'e2e'
+    }
+
+    stages {
+        stage('e2e') {
+            steps {
+                // what an aborted build left behind
+                sh 'docker compose down -v --remove-orphans'
+                sh 'rm -rf e2e-tests/target'
+                sh 'ci/run-e2e.py'
+            }
+        }
+    }
+    post {
+        always {
+            junit testResults: 'e2e-tests/target/failsafe-reports/TEST-*.xml', allowEmptyResults: true
+            archiveArtifacts artifacts: 'e2e-tests/target/playwright-traces/**, e2e-tests/target/compose-logs/**', allowEmptyArchive: true
+            sh 'docker compose down -v --remove-orphans'
+        }
+    }
+}

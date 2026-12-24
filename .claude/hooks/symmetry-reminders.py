@@ -24,8 +24,8 @@ RULES = [
      "UI changes usually go into frontend-spa, frontend-spa-react and frontend-mfe; labels/headings are E2E selectors (e2e-tests)."),
     ("compose", r"^(docker-compose[^/]*\.ya?ml|traefik/|keycloak/|debezium/)",
      "Compose-stack change: the Helm chart in k8s/ usually needs the symmetric change (agent deployment-parity-checker)."),
-    ("ci", r"^(\.github/workflows/|\.gitlab-ci\.yml)",
-     "Keep .github/workflows/ci.yml and .gitlab-ci.yml in step; shared logic belongs in ci/*.py."),
+    ("ci", r"^(\.github/workflows/|\.gitlab-ci\.yml|\.gitlab/|Jenkinsfile\.e2e)",
+     "Keep .github/workflows/ci.yml and .gitlab-ci.yml in step (nightly: e2e.yml, .gitlab/e2e.yml and Jenkinsfile.e2e); shared logic belongs in ci/*.py."),
 ]
 
 

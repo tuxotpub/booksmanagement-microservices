@@ -9,7 +9,7 @@ docker-compose.yaml
 debezium
 keycloak/
 traefik
-Jenkinsfile
+Jenkinsfile*
 readme.md
 CLAUDE.md
 frontend-spa

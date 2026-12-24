@@ -307,14 +307,26 @@ running stack, including the saga (Kafka, Debezium and the reply relays) confirm
 login page:
 
 ```bash
-docker compose up -d --build --wait
 ./mvnw -Pe2e -pl e2e-tests verify                              # headless Chromium (downloaded on first run)
 ./mvnw -Pe2e -pl e2e-tests verify -De2e.headless=false -De2e.slow-mo=300   # watch it
-./mvnw -Pe2e -pl e2e-tests verify -De2e.base-url=http://staging:4400 -De2e.api-url=http://staging:4200/api   # another stack
+./mvnw -Pe2e -pl e2e-tests verify -Dspring.profiles.active=kind            # the running kind cluster
+E2E_STAGING_HOST=staging-server ./mvnw -Pe2e -pl e2e-tests verify -Dspring.profiles.active=staging   # the staging server
 ```
 
+The Spring profile picks the target (`application-<profile>.properties` in the module; `SPRING_PROFILES_ACTIVE` works too).
+`kind` and `staging` start nothing: the target must be running. Any other stack: set `e2e.base-url`, `e2e.api-url` and
+`e2e.auth-url`, and `spring.docker.compose.enabled=false`. If staging has its own secret or login, pass `E2E_CLIENTSECRET` and
+`E2E_LIBRARIAN` (`email:password`) as environment variables.
+
+Without a profile, Spring Boot's Docker Compose support (`spring.docker.compose.*` in the module's `application.properties`) builds and starts
+the stack with the Angular SPA before the tests and leaves it running. `docker-compose.e2e.yaml` lets it wait until
+`connect-init` has registered the connectors. For another UI pass the whole service list, e.g. the micro-frontends:
+`-De2e.base-url=http://localhost:4300 -Dspring.docker.compose.start.arguments=--build,traefik,keycloak,author-service,publication-service,connect-init,frontend-spa,shell,authors-mfe,publications-mfe`.
+
 The module is only in the reactor with `-Pe2e`, so `./mvnw clean verify` doesn't need a browser or the stack. Each
-test creates uniquely named data and deletes it afterwards. Traces: `e2e-tests/target/playwright-traces/*.zip`
+test creates uniquely named data and deletes it afterwards. They also run nightly on their own pipelines, `.github/workflows/e2e.yml`,
+`.gitlab/e2e.yml` and `Jenkinsfile.e2e` (GitLab needs a pipeline schedule, Jenkins a job: see the files), which keep the traces and the container logs as
+artifacts. Traces: `e2e-tests/target/playwright-traces/*.zip`
 (`npx playwright show-trace <file>`). On a fresh Linux box the browser may need system libraries:
 `./mvnw -Pe2e -pl e2e-tests exec:java -e -Dexec.mainClass=com.microsoft.playwright.CLI -Dexec.args="install-deps chromium" -Dexec.classpathScope=test`.
 

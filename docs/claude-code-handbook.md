@@ -138,7 +138,7 @@ the rules for the "how". `mirror-change` also holds the translation table betwee
 | [`/test [module] [Class[#method]]`](../.claude/commands/test.md) | runs the matching tests |
 | [`/verify-changed`](../.claude/commands/verify-changed.md) | builds, tests and lints what you changed |
 | [`/check-parity [git range]`](../.claude/commands/check-parity.md) | reviews symmetry and conventions with the agents below; fixes nothing |
-| [`/e2e [spa\|mfe] [test]`](../.claude/commands/e2e.md) | runs the Playwright tests against the compose stack |
+| [`/e2e [spa\|mfe] [kind\|staging] [test]`](../.claude/commands/e2e.md) | starts the compose stack and runs the Playwright tests against it, or against the running kind cluster or staging server |
 
 Commands and skills are nearly the same: the text after the name replaces `$ARGUMENTS`. A skill has its own folder and can
 bring scripts or templates. Prefer a skill for new ones.

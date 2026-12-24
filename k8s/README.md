@@ -56,8 +56,8 @@ kubectl -n booksmanagement logs -f deploy/author-service
 ```
 
 E2E tests against the cluster:
-`./mvnw -Pe2e -pl e2e-tests verify -De2e.base-url=http://localhost:14400 -De2e.api-url=http://localhost:14200/api -De2e.auth-url=http://localhost:18180`
-(the micro-frontends: `-De2e.base-url=http://localhost:14300`)
+`./mvnw -Pe2e -pl e2e-tests verify -Dspring.profiles.active=kind`
+(the micro-frontends: also `-De2e.base-url=http://localhost:14300`)
 
 ## GitOps with Argo CD
 

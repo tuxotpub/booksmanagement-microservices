@@ -16,7 +16,7 @@ fails with "release version 25 not supported", set `JAVA_HOME` yourself (e.g. `~
 ./mvnw -pl author-service -am verify -Dtest=NONE -Dsurefire.failIfNoSpecifiedTests=false -Dit.test=AuthorAdminControllerTestIT   # one *IT (failsafe)
 ./mvnw -pl author-service spring-boot:run              # profile dev: PostgreSQL/Kafka/Keycloak started from docker-compose.yaml (spring-boot-docker-compose; needs common installed: ./mvnw install -pl booksmanagement-common)
 docker compose up -d --build                           # services + one PostgreSQL each + Keycloak + Kafka/Debezium + API gateway (:4200) + UIs: MFE (:4300), SPA (:4400), React SPA (:4500)
-./mvnw -Pe2e -pl e2e-tests verify                      # Playwright E2E against the running compose stack
+./mvnw -Pe2e -pl e2e-tests verify                      # Playwright E2E; builds and starts the compose stack first (spring-boot-docker-compose)
 k8s/kind/up.py                                         # same stack on a local kind cluster (Helm), see k8s/README.md
 docker compose --profile tools up -d portainer         # optional: Portainer on https://localhost:9443
 ```
@@ -75,7 +75,8 @@ Don't silence a finding (suppression, `@Suppress`, `eslint-disable`, config chan
   `frontend-mfe/projects/*/src/app/features/*/data/` (and possibly the E2E selectors).
 - **A compose change usually needs the symmetric change in the Helm chart** (env vars, images, ports, CORS headers,
   realm origins). Agent `deployment-parity-checker`.
-- **The pipelines `.github/workflows/ci.yml` and `.gitlab-ci.yml` stay in step**; their logic lives in `ci/*.py`.
+- **The pipelines `.github/workflows/ci.yml` and `.gitlab-ci.yml` stay in step**, and so do the nightly E2E ones
+  (`.github/workflows/e2e.yml`, `.gitlab/e2e.yml`, `Jenkinsfile.e2e`); their logic lives in `ci/*.py`.
 - Adding a field to an aggregate touches about 10 places: skill `add-field`. A schema change: skill `flyway-migration`.
 
 ## Architecture (per service, e.g. `org.tuxotpub.booksmanager.author`)

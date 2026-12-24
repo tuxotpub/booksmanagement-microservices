@@ -391,7 +391,7 @@
 
 	<profiles>
 		<!--
-			Browser end-to-end tests against a running stack (docker compose up -d with the build option):
+			Browser end-to-end tests; Spring Boot's Docker Compose support starts the stack first:
 			./mvnw -Pe2e -pl e2e-tests verify. Not in the default reactor, so plain builds and the service
 			Dockerfiles (which build with -pl <service> -am) need neither the module nor a browser.
 		-->

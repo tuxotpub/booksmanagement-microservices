@@ -1,14 +1,20 @@
 # CI/CD with GitOps: test everything, build the images (docker compose) and push them to the project's container
 # registry, then commit their tag into k8s/argocd/envs/gitlab.yaml. Argo CD (k8s/kind/up.py with GITOPS=gitlab)
 # follows that file and deploys. Merge requests and other branches only test; the default branch also publishes and
-# deploys.
+# deploys. Scheduled pipelines run only the nightly E2E tests (.gitlab/e2e.yml).
 #
 # CI/CD variable needed by the deploy job (Settings > CI/CD > Variables, masked + protected):
 #   GITOPS_TOKEN  project access token with the role Developer (or Maintainer, if the branch is protected against
 #                 Developers) and the scope write_repository: CI_JOB_TOKEN can't push.
 
+include:
+  - local: .gitlab/e2e.yml
+    rules:
+      - if: $CI_PIPELINE_SOURCE == "schedule"
+
 workflow:
   rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
     # merge request pipelines, and branch pipelines only for branches without an open merge request
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
@@ -20,12 +26,20 @@ stages: [test, images, deploy]
 variables:
   GITOPS_VALUES: k8s/argocd/envs/gitlab.yaml
 
+# every job of this file has one of these two: none runs in a scheduled pipeline
+.not-scheduled:
+  rules:
+    - if: $CI_PIPELINE_SOURCE != "schedule"
+
 .default-branch:
   rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE != "merge_request_event"
 
 backend:
   stage: test
+  extends: .not-scheduled
   image: eclipse-temurin:25-jdk
   variables:
     MAVEN_OPTS: -Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository
@@ -33,7 +47,7 @@ backend:
     key:
       files: [pom.xml]
     paths: [.m2/repository]
-  # unit + integration tests on H2 (no Docker needed); e2e-tests needs the running stack and is not run here
+  # unit + integration tests on H2 (no Docker needed); e2e-tests runs nightly (.gitlab/e2e.yml)
   script:
     - ./mvnw -B -ntp verify
   artifacts:
@@ -48,6 +62,7 @@ backend:
 
 .frontend:
   stage: test
+  extends: .not-scheduled
   image: node:24-alpine   # as the Dockerfiles
   cache:
     key:
@@ -77,6 +92,7 @@ frontend-mfe:
 
 charts:
   stage: test
+  extends: .not-scheduled
   image:
     name: alpine/helm:3.19.0
     entrypoint: [""]

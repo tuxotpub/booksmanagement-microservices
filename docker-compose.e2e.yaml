@@ -1,0 +1,14 @@
+# Used by the E2E tests only, on top of docker-compose.yaml (e2e-tests/src/test/resources/application.properties).
+# connect-init registers Debezium's connectors and exits. `docker compose up --wait` treats an exited container as a
+# failure unless another service waits for its completion, so the UI under test does.
+# BM_E2E_IMAGE_TAG: another tag for the images the tests build (Jenkinsfile.e2e, whose agent also holds images to deploy).
+services:
+  author-service:
+    image: bm/author-service:${BM_E2E_IMAGE_TAG:-1.0}
+  publication-service:
+    image: bm/publication-service:${BM_E2E_IMAGE_TAG:-1.0}
+  frontend-spa:
+    image: bm/frontend-spa:${BM_E2E_IMAGE_TAG:-1.0}
+    depends_on:
+      connect-init:
+        condition: service_completed_successfully

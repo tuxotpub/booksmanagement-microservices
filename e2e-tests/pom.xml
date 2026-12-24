@@ -12,7 +12,7 @@
 	<artifactId>e2e-tests</artifactId>
 	<name>e2e-tests</name>
 	<description>
-		End-to-end tests (Java, Spring Boot test + Playwright) against a running stack (docker compose):
+		End-to-end tests (Java, Spring Boot test + Playwright) against the docker compose stack, which they start:
 		the browser drives the UI on http://localhost:4400, a RestClient prepares and cleans up test data.
 		Only part of the reactor with -Pe2e.
 	</description>
@@ -34,6 +34,12 @@
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-restclient</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<!-- starts the compose stack before the tests (spring.docker.compose.* in application.properties) -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-docker-compose</artifactId>
 			<scope>test</scope>
 		</dependency>
 		<!-- spring-boot-starter-test (JUnit 5, AssertJ, Awaitility) comes from the parent -->

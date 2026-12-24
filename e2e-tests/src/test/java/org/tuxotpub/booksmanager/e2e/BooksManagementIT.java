@@ -29,8 +29,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 /**
  * Browser end-to-end tests of the whole stack: the UI, sign-in with Keycloak (its real login page;
  * the only role is librarian), both services, their databases, and the saga (publication-service →
- * author-service: outbox → Debezium → Kafka; the reply back: reply outbox → relay → Kafka). Needs
- * {@code docker compose up -d --build}; run with {@code ./mvnw -Pe2e -pl e2e-tests verify}. Every
+ * author-service: outbox → Debezium → Kafka; the reply back: reply outbox → relay → Kafka). Run
+ * with {@code ./mvnw -Pe2e -pl e2e-tests verify}, which starts the compose stack first. Every
  * test creates its own uniquely named data and deletes it afterwards, so the seed data stays
  * intact. A Playwright trace of each test is written to {@code target/playwright-traces} ({@code
  * npx playwright show-trace <file>} or trace.playwright.dev).
@@ -58,9 +58,7 @@ class BooksManagementIT {
 
   @BeforeEach
   void openBrowserContext() {
-    context =
-        browser.newContext(
-            new Browser.NewContextOptions().setBaseURL(properties.baseUrl().toString()));
+    context = browser.newContext(new Browser.NewContextOptions().setBaseURL(properties.baseUrl().toString()));
     context.setDefaultTimeout(15_000);
     // sign-in round trips through Keycloak take a few seconds
     PlaywrightAssertions.setDefaultAssertionTimeout(15_000);
@@ -71,11 +69,8 @@ class BooksManagementIT {
   @AfterEach
   void closeBrowserContextAndCleanUp(TestInfo testInfo) {
     try {
-      context
-          .tracing()
-          .stop(
-              new Tracing.StopOptions()
-                  .setPath(
+      context.tracing().stop(
+              new Tracing.StopOptions().setPath(
                       Path.of(
                           "target",
                           "playwright-traces",

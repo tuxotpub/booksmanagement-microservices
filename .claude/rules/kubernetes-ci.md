@@ -4,6 +4,8 @@ paths:
   - "ci/**"
   - ".github/**"
   - ".gitlab-ci.yml"
+  - ".gitlab/**"
+  - "Jenkinsfile.e2e"
 ---
 
 # Kubernetes (kind + Helm), GitOps, CI pipelines
@@ -63,6 +65,11 @@ lives in `ci/*.py` (Python 3, stdlib only, shared).
   writes `images.registry`/`images.tag` into `k8s/argocd/envs/github.yaml` or `gitlab.yaml` and pushes that commit
   (`[skip ci]`). It retries on a moved branch and never moves an environment back to a commit the deployed one contains.
   GitLab needs the CI/CD variable `GITOPS_TOKEN` (project access token, `write_repository`).
+- Nightly E2E: `.github/workflows/e2e.yml`, `.gitlab/e2e.yml` and `Jenkinsfile.e2e` (also kept in step), independent of the pipelines above;
+  logic in `ci/run-e2e.py`. GitLab includes its file in scheduled pipelines only (the schedule itself is a project setting):
+  **a new job in `.gitlab-ci.yml` must extend `.not-scheduled` or `.default-branch`**, else it runs nightly too.
+  Jenkins' agent is permanent: compose project `bm-e2e` (removed with its volumes) and image tag `e2e` (`BM_E2E_IMAGE_TAG`
+  in `docker-compose.e2e.yaml`), so it never touches the `bm/*:1.0` images the `Jenkinsfile` deploys.
 
 ## Argo CD
 

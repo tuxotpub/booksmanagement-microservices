@@ -11,7 +11,7 @@ Run the tests described by: `$ARGUMENTS`
 - Unit test (`*Test`): `./mvnw -pl <module> -am test -Dtest='<Class>[#method]' -Dsurefire.failIfNoSpecifiedTests=false`
 - Integration test (`*IT`, `*TestIT`): `./mvnw -pl <module> -am verify -Dtest=NONE -Dsurefire.failIfNoSpecifiedTests=false -Dit.test='<Class>'`
 - Whole module: `./mvnw -pl <module> -am verify`
-- `e2e-tests` → tell the user to use `/e2e` instead (needs the compose stack).
+- `e2e-tests` → tell the user to use `/e2e` instead (starts the compose stack).
 - Frontend spec (`*.spec.ts`): `npx ng test --watch=false --include '**/<file>'` in `frontend-spa/` or the matching `frontend-mfe/` project.
 
 Use `-q` and show only the failing tests with their assertion message and the relevant stack frames. If the build fails

@@ -81,8 +81,8 @@ The Jenkins pipeline builds, optionally runs `verify`, builds the images of the 
 after an approval, deploys them to a staging server over ssh: the compose file plus its configuration (`traefik/`,
 `keycloak/`, `debezium/`, `observability/`), the images via `docker save | docker load`, then `docker compose up --no-build`. The server needs only Docker. `BM_PUBLIC_HOST` sets all browser-facing URLs
 (Keycloak hostname and issuer, the UIs' configuration, CORS, the realm's redirect URIs) and `BM_PUBLIC_IP` the
-bind address of the browser-facing ports; databases, Kafka and Connect stay on the loopback. The E2E suite (`./mvnw -Pe2e -pl e2e-tests verify`) runs against
-any running stack.
+bind address of the browser-facing ports; databases, Kafka and Connect stay on the loopback. The E2E suite (`./mvnw -Pe2e -pl e2e-tests verify`) builds and
+starts the compose stack itself; with `-Dspring.profiles.active=kind` or `staging` it runs against that running stack.
 
 GitHub Actions and GitLab CI/CD deliver to Kubernetes with GitOps (ADR-10): they test (Maven `verify`, the
 frontends' lint, unit tests and builds, the Helm charts rendered with every environment), push the `bm/*` images to their

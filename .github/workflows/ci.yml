@@ -30,7 +30,7 @@ jobs:
           distribution: temurin
           java-version: "25"
           cache: maven
-      # unit + integration tests on H2 (no Docker needed); e2e-tests needs the running stack and is not run here
+      # unit + integration tests on H2 (no Docker needed); e2e-tests runs nightly (e2e.yml)
       - run: ./mvnw -B -ntp verify
       - if: always()
         uses: actions/upload-artifact@v4

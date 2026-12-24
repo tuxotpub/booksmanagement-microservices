@@ -57,6 +57,10 @@ Per layer, mirroring the main packages:
   no application, only `Playwright`/`Browser` beans, `E2eProperties` (`e2e.*`) and `BooksApi` = a `RestClient` on
   `e2e.api-url` (default `http://localhost:4200/api`) for set-up, checks and clean-up. `e2e.base-url` = the UI under
   test, default the Angular SPA on `http://localhost:4400` (MFE :4300).
+- `spring-boot-docker-compose` builds and starts the stack before the tests' beans (`spring.docker.compose.*` in its
+  `application.properties`, start-only; `docker-compose.e2e.yaml` waits for `connect-init`). A new service the tests need
+  goes into `start.arguments`. Other targets are Spring profiles
+  (`application-kind.properties`, `application-staging.properties` with `E2E_STAGING_HOST`), which turn it off.
 - It needs the compose stack (Kafka, Debezium and both outbox relays for the saga test). Each test gets its own
   `BrowserContext`, uses a random suffix for names/emails/ISBNs, deletes what it created, and writes a trace to
   `target/playwright-traces`.

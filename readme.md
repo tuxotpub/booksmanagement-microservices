@@ -258,10 +258,10 @@ Run one test class:
 ./mvnw -pl author-service -am test -Dtest=AuthorAdminControllerTest -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
-**Browser tests** (a robot clicks through the real website). The whole app must be running in Docker first:
+**Browser tests** (a robot clicks through the real website). The command builds and starts the
+app in Docker first (the first time takes several minutes) and leaves it running:
 
 ```bash
-docker compose up -d --build --wait
 ./mvnw -Pe2e -pl e2e-tests verify
 ```
 
@@ -282,10 +282,11 @@ booksmanagement/
 ├── debezium/                Setup for sending both databases' changes to Kafka
 ├── traefik/                 Setup of the "front door"
 ├── k8s/                     The same app on Kubernetes (kind + Helm chart, Argo CD for GitOps)
-├── ci/                      Scripts the build pipelines share (publish images, GitOps deploy, chart checks)
-├── .github/workflows/       GitHub Actions pipeline
-├── .gitlab-ci.yml           GitLab CI/CD pipeline
+├── ci/                      Scripts the pipelines share (publish images, GitOps deploy, chart checks, E2E tests)
+├── .github/workflows/       GitHub Actions pipelines (build, nightly E2E tests)
+├── .gitlab-ci.yml           GitLab CI/CD pipeline (its nightly E2E tests: .gitlab/e2e.yml)
 ├── Jenkinsfile              Jenkins pipeline (deploys with Docker Compose to a staging server)
+├── Jenkinsfile.e2e          Jenkins pipeline of the nightly E2E tests
 ├── docker-compose.yaml      Starts all programs together (optional ones with --profile)
 └── docs/                    More detailed documentation
 ```

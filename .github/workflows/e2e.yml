@@ -1,0 +1,42 @@
+# Nightly E2E tests (Playwright) against the compose stack, which the tests build and start on the runner. Independent of
+# ci.yml: neither waits for the other, and nothing is published or deployed. GitLab's counterpart: .gitlab/e2e.yml.
+# GitHub runs schedules on the default branch only. By hand: Actions > E2E (nightly) > Run workflow.
+name: E2E (nightly)
+
+on:
+  schedule:
+    - cron: "17 2 * * *"   # UTC; not on the hour, when GitHub delays or drops scheduled runs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  e2e:
+    name: E2E (compose stack, Angular SPA)
+    # the stack needs about 4 CPUs and 16 GB, a hosted runner's size for public repositories (private ones get less: use a
+    # larger runner)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+      - run: ci/run-e2e.py --install-browser
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-reports
+          path: |
+            e2e-tests/target/failsafe-reports/
+            e2e-tests/target/playwright-traces/
+            e2e-tests/target/compose-logs/
+          if-no-files-found: ignore
+          retention-days: 7

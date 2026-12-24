@@ -21,7 +21,7 @@ Mapping to check:
   `connect-init` stays a Job + Argo CD Sync hook. Images through the `bm.image` helper.
 - Dockerfiles: a new Maven module needs its pom/src `COPY` lines in **both** service Dockerfiles. The build stage is not Alpine.
 - Jenkinsfile: new mounted directories must be copied to `deploy_dir`.
-- `.github/workflows/ci.yml` ⇄ `.gitlab-ci.yml`: same jobs and steps, logic in `ci/*.py`.
+- `.github/workflows/ci.yml` ⇄ `.gitlab-ci.yml`: same jobs and steps, logic in `ci/*.py`. Likewise `.github/workflows/e2e.yml` ⇄ `.gitlab/e2e.yml` ⇄ `Jenkinsfile.e2e`.
 
 Output: gaps as `changed file:line → missing counterpart (path): what to add`, then "intentional/not applicable" one-liners,
 or one sentence if everything matches.

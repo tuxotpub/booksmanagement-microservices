@@ -1,0 +1,46 @@
+# Nightly E2E tests (Playwright) against the compose stack, which the tests build and start in Docker-in-Docker.
+# Included by .gitlab-ci.yml in scheduled pipelines only, which run nothing else: no build, publish or deploy job.
+# GitHub's counterpart: .github/workflows/e2e.yml.
+#
+# GitLab keeps the time outside the repository. Once: Build > Pipeline schedules > New schedule, default branch, cron
+# "17 2 * * *". The schedule's Run button starts it by hand.
+# The runner must allow privileged containers (Docker-in-Docker) and have about 4 CPUs and 16 GB: add `tags` for it if the
+# default runner is smaller.
+
+e2e:
+  stage: test
+  image: eclipse-temurin:25-jdk
+  services:
+    - name: docker:28-dind
+      alias: docker
+  timeout: 1h
+  variables:
+    DOCKER_HOST: tcp://docker:2376
+    DOCKER_TLS_CERTDIR: /certs
+    DOCKER_TLS_VERIFY: "1"
+    DOCKER_CERT_PATH: /certs/client
+    # publish the browser-facing ports beyond the loopback of the Docker-in-Docker container
+    BM_PUBLIC_IP: 0.0.0.0
+    # `up --wait` has checked the health; the tooling ports (databases, Kafka) can't be reached from this container
+    SPRING_DOCKER_COMPOSE_READINESS_WAIT: never
+    MAVEN_OPTS: -Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository
+  cache:
+    key:
+      prefix: e2e
+      files: [pom.xml]
+    paths: [.m2/repository]
+  script:
+    # libatomic1: needed by the Node.js Playwright brings along, before it can install the browser's own libraries
+    - apt-get update -qq && apt-get install -y -qq docker.io docker-buildx docker-compose-v2 libatomic1 python3 socat
+    # the UI, the gateway and Keycloak under their localhost URLs: the tokens' issuer, CORS and the browser's secure
+    # context (sign-in needs it) depend on them
+    - for port in 4200 4400 8180; do socat "TCP-LISTEN:$port,bind=127.0.0.1,fork,reuseaddr" "TCP:docker:$port" & done
+    - ci/run-e2e.py --install-browser
+  artifacts:
+    when: always
+    reports:
+      junit: e2e-tests/target/failsafe-reports/TEST-*.xml
+    paths:
+      - e2e-tests/target/playwright-traces/
+      - e2e-tests/target/compose-logs/
+    expire_in: 1 week
