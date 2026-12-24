@@ -37,8 +37,12 @@ import org.tuxotpub.booksmanager.publication.adapter.inbound.web.WebTestSupport.
 import org.tuxotpub.booksmanager.publication.adapter.inbound.web.WebTestSupport.publication1
 import org.tuxotpub.booksmanager.publication.adapter.inbound.web.WebTestSupport.refAuthor
 import org.tuxotpub.booksmanager.publication.application.port.inbound.PublicationCommandUseCase
+import org.tuxotpub.booksmanager.publication.domain.Isbn
 import org.tuxotpub.booksmanager.publication.domain.Publication
 import org.tuxotpub.booksmanager.publication.domain.PublicationAlreadyExistsException
+import org.tuxotpub.booksmanager.publication.domain.copy
+import org.tuxotpub.booksmanager.publication.domain.isnis
+import org.tuxotpub.booksmanager.publication.domain.publicationOf
 
 @ExtendWith(MockitoExtension::class)
 class PublicationAdminControllerTest {
@@ -65,8 +69,7 @@ class PublicationAdminControllerTest {
                 """
                 {"isbn":"ISBN-B1","title":"Title1","description":"Desc1","releaseDate":"01.07.2016",
                  "authors":[{"isni":"$A1","name":" Name1 ","surname":"Surname1","email":"name1@test.com"},
-                            {"isni":"$A2","name":"Name2","surname":"Surname2","email":"name2@test.com"},
-                            {"isni":"$A1","name":"Duplicate","surname":"D","email":"d@test.com"}]}
+                            {"isni":"$A2","name":"Name2","surname":"Surname2","email":"name2@test.com"}]}
                 """
             )
         )
@@ -82,8 +85,52 @@ class PublicationAdminControllerTest {
 
         val captor = argumentCaptor<Publication>()
         verify(publicationCommands).save(captor.capture())
-        // trimmed, duplicates collapsed (the first wins)
-        assertThat(captor.firstValue).isEqualTo(publication1.copy(id = null))
+        // order kept, text trimmed
+        assertThat(
+            captor.firstValue
+        ).usingRecursiveComparison().isEqualTo(
+            publication1.copy(id = null, pendingAuthorIsnis = isnis(A1, A2))
+        )
+    }
+
+    @Test
+    fun saveAndUpdate_duplicateIsnisAreRejected() {
+        // the same ISNI once trimmed, although the details differ
+        val body =
+            """
+            {"isbn":"x","title":"t",
+             "authors":[{"isni":"$A1","name":"N","surname":"S","email":"e@test.com"},
+                        {"isni":" $A1 ","name":"Other","surname":"S","email":"e@test.com"}]}
+            """
+        for (request in listOf(post(ADMIN), put(ADMIN))) {
+            mockMvc.perform(
+                request.principal(librarian).contentType(MediaType.APPLICATION_JSON).content(body)
+            )
+                .andExpect(status().isBadRequest)
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.errors[*].field", contains("authors")))
+                .andExpect(
+                    jsonPath("$.detail", equalTo("authors: must not contain the same ISNI twice"))
+                )
+        }
+        verifyNoInteractions(publicationCommands)
+    }
+
+    @Test
+    fun save_missingIsnisAreNotDuplicates() {
+        val details = """"name":"N","surname":"S","email":"e@test.com""""
+        mockMvc.perform(
+            post(ADMIN).principal(librarian).contentType(MediaType.APPLICATION_JSON).content(
+                """
+                {"isbn":"x","title":"t",
+                 "authors":[{"isni":" ",$details},{"isni":" ",$details},{$details},{$details}]}
+                """
+            )
+        )
+            .andExpect(status().isBadRequest)
+            .andExpect(jsonPath("$.errors.length()", equalTo(4)))
+            .andExpect(jsonPath("$.errors[*].message", everyItem(equalTo("must not be blank"))))
+        verifyNoInteractions(publicationCommands)
     }
 
     @Test
@@ -163,7 +210,14 @@ class PublicationAdminControllerTest {
         verify(publicationCommands).update(captor.capture())
         assertThat(
             captor.firstValue
-        ).isEqualTo(Publication(isbn = "ISBN-B1", title = "t", authors = setOf(refAuthor(A1))))
+        ).usingRecursiveComparison().isEqualTo(
+            publicationOf(
+                isbn = "ISBN-B1",
+                title = "t",
+                authors = setOf(refAuthor(A1)),
+                pendingAuthorIsnis = isnis(A1)
+            )
+        )
     }
 
     @Test
@@ -180,7 +234,14 @@ class PublicationAdminControllerTest {
         verify(publicationCommands).update(captor.capture())
         assertThat(
             captor.firstValue
-        ).isEqualTo(Publication(isbn = "i", title = "t", authors = setOf(refAuthor(A1))))
+        ).usingRecursiveComparison().isEqualTo(
+            publicationOf(
+                isbn = "i",
+                title = "t",
+                authors = setOf(refAuthor(A1)),
+                pendingAuthorIsnis = isnis(A1)
+            )
+        )
     }
 
     @Test
@@ -252,7 +313,7 @@ class PublicationAdminControllerTest {
     fun save_isbnInUse_isConflict() {
         whenever(
             publicationCommands.save(any())
-        ).thenThrow(PublicationAlreadyExistsException("isbn1"))
+        ).thenThrow(PublicationAlreadyExistsException(Isbn("isbn1")))
         mockMvc.perform(
             post(
                 ADMIN
@@ -292,13 +353,13 @@ class PublicationAdminControllerTest {
     @Test
     fun deleteByIsbn() {
         mockMvc.perform(delete("$ADMIN/ISBN-B1")).andExpect(status().isOk)
-        verify(publicationCommands).deleteByIsbn("ISBN-B1")
+        verify(publicationCommands).deleteByIsbn(Isbn("ISBN-B1"))
     }
 
     @Test
     fun deleteByIsbn_trimsTheKey() {
         mockMvc.perform(delete("$ADMIN/{isbn}", " ISBN-B1 ")).andExpect(status().isOk)
-        verify(publicationCommands).deleteByIsbn("ISBN-B1")
+        verify(publicationCommands).deleteByIsbn(Isbn("ISBN-B1"))
     }
 
     @Test

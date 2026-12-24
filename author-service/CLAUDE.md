@@ -6,12 +6,23 @@ Structural mirror of `publication-service` (Kotlin): same packages, class and fu
 both (skill `mirror-change`).
 
 Build: default `src/main/java`/`src/test/java`, `maven-compiler-plugin` with `-parameters` and the Lombok
-annotation processor from the parent's `pluginManagement`, then `mapstruct-processor`.
+annotation processor from the parent's `pluginManagement`, then `mapstruct-processor` and `lombok-mapstruct-binding`.
 
 ## Java idioms
 
-- Domain models, events, DTOs, wire/outbox payloads and Spring Data projections are **records** (`Author`,
-  `AuthorDto`, `AuthorRow`, `…Message`). A record holding a set copies it in the compact constructor into an
+- The aggregate root `Author` is an immutable **final class**, like any further aggregate or entity in `domain`. Lombok is the only library
+  allowed in `domain`: `@Getter` + `@Accessors(fluent = true)` (accessors without `get`: `isni()`),
+  `@EqualsAndHashCode(onlyExplicitlyIncluded = true)` with `@EqualsAndHashCode.Include` on the ISNI only, `@ToString`,
+  `@Builder` + `@AllArgsConstructor(access = PRIVATE)`, so `Author.builder()….build()` is the only way to create one from outside.
+  `publications` is empty by default (`@Builder.Default`) and **not copied**: pass a set that nobody changes afterwards, and never
+  change the one the accessor returns. No `toBuilder` (it would let callers change any field, even the ISNI), no `@Setter`/`@Data`. The compiler doesn't
+  notice a forgotten builder field. `Author`'s constructor doesn't repeat the ISNI check: the DTO (`@NotBlank`) and `Isni` do it. Written by hand: `hasSameStateAs` (compares every
+  field); extend it with a new field.
+- `PublicationReference` (entity inside `Author`: ISBN, copy of the details, `status`) is built the same way; `status` is `PENDING` by default,
+  so set `CONFIRMED` explicitly. Being equal by ISBN, a
+  set holds a publication only once, and `publications.equals(…)` misses changed details or status: use `hasSameStateAs`.
+- Value objects (`Isni`, `Isbn`), events, DTOs, wire/outbox payloads and Spring Data projections are **records**
+  (`AuthorDto`, `AuthorRow`, `…Message`). A record holding a set copies it in the compact constructor into an
   unmodifiable `LinkedHashSet`, which keeps the order while equality ignores it. `Author` has `with…` methods instead
   of Kotlin's `copy`. Missing JSON lists become empty lists in the compact constructor.
 - Bean Validation annotations go directly on the record components (`@NotBlank @Size(max = AuthorDto.MAX_LENGTH) String isni`).
@@ -36,17 +47,20 @@ Tests use `new …MapperImpl()` / `@Spy`.
 
 - Compiler options (`pom.xml`): `defaultComponentModel=spring`, constructor injection, `unmappedTargetPolicy=ERROR`.
   The version is `mapstruct.version` in the root `dependencyManagement`.
-- MapStruct builds records through the canonical constructor. It would treat `Author`'s one-argument methods that
-  return `Author` (`withId`, `removePublication`, …) as fluent setters, so every method that creates an `Author`
-  carries `@IgnoreAuthorMethods` (`adapter/mapping`, a composed `@Mapping(ignore)` shared by both adapters). A new such
-  method → compile error: add it there.
-- Scalars map by name. Custom steps are `default` methods with `@Named`: `AuthorDtoMapper` has `trim`,
-  `publications`, `publicationRefs`. `AuthorEntityMapper` has `entityPublications`/`pendingEntityIsbns`,
-  `rowPublications`/`pendingRowIsbns`.
+- MapStruct finds no properties to read in `Author` (no `get` prefix): mappings *from* it (`toDto`, `updateFrom`) name each
+  scalar with `expression = "java(author.isni().value())"`. `String` → `Isni` is the mappers' `default Isni isni(String)`.
+- MapStruct builds records through the canonical constructor and `Author` through its Lombok builder (target properties =
+  builder methods). `lombok-mapstruct-binding` on the processor path makes MapStruct wait for Lombok's generated code.
+- Other scalars map by name. Custom steps are `default` methods with `@Named`: `AuthorDtoMapper` has `trim`,
+  `publications`, `publicationRefs`. `AuthorEntityMapper` has `entityPublications` and `rowPublications`.
 - `AuthorEntityMapper.updateFrom` is a `@MappingTarget` update (id and audit columns ignored). Its `@AfterMapping`
   `mergePublications` does the reference merge (see `.claude/rules/persistence.md`).
 
 ## Tests
+
+`Author.equals` compares only the ISNI, so assert the state: `usingRecursiveComparison()` in AssertJ, `TestAuthors.sameState(…)`
+as Mockito argument (`verify(repository).save(sameState(expected))`). The same goes for `PublicationReference`:
+`usingRecursiveFieldByFieldElementComparator()` for a set of them, `TestPublications.sameState`/`sameStates` as argument.
 
 Plain Mockito (`when`, `any()`, `ArgumentCaptor`). To stub a method of a mock that already has an answer, use
 `doThrow`/`doAnswer(…).when(mock)`: `when(mock.call(any()))` would run the existing answer with null arguments.

@@ -16,13 +16,13 @@ import java.util.Set;
  * listed when the details changed). Only public keys (ISNI, ISBN), never database ids.
  */
 public record AuthorPublicationsChanged(
-    String authorIsni,
+    Isni authorIsni,
     String name,
     String surname,
     String email,
-    Set<String> addedPublicationIsbns,
-    Set<String> removedPublicationIsbns,
-    Set<String> keptPublicationIsbns) {
+    Set<Isbn> addedPublicationIsbns,
+    Set<Isbn> removedPublicationIsbns,
+    Set<Isbn> keptPublicationIsbns) {
 
   /** Requires the ISNI and copies the ISBN sets, keeping their order. */
   public AuthorPublicationsChanged {
@@ -37,13 +37,13 @@ public record AuthorPublicationsChanged(
    * not both). The kept references are listed only if the author's details changed.
    */
   public static AuthorPublicationsChanged of(Author before, Author after) {
-    Set<String> beforeIsbns = before == null ? Set.of() : before.publicationIsbns();
-    Set<String> afterIsbns = after == null ? Set.of() : after.publicationIsbns();
-    Set<String> added = new LinkedHashSet<>(afterIsbns);
+    Set<Isbn> beforeIsbns = before == null ? Set.of() : before.publicationIsbns();
+    Set<Isbn> afterIsbns = after == null ? Set.of() : after.publicationIsbns();
+    Set<Isbn> added = new LinkedHashSet<>(afterIsbns);
     added.removeAll(beforeIsbns);
-    Set<String> removed = new LinkedHashSet<>(beforeIsbns);
+    Set<Isbn> removed = new LinkedHashSet<>(beforeIsbns);
     removed.removeAll(afterIsbns);
-    Set<String> kept = new LinkedHashSet<>();
+    Set<Isbn> kept = new LinkedHashSet<>();
     if (before != null && after != null && !sameDetails(before, after)) {
       kept.addAll(afterIsbns);
       kept.retainAll(beforeIsbns);
@@ -66,7 +66,7 @@ public record AuthorPublicationsChanged(
         && Objects.equals(a.email(), b.email());
   }
 
-  private static Set<String> orderedCopy(Set<String> values) {
+  private static Set<Isbn> orderedCopy(Set<Isbn> values) {
     return values == null ? Set.of() : Collections.unmodifiableSet(new LinkedHashSet<>(values));
   }
 }

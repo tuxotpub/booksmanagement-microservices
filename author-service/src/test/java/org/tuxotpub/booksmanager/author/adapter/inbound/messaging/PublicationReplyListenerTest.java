@@ -1,7 +1,11 @@
 package org.tuxotpub.booksmanager.author.adapter.inbound.messaging;
 
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.tuxotpub.booksmanager.author.domain.TestPublications.isbns;
+import static org.tuxotpub.booksmanager.author.domain.TestPublications.publication;
+import static org.tuxotpub.booksmanager.author.domain.TestPublications.sameStates;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
@@ -12,7 +16,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.tuxotpub.booksmanager.author.application.port.inbound.PublicationSyncUseCase;
-import org.tuxotpub.booksmanager.author.domain.Publication;
+import org.tuxotpub.booksmanager.author.domain.Isni;
 import tools.jackson.databind.json.JsonMapper;
 
 @ExtendWith(MockitoExtension.class)
@@ -49,10 +53,10 @@ class PublicationReplyListenerTest {
                     .formatted(A1)));
     verify(publicationSync)
         .onAuthorPublicationsConfirmed(
-            A1,
-            Set.of(
-                new Publication("isbn1", "Title1", null, LocalDate.of(2020, 1, 2), "book"),
-                new Publication("isbn2")));
+            eq(new Isni(A1)),
+            sameStates(
+                publication("isbn1", "Title1", null, LocalDate.of(2020, 1, 2), "book"),
+                publication("isbn2", null)));
   }
 
   @Test
@@ -62,7 +66,7 @@ class PublicationReplyListenerTest {
             record(
                 "AuthorPublicationsRejected",
                 "{\"isni\":\"" + A1 + "\",\"rejectedIsbns\":[\"isbn404\"]}"));
-    verify(publicationSync).onAuthorPublicationsRejected(A1, Set.of("isbn404"));
+    verify(publicationSync).onAuthorPublicationsRejected(new Isni(A1), isbns("isbn404"));
   }
 
   @Test
@@ -73,7 +77,7 @@ class PublicationReplyListenerTest {
                 "AuthorPublicationsConfirmed",
                 "{\"isni\":\"" + A1 + "\",\"confirmedIsbns\":[\"isbn1\"]}"));
     verify(publicationSync)
-        .onAuthorPublicationsConfirmed(A1, Set.of(new Publication("isbn1")));
+        .onAuthorPublicationsConfirmed(eq(new Isni(A1)), sameStates(publication("isbn1", null)));
   }
 
   @Test
@@ -84,14 +88,14 @@ class PublicationReplyListenerTest {
                 "AuthorPublicationsConfirmed",
                 "{\"isni\":\"" + A1 + "\",\"publications\":[{\"isbn\":\"isbn1\"}]}"));
     verify(publicationSync)
-        .onAuthorPublicationsConfirmed(A1, Set.of(new Publication("isbn1")));
+        .onAuthorPublicationsConfirmed(eq(new Isni(A1)), sameStates(publication("isbn1", null)));
   }
 
   @Test
   void missingRejectedListMeansNoRejection() {
     new PublicationReplyListener(publicationSync, jsonMapper)
         .onMessage(record("AuthorPublicationsRejected", "{\"isni\":\"" + A1 + "\"}"));
-    verify(publicationSync).onAuthorPublicationsRejected(A1, Set.of());
+    verify(publicationSync).onAuthorPublicationsRejected(new Isni(A1), Set.of());
   }
 
   @Test

@@ -4,10 +4,15 @@
 [cols="1,4",options="header"]
 |===
 | Term | Definition
+| Bounded context | DDD: the border within which a model is valid; here one service with its own database.
+| Aggregate (root) | DDD: objects that are loaded, changed and saved as one unit; the root is the only entry point. Here `Author` and `Publication`.
+| Entity | DDD: an object with an identity that stays the same while its state changes, equal by its key. Here the references inside an aggregate. Not the same as a *JPA entity* (`AuthorEntity`), which maps a table in the persistence adapter.
+| Value object | DDD: an immutable value without an identity, equal by its content. Here `Isni` and `Isbn`.
+| Domain event | DDD: a fact that happened in the domain, for example `AuthorPublicationsChanged`; drives the saga.
 | Author | Person who wrote publications (ISNI, name, surname, email); aggregate of author-service. Data only, no login.
 | ISNI / ISBN | Public keys of authors / publications; the only identifiers outside a service (database ids stay inside).
 | Publication | Book (ISBN, title, description, release date, type); aggregate of publication-service. REST paths `/api/books` (catalog), `/api/admin/books` (administration).
-| Reference | Public key of the other side's aggregate plus a read-only copy of its details, stored in one's own child table (`author_publication`, `publication_author`).
+| Reference | Entity inside an aggregate (`PublicationReference`, `AuthorReference`): public key of the other side's aggregate, a read-only copy of its details and a status (`PENDING` / `CONFIRMED`), stored in one's own child table (`author_publication`, `publication_author`).
 | PENDING / CONFIRMED | Status of a reference: added by a client and not yet confirmed by the other service / confirmed.
 | Saga | Sequence of local transactions in both services that settles a reference (confirm) or undoes it (compensation).
 | Compensation | Removal of a still-pending reference after the other service rejected it.

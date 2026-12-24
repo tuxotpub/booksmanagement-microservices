@@ -8,118 +8,115 @@ import java.time.LocalDate
  * [id] is the technical (database) id and never leaves this service; clients and author-service know a publication
  * by its [isbn] (set on creation, immutable).
  *
- * Authors are owned by author-service; a publication holds a copy of each referenced one ([Author]: ISNI + details).
- * A reference added by a client stays [ReferenceStatus.PENDING] (in [pendingAuthorIsnis]) until author-service
- * confirms it (saga, which also replaces the client's copy of the details by author-service's); if author-service
+ * Authors are owned by author-service; a publication holds an [AuthorReference] (ISNI, copy of the details, status) to
+ * each. A reference added by a client stays [ReferenceStatus.PENDING] until author-service confirms it (saga, which also replaces the client's copy of the details by author-service's); if author-service
  * rejects it, it is removed again.
+ *
+ * An entity, not a value: two publications are equal if they have the same ISBN, whatever their other state. Compare
+ * the state with [hasSameStateAs]. Every change returns a new instance.
  */
-data class Publication(
+class Publication(
     val id: Long? = null,
-    val isbn: String,
+    val isbn: Isbn,
     val title: String? = null,
     val description: String? = null,
     val releaseDate: LocalDate? = null,
     val type: String? = null,
-    /** All referenced authors, pending or confirmed, at most one per ISNI. */
-    val authors: Set<Author> = emptySet(),
-    /** The references still awaiting author-service's confirmation (subset of [authorIsnis]). */
-    val pendingAuthorIsnis: Set<String> = emptySet()
+    /** All references, pending or confirmed, one per ISNI; none by default. */
+    val authors: Set<AuthorReference> = emptySet()
 ) {
-    init {
-        require(authors.size == authorIsnis.size) {
-            "Authors referenced twice: ${authors.groupBy {
-                it.isni
-            }.filterValues { it.size > 1 }.keys}"
-        }
-        require(authorIsnis.containsAll(pendingAuthorIsnis)) {
-            "Pending authors ${pendingAuthorIsnis - authorIsnis} are not referenced"
-        }
-    }
-
     /** The ISNIs of the referenced authors, pending or confirmed (order kept). */
-    val authorIsnis: Set<String> get() = authors.mapTo(LinkedHashSet()) { it.isni }
-
-    /** Status of a referenced author (call only for ISNIs in [authorIsnis]). */
-    fun statusOf(isni: String): ReferenceStatus =
-        if (isni in pendingAuthorIsnis) ReferenceStatus.PENDING else ReferenceStatus.CONFIRMED
+    val authorIsnis: Set<Isni> get() = authors.mapTo(LinkedHashSet()) { it.isni }
 
     /**
      * Adds a confirmed reference, or confirms a pending one (author-service linked it); a known author gets the
      * details of [author]. Idempotent.
      */
-    fun addAuthor(author: Author): Publication {
+    fun addAuthor(author: AuthorReference): Publication {
         val byIsni = authors.associateByTo(LinkedHashMap()) { it.isni }
-        byIsni[author.isni] = merged(byIsni[author.isni], author)
-        return copy(
-            authors = LinkedHashSet(byIsni.values),
-            pendingAuthorIsnis =
-                pendingAuthorIsnis - author.isni
-        )
+        val updated = byIsni[author.isni]?.withDetailsOf(author) ?: author
+        byIsni[author.isni] = updated.confirmed()
+        return withAuthors(byIsni.values)
     }
 
-    fun removeAuthor(isni: String): Publication = copy(
-        authors = authors.filterTo(LinkedHashSet()) { it.isni != isni },
-        pendingAuthorIsnis =
-            pendingAuthorIsnis - isni
-    )
+    fun removeAuthor(isni: Isni): Publication = withAuthors(authors.filter { it.isni != isni })
 
     /**
      * author-service's current details of an author: replaces the copy if the author is referenced (its status is
      * kept), otherwise changes nothing.
      */
-    fun refreshAuthor(author: Author): Publication = copy(authors = replaced(listOf(author)))
+    fun refreshAuthor(author: AuthorReference): Publication =
+        withAuthors(authors.map { if (it == author) it.withDetailsOf(author) else it })
 
-    /** Saga confirmation: those of [confirmed] that are pending become confirmed; the referenced ones get their details. */
-    fun confirmAuthors(confirmed: Collection<Author>): Publication = copy(
-        authors = replaced(confirmed),
-        pendingAuthorIsnis =
-            pendingAuthorIsnis - confirmed.mapTo(HashSet()) { it.isni }
-    )
-
-    /** Saga compensation: removes those of [isnis] that are still pending; confirmed ones are kept. */
-    fun rejectAuthors(isnis: Set<String>): Publication {
-        val rejected = pendingAuthorIsnis intersect isnis
-        return copy(
-            authors = authors.filterTo(LinkedHashSet()) {
-                it.isni !in rejected
-            },
-            pendingAuthorIsnis =
-                pendingAuthorIsnis - rejected
-        )
-    }
-
-    /**
-     * This publication as requested by a client, applied over [current] (null for a new publication): references
-     * not in [current] are pending with the client's details; kept ones keep their status and their stored details
-     * (author-service's, not the client's to change). Pending state in this object itself is ignored.
-     * The identity ([id], [isbn]) is kept from [current].
-     */
-    fun requestedOver(current: Publication?): Publication {
-        val known = current?.authors.orEmpty().associateBy { it.isni }
-        val stillPending = current?.pendingAuthorIsnis.orEmpty()
-        return copy(
-            id = current?.id,
-            isbn = current?.isbn ?: isbn,
-            authors = authors.mapTo(LinkedHashSet()) { known[it.isni] ?: it },
-            pendingAuthorIsnis = authorIsnis.filterTo(LinkedHashSet()) {
-                it !in known ||
-                    it in stillPending
+    /** Saga confirmation: those of [confirmed] that are referenced become confirmed and get their details. */
+    fun confirmAuthors(confirmed: Collection<AuthorReference>): Publication {
+        val updates = confirmed.associateBy { it.isni }
+        return withAuthors(
+            authors.map { stored ->
+                updates[stored.isni]?.let { stored.withDetailsOf(it).confirmed() } ?: stored
             }
         )
     }
 
-    /** [authors] with those also in [updates] replaced by them (an author without details doesn't replace). */
-    private fun replaced(updates: Collection<Author>): Set<Author> {
-        val byIsni = updates.associateBy { it.isni }
-        return authors.mapTo(LinkedHashSet()) { merged(it, byIsni[it.isni]) }
+    /** Saga compensation: removes those of [isnis] that are still pending; confirmed ones are kept. */
+    fun rejectAuthors(isnis: Set<Isni>): Publication =
+        withAuthors(authors.filterNot { it.isPending && it.isni in isnis })
+
+    /**
+     * This publication as requested by a client, applied over the stored publication [current]: references
+     * not in [current] are pending with the client's details; kept ones keep their status and their stored details
+     * (author-service's, not the client's to change). The status in this object itself is ignored.
+     * The identity ([id], [isbn]) is kept from [current].
+     */
+    fun requestedOver(current: Publication): Publication {
+        val known = current.authors.associateBy { it.isni }
+        return Publication(
+            id = current.id,
+            isbn = current.isbn,
+            title = title,
+            description = description,
+            releaseDate = releaseDate,
+            type = type,
+            authors = authors.mapTo(LinkedHashSet()) { known[it.isni] ?: it.pending() }
+        )
     }
 
-    private companion object {
-        /** [update] over [stored]: an update without details (only its ISNI, e.g. from an older version) keeps the stored ones. */
-        fun merged(stored: Author?, update: Author?): Author = when {
-            update == null -> checkNotNull(stored)
-            stored != null && update.name == null -> stored
-            else -> update
-        }
+    /**
+     * Whether all properties are equal, not only the ISBN, and the references have the same state (their order is
+     * ignored).
+     */
+    fun hasSameStateAs(other: Publication): Boolean = id == other.id &&
+        isbn == other.isbn &&
+        title == other.title &&
+        description == other.description &&
+        releaseDate == other.releaseDate &&
+        type == other.type &&
+        hasSameAuthorsAs(other)
+
+    /** Not `authors == other.authors`: that compares only the ISNIs. */
+    private fun hasSameAuthorsAs(other: Publication): Boolean {
+        val others = other.authors.associateBy { it.isni }
+        return authors.size == others.size &&
+            authors.all { author -> others[author.isni]?.hasSameStateAs(author) == true }
     }
+
+    /** Same publication: same ISBN. */
+    override fun equals(other: Any?): Boolean =
+        this === other || (other is Publication && isbn == other.isbn)
+
+    override fun hashCode(): Int = isbn.hashCode()
+
+    override fun toString(): String =
+        "Publication(id=$id, isbn=$isbn, title=$title, description=$description, " +
+            "releaseDate=$releaseDate, type=$type, authors=$authors)"
+
+    private fun withAuthors(authors: Collection<AuthorReference>): Publication = Publication(
+        id = id,
+        isbn = isbn,
+        title = title,
+        description = description,
+        releaseDate = releaseDate,
+        type = type,
+        authors = LinkedHashSet(authors)
+    )
 }

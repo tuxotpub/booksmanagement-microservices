@@ -2,6 +2,7 @@ package org.tuxotpub.booksmanager.author.adapter.outbound.messaging;
 
 import java.util.Comparator;
 import java.util.List;
+import org.tuxotpub.booksmanager.author.domain.Isni;
 import org.tuxotpub.booksmanager.author.domain.PublicationAuthorsConfirmed;
 
 /**
@@ -21,8 +22,8 @@ public record PublicationAuthorsConfirmedMessage(
   /** Converts the event, sorted by ISNI. */
   public static PublicationAuthorsConfirmedMessage of(PublicationAuthorsConfirmed event) {
     return new PublicationAuthorsConfirmedMessage(
-        event.publicationIsbn(),
-        event.authorIsnis().stream().sorted().toList(),
+        event.publicationIsbn().value(),
+        event.authorIsnis().stream().map(Isni::value).sorted().toList(),
         event.authors().stream()
             .map(AuthorDetailsMessage::of)
             .sorted(Comparator.comparing(AuthorDetailsMessage::isni))

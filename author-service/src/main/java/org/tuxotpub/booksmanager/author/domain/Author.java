@@ -1,15 +1,19 @@
 package org.tuxotpub.booksmanager.author.domain;
 
 import java.util.Collection;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
+import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.EqualsAndHashCode;
+import lombok.Getter;
+import lombok.ToString;
+import lombok.experimental.Accessors;
 
 /**
  * Author aggregate (domain model, framework-free, immutable).
@@ -17,209 +21,161 @@ import java.util.stream.Collectors;
  * <p>{@code id} is the technical (database) id and never leaves this service; clients and
  * publication-service know an author by its {@code isni} (ISNI, set on creation, immutable).
  *
- * <p>Publications are owned by publication-service; an author holds a copy of each referenced one
- * ({@link Publication}: ISBN + details). A reference added by a client stays {@link
- * ReferenceStatus#PENDING} (in {@code pendingPublicationIsbns}) until publication-service confirms
- * it (saga, which also replaces the client's copy of the details by publication-service's); if
- * publication-service rejects it, it is removed again.
+ * <p>Publications are owned by publication-service; an author holds a {@link PublicationReference}
+ * (ISBN, copy of the details, status) to each. A reference added by a client stays {@link
+ * ReferenceStatus#PENDING} until publication-service confirms it (saga, which also replaces the
+ * client's copy of the details by publication-service's); if publication-service rejects it, it is
+ * removed again.
  *
- * @param publications all referenced publications, pending or confirmed, at most one per ISBN (the
- *     first wins; insertion order kept)
- * @param pendingPublicationIsbns the references still awaiting publication-service's confirmation
- *     (subset of the ISBNs of {@code publications})
+ * <p>An entity, not a value: two authors are equal if they have the same ISNI, whatever their other
+ * state. Compare the state with {@link #hasSameStateAs}. Every change returns a new instance. Only
+ * the builder creates one from outside ({@code Author.builder().isni(isni)….build()}).
  */
-public record Author(
-    Long id,
-    String isni,
-    String name,
-    String surname,
-    String email,
-    Set<Publication> publications,
-    Set<String> pendingPublicationIsbns) {
+@Builder
+@AllArgsConstructor(access = AccessLevel.PRIVATE)
+@Getter
+@Accessors(fluent = true)
+@EqualsAndHashCode(onlyExplicitlyIncluded = true)
+@ToString
+public final class Author {
 
-  /** Requires the ISNI, copies the references and checks that every pending ISBN is referenced. */
-  public Author {
-    Objects.requireNonNull(isni, "isni");
-    publications = byIsbn(publications);
-    pendingPublicationIsbns = orderedCopy(pendingPublicationIsbns);
-    Set<String> isbns = isbns(publications);
-    if (!isbns.containsAll(pendingPublicationIsbns)) {
-      throw new IllegalArgumentException(
-          "Pending publications " + minus(pendingPublicationIsbns, isbns) + " are not referenced");
-    }
-  }
+  /** The database id, null if not stored yet. */
+  private final Long id;
 
-  /** An author without pending references. */
-  public Author(
-      Long id,
-      String isni,
-      String name,
-      String surname,
-      String email,
-      Set<Publication> publications) {
-    this(id, isni, name, surname, email, publications, Set.of());
-  }
+  /** The public key, the only field compared by {@code equals}. */
+  @EqualsAndHashCode.Include
+  private final Isni isni;
 
-  /** An author with nothing but its ISNI. */
-  public Author(String isni) {
-    this(null, isni, null, null, null, Set.of(), Set.of());
-  }
+  private final String name;
+  private final String surname;
+  private final String email;
+
+  /** All references, pending or confirmed, one per ISBN; none by default. */
+  @Builder.Default
+  private final Set<PublicationReference> publications = Set.of();
 
   /** The ISBNs of the referenced publications, pending or confirmed (order kept). */
-  public Set<String> publicationIsbns() {
-    return isbns(publications);
+  public Set<Isbn> publicationIsbns() {
+    return publications.stream()
+        .map(PublicationReference::isbn)
+        .collect(Collectors.toCollection(LinkedHashSet::new));
   }
 
   /** A copy with the given database id. */
   public Author withId(Long id) {
-    return new Author(id, isni, name, surname, email, publications, pendingPublicationIsbns);
-  }
-
-  /** A copy in which exactly the given references are pending. */
-  public Author withPendingPublicationIsbns(Set<String> pendingPublicationIsbns) {
-    return new Author(id, isni, name, surname, email, publications, pendingPublicationIsbns);
-  }
-
-  /** Status of a referenced publication (call only for ISBNs in {@link #publicationIsbns()}). */
-  public ReferenceStatus statusOf(String isbn) {
-    return pendingPublicationIsbns.contains(isbn)
-        ? ReferenceStatus.PENDING
-        : ReferenceStatus.CONFIRMED;
+    return new Author(id, isni, name, surname, email, publications);
   }
 
   /**
    * Adds a confirmed reference, or confirms a pending one (publication-service linked it); a known
    * publication gets the details of {@code publication}. Idempotent.
    */
-  public Author addPublication(Publication publication) {
-    Map<String, Publication> result = toMap(publications);
-    result.put(publication.isbn(), merged(result.get(publication.isbn()), publication));
-    return withReferences(
-        result.values(), minus(pendingPublicationIsbns, Set.of(publication.isbn())));
+  public Author addPublication(PublicationReference publication) {
+    Map<Isbn, PublicationReference> result = byIsbn(publications);
+    PublicationReference stored = result.get(publication.isbn());
+    PublicationReference updated = stored == null ? publication : stored.withDetailsOf(publication);
+    result.put(publication.isbn(), updated.confirmed());
+    return withPublications(result.values());
   }
 
   /** A copy without the reference to the given publication. */
-  public Author removePublication(String isbn) {
-    Map<String, Publication> result = toMap(publications);
-    result.remove(isbn);
-    return withReferences(result.values(), minus(pendingPublicationIsbns, Set.of(isbn)));
+  public Author removePublication(Isbn isbn) {
+    return withPublications(
+        publications.stream().filter(publication -> !publication.isbn().equals(isbn)).toList());
   }
 
   /**
    * Takes over publication-service's current details of a publication: replaces the copy if the
    * publication is referenced (its status is kept), otherwise changes nothing.
    */
-  public Author refreshPublication(Publication publication) {
-    return withReferences(replaced(List.of(publication)), pendingPublicationIsbns);
+  public Author refreshPublication(PublicationReference publication) {
+    return withPublications(
+        publications.stream()
+            .map(stored -> stored.equals(publication) ? stored.withDetailsOf(publication) : stored)
+            .toList());
   }
 
   /**
-   * Saga confirmation: those of {@code confirmed} that are pending become confirmed; the referenced
-   * ones get their details (publication-service's own).
+   * Saga confirmation: those of {@code confirmed} that are referenced become confirmed and get
+   * their details (publication-service's own).
    */
-  public Author confirmPublications(Collection<Publication> confirmed) {
-    Set<String> isbns = isbns(confirmed);
-    return withReferences(replaced(confirmed), minus(pendingPublicationIsbns, isbns));
+  public Author confirmPublications(Collection<PublicationReference> confirmed) {
+    Map<Isbn, PublicationReference> updates = byIsbn(confirmed);
+    return withPublications(
+        publications.stream()
+            .map(stored -> {
+              PublicationReference update = updates.get(stored.isbn());
+              return update == null ? stored : stored.withDetailsOf(update).confirmed();
+            })
+            .toList());
   }
 
   /**
    * Saga compensation: removes those of {@code isbns} that are still pending; confirmed ones are
    * kept.
    */
-  public Author rejectPublications(Set<String> isbns) {
-    Set<String> rejected =
-        pendingPublicationIsbns.stream()
-            .filter(isbns::contains)
-            .collect(Collectors.toCollection(LinkedHashSet::new));
-    Map<String, Publication> result = toMap(publications);
-    result.keySet().removeAll(rejected);
-    return withReferences(result.values(), minus(pendingPublicationIsbns, rejected));
+  public Author rejectPublications(Set<Isbn> isbns) {
+    return withPublications(
+        publications.stream()
+            .filter(publication ->
+                !publication.isPending() || !isbns.contains(publication.isbn()))
+            .toList());
   }
 
   /**
-   * This author as requested by a client, applied over {@code current} (null for a new author):
+   * This author as requested by a client, applied over the stored author {@code current}:
    * references not in {@code current} are pending with the client's details; kept ones keep their
-   * status and their stored details (publication-service's, not the client's to change). Pending
-   * state in this object itself is ignored. The identity ({@code id}, {@code isni}) is not the
-   * client's to set: it is kept from {@code current}.
+   * status and their stored details (publication-service's, not the client's to change). The status
+   * in this object itself is ignored. The identity ({@code id}, {@code isni}) is not the client's
+   * to set: it is kept from {@code current}.
    */
   public Author requestedOver(Author current) {
-    Map<String, Publication> known = current == null ? Map.of() : toMap(current.publications);
-    Set<String> stillPending = current == null ? Set.of() : current.pendingPublicationIsbns;
-    Set<Publication> requested =
-        publications.stream()
-            .map(publication -> known.getOrDefault(publication.isbn(), publication))
+    Map<Isbn, PublicationReference> known = byIsbn(current.publications);
+    Set<PublicationReference> requested = publications.stream()
+            .map(publication -> known.getOrDefault(publication.isbn(), publication.pending()))
             .collect(Collectors.toCollection(LinkedHashSet::new));
-    Set<String> pending =
-        publicationIsbns().stream()
-            .filter(isbn -> !known.containsKey(isbn) || stillPending.contains(isbn))
-            .collect(Collectors.toCollection(LinkedHashSet::new));
-    return new Author(
-        current == null ? null : current.id,
-        current == null ? isni : current.isni,
-        name,
-        surname,
-        email,
-        requested,
-        pending);
+    return builder()
+        .id(current.id)
+        .isni(current.isni)
+        .name(name)
+        .surname(surname)
+        .email(email)
+        .publications(requested)
+        .build();
   }
 
   /**
-   * {@link #publications} with those also in {@code updates} replaced by them (a publication
-   * without details doesn't replace).
+   * Whether all fields are equal, not only the ISNI, and the references have the same state (their
+   * order is ignored).
    */
-  private Set<Publication> replaced(Collection<Publication> updates) {
-    Map<String, Publication> byIsbn = toMap(updates);
-    UnaryOperator<Publication> replace =
-        publication -> merged(publication, byIsbn.get(publication.isbn()));
-    return publications.stream().map(replace).collect(Collectors.toCollection(LinkedHashSet::new));
+  public boolean hasSameStateAs(Author other) {
+    return Objects.equals(id, other.id)
+        && isni.equals(other.isni)
+        && Objects.equals(name, other.name)
+        && Objects.equals(surname, other.surname)
+        && Objects.equals(email, other.email)
+        && hasSamePublicationsAs(other);
   }
 
-  /**
-   * {@code update} over {@code stored}: an update without details (only its ISBN, e.g. from a
-   * message of an older version) keeps the stored details.
-   */
-  private static Publication merged(Publication stored, Publication update) {
-    if (update == null) {
-      return stored;
-    }
-    if (stored != null && update.title() == null) {
-      return stored;
-    }
-    return update;
+  /** Not {@code publications.equals}: that compares only the ISBNs. */
+  private boolean hasSamePublicationsAs(Author other) {
+    Map<Isbn, PublicationReference> others = byIsbn(other.publications);
+    return publications.size() == others.size()
+        && publications.stream()
+            .allMatch(publication -> {
+              PublicationReference match = others.get(publication.isbn());
+              return match != null && publication.hasSameStateAs(match);
+            });
   }
 
-  private Author withReferences(
-      Collection<Publication> publications, Set<String> pendingPublicationIsbns) {
-    return new Author(
-        id, isni, name, surname, email, new LinkedHashSet<>(publications), pendingPublicationIsbns);
+  private Author withPublications(Collection<PublicationReference> publications) {
+    return new Author(id, isni, name, surname, email, new LinkedHashSet<>(publications));
   }
 
-  private static Map<String, Publication> toMap(Collection<Publication> publications) {
-    Map<String, Publication> result = new LinkedHashMap<>();
-    if (publications != null) {
-      publications.forEach(publication -> result.putIfAbsent(publication.isbn(), publication));
-    }
-    return result;
-  }
-
-  private static Set<Publication> byIsbn(Collection<Publication> publications) {
-    return Collections.unmodifiableSet(new LinkedHashSet<>(toMap(publications).values()));
-  }
-
-  private static Set<String> isbns(Collection<Publication> publications) {
-    return publications.stream()
-        .map(Publication::isbn)
-        .collect(Collectors.toCollection(LinkedHashSet::new));
-  }
-
-  private static Set<String> orderedCopy(Collection<String> values) {
-    return values == null ? Set.of() : Collections.unmodifiableSet(new LinkedHashSet<>(values));
-  }
-
-  private static Set<String> minus(Set<String> set, Collection<String> values) {
-    Set<String> result = new LinkedHashSet<>(set);
-    result.removeAll(values);
+  private static Map<Isbn, PublicationReference> byIsbn(
+      Collection<PublicationReference> publications) {
+    Map<Isbn, PublicationReference> result = new LinkedHashMap<>();
+    publications.forEach(publication -> result.putIfAbsent(publication.isbn(), publication));
     return result;
   }
 }

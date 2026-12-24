@@ -10,6 +10,8 @@ import org.tuxotpub.booksmanager.common.paging.PageQuery
 import org.tuxotpub.booksmanager.common.paging.PageResult
 import org.tuxotpub.booksmanager.common.paging.SortOrder
 import org.tuxotpub.booksmanager.publication.application.port.outbound.PublicationRepositoryPort
+import org.tuxotpub.booksmanager.publication.domain.Isbn
+import org.tuxotpub.booksmanager.publication.domain.Isni
 import org.tuxotpub.booksmanager.publication.domain.Publication
 
 /** Outbound adapter: implements [PublicationRepositoryPort] with JPA. */
@@ -34,16 +36,14 @@ class PublicationPersistenceAdapter(
     override fun findAll(query: PageQuery): PageResult<Publication> =
         page(jpaRepository.findAllBy(query.toPageable()))
 
-    override fun findByIsbn(isbn: String): Publication? = jpaRepository.findByIsbn(isbn)?.let {
+    override fun findByIsbn(isbn: Isbn): Publication? = jpaRepository.findByIsbn(isbn.value)?.let {
         withReferences(listOf(it)).single()
     }
 
-    override fun findByAuthorIsni(isni: String, query: PageQuery): PageResult<Publication> =
-        page(jpaRepository.findByAuthorsAuthorIsni(isni, query.toPageable()))
+    override fun findByAuthorIsni(isni: Isni, query: PageQuery): PageResult<Publication> =
+        page(jpaRepository.findByAuthorsAuthorIsni(isni.value, query.toPageable()))
 
-    override fun existsByIsbn(isbn: String): Boolean = jpaRepository.existsByIsbn(isbn)
-
-    override fun deleteByIsbn(isbn: String) = jpaRepository.deleteByIsbn(isbn)
+    override fun deleteByIsbn(isbn: Isbn) = jpaRepository.deleteByIsbn(isbn.value)
 
     private fun page(rows: Page<PublicationRow>) = PageResult(
         withReferences(rows.content),

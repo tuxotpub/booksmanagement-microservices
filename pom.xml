@@ -45,6 +45,7 @@
 		<spring-boot-admin.version>4.1.6</spring-boot-admin.version>
 		<mockito-kotlin.version>6.4.0</mockito-kotlin.version>
 		<mapstruct.version>1.6.3</mapstruct.version>
+		<lombok-mapstruct-binding.version>0.2.0</lombok-mapstruct-binding.version>
 		<playwright.version>1.65.2</playwright.version>
 		<archunit.version>1.5.1</archunit.version>
 		<jacoco.version>0.8.16</jacoco.version>
@@ -110,6 +111,11 @@
 				<groupId>org.mapstruct</groupId>
 				<artifactId>mapstruct-processor</artifactId>
 				<version>${mapstruct.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>org.projectlombok</groupId>
+				<artifactId>lombok-mapstruct-binding</artifactId>
+				<version>${lombok-mapstruct-binding.version}</version>
 			</dependency>
 			<dependency>
 				<groupId>com.microsoft.playwright</groupId>

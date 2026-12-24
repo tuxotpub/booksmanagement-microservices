@@ -2,6 +2,7 @@ package org.tuxotpub.booksmanager.author.adapter.outbound.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.tuxotpub.booksmanager.author.domain.TestAuthors.pendingIsbns;
 import static org.tuxotpub.booksmanager.author.domain.TestPublications.publication;
 import static org.tuxotpub.booksmanager.author.domain.TestPublications.publications;
 
@@ -12,7 +13,8 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.tuxotpub.booksmanager.author.domain.Author;
-import org.tuxotpub.booksmanager.author.domain.Publication;
+import org.tuxotpub.booksmanager.author.domain.Isni;
+import org.tuxotpub.booksmanager.author.domain.PublicationReference;
 import org.tuxotpub.booksmanager.author.domain.ReferenceStatus;
 
 class AuthorEntityMapperTest {
@@ -33,7 +35,7 @@ class AuthorEntityMapperTest {
     return mapper.updateFrom(entity, author);
   }
 
-  private static Set<Publication> ordered(String... isbns) {
+  private static Set<PublicationReference> ordered(String... isbns) {
     return publications(isbns);
   }
 
@@ -48,7 +50,14 @@ class AuthorEntityMapperTest {
   void newEntityFromDomain_setsBackReferences() {
     AuthorEntity entity =
         updateFrom(
-            new AuthorEntity(), new Author(null, ISNI, "n", "s", "e@test.com", ordered("a", "b")));
+            new AuthorEntity(),
+            Author.builder()
+                .isni(new Isni(ISNI))
+                .name("n")
+                .surname("s")
+                .email("e@test.com")
+                .publications(ordered("a", "b"))
+                .build());
 
     assertThat(entity.getId()).isNull();
     assertThat(entity.getIsni()).isEqualTo(ISNI);
@@ -71,20 +80,25 @@ class AuthorEntityMapperTest {
     AuthorEntity entity =
         updateFrom(
             new AuthorEntity(),
-            new Author(null, ISNI, "old", null, "old@test.com", ordered("a", "b", "c")));
+            Author.builder()
+                .isni(new Isni(ISNI))
+                .name("old")
+                .email("old@test.com")
+                .publications(ordered("a", "b", "c"))
+                .build());
     final Set<AuthorPublicationEntity> collection = entity.getPublications();
     AuthorPublicationEntity kept = reference(entity, "b");
 
-    Publication renamed = new Publication("b", "renamed", null, null, null);
+    PublicationReference renamed = publication("b", "renamed");
     updateFrom(
         entity,
-        new Author(
-            1L,
-            ISNI,
-            "new",
-            null,
-            "new@test.com",
-            new LinkedHashSet<>(List.of(renamed, publication("d")))));
+        Author.builder()
+            .id(1L)
+            .isni(new Isni(ISNI))
+            .name("new")
+            .email("new@test.com")
+            .publications(new LinkedHashSet<>(List.of(renamed, publication("d"))))
+            .build());
 
     assertThat(entity.getName()).isEqualTo("new");
     assertThat(kept.getTitle()).isEqualTo("renamed"); // details updated in place
@@ -102,11 +116,26 @@ class AuthorEntityMapperTest {
   void toDomain_ofAnEntity() {
     AuthorEntity entity =
         updateFrom(
-            new AuthorEntity(), new Author(null, ISNI, "n", "s", "e@test.com", ordered("e", "f")));
+            new AuthorEntity(),
+            Author.builder()
+                .isni(new Isni(ISNI))
+                .name("n")
+                .surname("s")
+                .email("e@test.com")
+                .publications(ordered("e", "f"))
+                .build());
     entity.setId(3L);
 
     assertThat(toDomain(entity))
-        .isEqualTo(new Author(3L, ISNI, "n", "s", "e@test.com", publications("e", "f")));
+        .usingRecursiveComparison()
+        .isEqualTo(Author.builder()
+            .id(3L)
+            .isni(new Isni(ISNI))
+            .name("n")
+            .surname("s")
+            .email("e@test.com")
+            .publications(publications("e", "f"))
+            .build());
   }
 
   @Test
@@ -114,7 +143,11 @@ class AuthorEntityMapperTest {
     AuthorEntity entity =
         updateFrom(
             new AuthorEntity(),
-            new Author(null, "i", null, null, null, ordered("a", "b"), Set.of("b")));
+            Author.builder()
+                .isni(new Isni("i"))
+                .publications(
+                    new LinkedHashSet<>(List.of(publication("a"), publication("b").pending())))
+                .build());
     assertThat(
             entity.getPublications().stream()
                 .collect(
@@ -123,14 +156,16 @@ class AuthorEntityMapperTest {
                         AuthorPublicationEntity::getStatus)))
         .containsEntry("a", ReferenceStatus.CONFIRMED)
         .containsEntry("b", ReferenceStatus.PENDING);
-    assertThat(toDomain(entity).pendingPublicationIsbns()).containsExactly("b");
+    assertThat(pendingIsbns(toDomain(entity))).containsExactly("b");
 
     AuthorPublicationEntity row = reference(entity, "b");
-    updateFrom(entity, new Author(null, "i", null, null, null, ordered("a", "b"))); // confirmed
+    // confirmed
+    updateFrom(
+        entity, Author.builder().isni(new Isni("i")).publications(ordered("a", "b")).build());
 
     assertThat(entity.getPublications()).contains(row); // same row, only its status changed
     assertThat(row.getStatus()).isEqualTo(ReferenceStatus.CONFIRMED);
-    assertThat(toDomain(entity).pendingPublicationIsbns()).isEmpty();
+    assertThat(pendingIsbns(toDomain(entity))).isEmpty();
   }
 
   @Test
@@ -151,15 +186,17 @@ class AuthorEntityMapperTest {
     Author author = toDomain(new AuthorRow(1L, ISNI, "name", "surname", "a@b.c"), references);
 
     assertThat(author)
+        .usingRecursiveComparison()
         .isEqualTo(
-            new Author(
-                1L,
-                ISNI,
-                "name",
-                "surname",
-                "a@b.c",
-                Set.of(publication("isbn-1"), new Publication("isbn-2")),
-                Set.of("isbn-2")));
+            Author.builder()
+                .id(1L)
+                .isni(new Isni(ISNI))
+                .name("name")
+                .surname("surname")
+                .email("a@b.c")
+                .publications(
+                    Set.of(publication("isbn-1"), publication("isbn-2", null).pending()))
+                .build());
   }
 
   @Test

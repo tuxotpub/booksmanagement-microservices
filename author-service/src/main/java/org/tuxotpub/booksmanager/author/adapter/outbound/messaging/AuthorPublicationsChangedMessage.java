@@ -2,6 +2,7 @@ package org.tuxotpub.booksmanager.author.adapter.outbound.messaging;
 
 import java.util.List;
 import org.tuxotpub.booksmanager.author.domain.AuthorPublicationsChanged;
+import org.tuxotpub.booksmanager.author.domain.Isbn;
 
 /**
  * Wire format (JSON) of {@link AuthorPublicationsChanged} on topic {@code author.events}: the
@@ -29,12 +30,12 @@ public record AuthorPublicationsChangedMessage(
   /** Converts the event, with sorted ISBNs. */
   public static AuthorPublicationsChangedMessage of(AuthorPublicationsChanged event) {
     return new AuthorPublicationsChangedMessage(
-        event.authorIsni(),
+        event.authorIsni().value(),
         event.name(),
         event.surname(),
         event.email(),
-        event.addedPublicationIsbns().stream().sorted().toList(),
-        event.removedPublicationIsbns().stream().sorted().toList(),
-        event.keptPublicationIsbns().stream().sorted().toList());
+        event.addedPublicationIsbns().stream().map(Isbn::value).sorted().toList(),
+        event.removedPublicationIsbns().stream().map(Isbn::value).sorted().toList(),
+        event.keptPublicationIsbns().stream().map(Isbn::value).sorted().toList());
   }
 }

@@ -11,17 +11,19 @@ Arguments: $ARGUMENTS
 Work through every step and tick it off. Paths are relative to the service (`author-service` Java with MapStruct, or
 `publication-service` Kotlin with extension functions). Package root: `org/tuxotpub/booksmanager/<author|publication>/`.
 
-1. **Domain:** `domain/<Aggregate>` (record / data class). Java: add a `with<Field>` only if needed, and annotate any
-   new method that returns `Author` in `adapter/mapping/IgnoreAuthorMethods`. Keep `domain` free of framework imports.
+1. **Domain:** `domain/<Aggregate>` (immutable class: constructor, `hasSameStateAs`, `requestedOver`, Kotlin also `toString`, copying
+   helpers; the reference `PublicationReference`/`AuthorReference` is a class too: constructor,
+   `withDetailsOf`, `hasSameStateAs`). Java: add a `with<Field>` only if needed; a field is
+   automatically in `Author`'s builder; a required field is checked in the DTO (step 2), not again in the constructor. Keep `domain` free of framework imports (Java: only Lombok is allowed).
    If the field affects the saga copy (it belongs to the details the other side stores), see step 9.
 2. **DTO:** `adapter/inbound/web/<Aggregate>Dto` + Bean Validation (`@NotBlank`/`@Size(max = MAX_LENGTH)`; Kotlin needs
    `@field:`). Keep the JSON stable: adding is fine, renaming or removing breaks the UIs.
-3. **DTO mapping:** Java `AuthorDtoMapper` (by name, or a `@Named` default method; `unmappedTargetPolicy=ERROR` will
+3. **DTO mapping:** Java `AuthorDtoMapper` (by name, from `Author` by `expression`, or a `@Named` default method; `unmappedTargetPolicy=ERROR` will
    tell you). Kotlin `PublicationDtoMapper.kt`: both `toDomain()` and `toDto()`. Trim text.
 4. **Entity:** `adapter/outbound/persistence/<Aggregate>Entity` (+ the same constraints if every stored row satisfies
    them; mind existing rows). **Projection:** `<Aggregate>Row` (+ the derived finder still selects it by property name).
 5. **Entity mapping:** `toDomain()`, `Row.toDomain(references)` **and** `updateFrom` (merge onto the managed entity;
-   never rebuild it). Java: `AuthorEntityMapper`.
+   never rebuild it). Java: `AuthorEntityMapper` (`updateFrom` by `expression`).
 6. **Schema:** use the `flyway-migration` skill (edit `V1__init_schema.sql`, no new migration file): change `bm.<table>` **and** `bm_aud.<table>_aud`, H2 + PostgreSQL.
    Nullable or with a default when existing rows have no value. Update `data.sql` only if the seed should carry the
    value (keep it idempotent).

@@ -11,9 +11,11 @@ import org.tuxotpub.booksmanager.author.application.port.inbound.PublicationSync
 import org.tuxotpub.booksmanager.author.application.port.outbound.AuthorEventPublisherPort;
 import org.tuxotpub.booksmanager.author.application.port.outbound.AuthorRepositoryPort;
 import org.tuxotpub.booksmanager.author.domain.Author;
-import org.tuxotpub.booksmanager.author.domain.Publication;
+import org.tuxotpub.booksmanager.author.domain.Isbn;
+import org.tuxotpub.booksmanager.author.domain.Isni;
 import org.tuxotpub.booksmanager.author.domain.PublicationAuthorsConfirmed;
 import org.tuxotpub.booksmanager.author.domain.PublicationAuthorsRejected;
+import org.tuxotpub.booksmanager.author.domain.PublicationReference;
 
 /**
  * Author side of the reference saga: applies publication-service's reference changes and its
@@ -34,17 +36,17 @@ public class PublicationSyncService implements PublicationSyncUseCase {
 
   @Override
   public void onPublicationAuthorsChanged(
-      Publication publication,
-      Set<String> addedAuthorIsnis,
-      Set<String> removedAuthorIsnis,
-      Set<String> keptAuthorIsnis) {
-    String isbn = publication.isbn();
+      PublicationReference publication,
+      Set<Isni> addedAuthorIsnis,
+      Set<Isni> removedAuthorIsnis,
+      Set<Isni> keptAuthorIsnis) {
+    Isbn isbn = publication.isbn();
     Set<Author> confirmed = new LinkedHashSet<>();
-    Set<String> rejected = new LinkedHashSet<>();
-    Set<String> changed = new LinkedHashSet<>(addedAuthorIsnis);
+    Set<Isni> rejected = new LinkedHashSet<>();
+    Set<Isni> changed = new LinkedHashSet<>(addedAuthorIsnis);
     changed.addAll(removedAuthorIsnis);
     changed.addAll(keptAuthorIsnis);
-    for (String isni : changed) {
+    for (Isni isni : changed) {
       boolean added = addedAuthorIsnis.contains(isni);
       boolean removed = !added && removedAuthorIsnis.contains(isni);
       Optional<Author> found = authorRepository.findByIsni(isni);
@@ -62,7 +64,7 @@ public class PublicationSyncService implements PublicationSyncUseCase {
           added
               ? author.addPublication(publication)
               : removed ? author.removePublication(isbn) : author.refreshPublication(publication);
-      if (synced.equals(author)) {
+      if (synced.hasSameStateAs(author)) {
         continue;
       }
       if (synced.publications().isEmpty()) {
@@ -84,24 +86,24 @@ public class PublicationSyncService implements PublicationSyncUseCase {
 
   @Override
   public void onAuthorPublicationsConfirmed(
-      String authorIsni, Set<Publication> confirmedPublications) {
+      Isni authorIsni, Set<PublicationReference> confirmedPublications) {
     authorRepository
         .findByIsni(authorIsni)
         .ifPresent(author -> {
           Author confirmed = author.confirmPublications(confirmedPublications);
-          if (!confirmed.equals(author)) {
+          if (!confirmed.hasSameStateAs(author)) {
             authorRepository.save(confirmed);
           }
         });
   }
 
   @Override
-  public void onAuthorPublicationsRejected(String authorIsni, Set<String> rejectedIsbns) {
+  public void onAuthorPublicationsRejected(Isni authorIsni, Set<Isbn> rejectedIsbns) {
     authorRepository
         .findByIsni(authorIsni)
         .ifPresent(author -> {
           Author compensated = author.rejectPublications(rejectedIsbns);
-          if (!compensated.equals(author)) {
+          if (!compensated.hasSameStateAs(author)) {
             log.info(
                 "Compensating author {}: removing rejected pending references {}",
                 authorIsni,

@@ -22,8 +22,7 @@ class HexagonalArchitectureTest {
 
   /**
    * Dependencies point inwards (adapters → ports → domain) and adapters never depend on each other.
-   * {@code config} is the composition root and may wire anything. {@code adapter.mapping} (shared
-   * MapStruct annotations) belongs to no layer.
+   * {@code config} is the composition root and may wire anything.
    */
   @ArchTest
   static final ArchRule adaptersDependOnlyInwards =
@@ -60,15 +59,15 @@ class HexagonalArchitectureTest {
           .should()
           .beInterfaces();
 
-  /** The domain imports nothing but the JDK. */
+  /** The domain imports nothing but the JDK and Lombok. */
   @ArchTest
-  static final ArchRule domainDependsOnlyOnJdk =
+  static final ArchRule domainDependsOnlyOnJdkAndLombok =
       classes()
           .that()
           .resideInAPackage("..author.domain..")
           .should()
           .onlyDependOnClassesThat()
-          .resideInAnyPackage("..author.domain..", "java..");
+          .resideInAnyPackage("..author.domain..", "lombok..", "java..");
 
   /**
    * The application depends on the domain and common's paging; Spring's @Service/@Transactional are

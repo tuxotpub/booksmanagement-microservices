@@ -9,17 +9,19 @@ argument-hint: "[file or description of the change]"
 Change to mirror: $ARGUMENTS (if empty: `git diff` + `git status` of the service that changed).
 
 1. Identify the changed files and their counterparts. Names map like this: `Author*` ⇄ `Publication*` (the aggregate),
-   `Publication` (reference) ⇄ `Author` (reference), `isni` ⇄ `isbn`, `/api/authors` ⇄ `/api/books`,
+   `PublicationReference` ⇄ `AuthorReference`, `isni` ⇄ `isbn`, `/api/authors` ⇄ `/api/books`,
    `PublicationSync*` ⇄ `AuthorSync*`. Some parts are intentionally asymmetric. Don't mirror them:
    - Messaging is symmetric now (both: Debezium outbox + reply outbox/`OutboxRelay` + Kafka listener + DLT config):
      mirror it, only the topic names and keys differ (`author.*` keyed by ISNI/replies by ISBN ⇄ the reverse).
-   - MapStruct (`AuthorDtoMapper`/`AuthorEntityMapper`, `IgnoreAuthorMethods`) ⇄ Kotlin extension functions (`*Mapper.kt`).
+   - MapStruct (`AuthorDtoMapper`/`AuthorEntityMapper`) ⇄ Kotlin extension functions (`*Mapper.kt`).
 2. Translate idioms:
 
    | author-service (Java) | publication-service (Kotlin) |
    |---|---|
    | record + compact constructor (unmodifiable `LinkedHashSet`) | `data class` (non-entity), `Set` via `toSet()`/`LinkedHashSet` |
-   | `withX(...)` | `copy(x = ...)` |
+   | aggregate root / domain entity: `final class` with Lombok (`@Getter`, fluent `@Accessors`, `@EqualsAndHashCode` on the key, `@ToString`), `hasSameStateAs` | plain `class`, handwritten `equals`/`hashCode` by key and `toString`, `hasSameStateAs` |
+   | `Author.builder().isni(…)….build()` (Lombok `@Builder`, private constructor) | constructor with named and default arguments, no builder |
+   | `withX(...)` | `copy(x = ...)` (data classes; the aggregate has a test-only `copy`) |
    | `Optional<T>` + `orElseThrow` | `T?` + `?: throw` |
    | `@NotBlank String x` on record component | `@field:NotBlank val x: String` |
    | Lombok `@RequiredArgsConstructor`, `@Slf4j` | primary constructor, `companion object { private val log = LoggerFactory.getLogger(X::class.java) }` |

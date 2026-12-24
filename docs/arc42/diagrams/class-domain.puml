@@ -3,87 +3,99 @@ title Domain model (code level)
 hide empty members
 skinparam classAttributeIconSize 0
 
-package "author-service :: domain (Java records)" {
+package "author-service :: domain (Java; aggregate, entity = class, others = records)" {
   class Author <<aggregate>> {
     id : Long  (database only, never leaves the service)
-    isni : String  (public key, immutable)
+    isni : Isni  (public key, immutable)
     name : String
     surname : String
     email : String
-    publications : Set<Publication>
-    pendingPublicationIsbns : Set<String>
+    publications : Set<PublicationReference>
     --
-    statusOf(isbn) : ReferenceStatus
     addPublication(publication) : Author
     removePublication(isbn) : Author
     refreshPublication(publication) : Author
     confirmPublications(publications) : Author
     rejectPublications(isbns) : Author
     requestedOver(current : Author) : Author
+    hasSameStateAs(other : Author) : boolean
   }
-  class "Publication" as APub <<reference copy>> {
-    isbn : String
+  class "PublicationReference" as APub <<entity>> {
+    isbn : Isbn
     title : String
     description : String
     releaseDate : LocalDate
     type : String
+    status : ReferenceStatus
+    --
+    withDetailsOf(update) : PublicationReference
+    hasSameStateAs(other) : boolean
+  }
+  class "Isni, Isbn" as AKeys <<value object>> {
+    value : String  (not blank)
   }
   class AuthorPublicationsChanged <<event>> {
-    authorIsni : String
+    authorIsni : Isni
     name, surname, email
-    addedPublicationIsbns : Set<String>
-    removedPublicationIsbns : Set<String>
-    keptPublicationIsbns : Set<String>
+    addedPublicationIsbns : Set<Isbn>
+    removedPublicationIsbns : Set<Isbn>
+    keptPublicationIsbns : Set<Isbn>
   }
   class PublicationAuthorsConfirmed <<reply>> {
-    publicationIsbn : String
+    publicationIsbn : Isbn
     authors : Set<Author details>
   }
   class PublicationAuthorsRejected <<reply>> {
-    publicationIsbn : String
-    authorIsnis : Set<String>
+    publicationIsbn : Isbn
+    authorIsnis : Set<Isni>
   }
 }
 
-package "publication-service :: domain (Kotlin data classes)" {
+package "publication-service :: domain (Kotlin; aggregate, entity = class, others = data classes)" {
   class Publication <<aggregate>> {
     id : Long?  (database only, never leaves the service)
-    isbn : String  (public key, immutable)
+    isbn : Isbn  (public key, immutable)
     title : String?
     description : String?
     releaseDate : LocalDate?
     type : String?
-    authors : Set<Author>
-    pendingAuthorIsnis : Set<String>
+    authors : Set<AuthorReference>
     --
-    statusOf(isni) : ReferenceStatus
     addAuthor(author) : Publication
     removeAuthor(isni) : Publication
     refreshAuthor(author) : Publication
     confirmAuthors(authors) : Publication
     rejectAuthors(isnis) : Publication
-    requestedOver(current : Publication?) : Publication
+    requestedOver(current : Publication) : Publication
+    hasSameStateAs(other : Publication) : Boolean
   }
-  class "Author" as PAuth <<reference copy>> {
-    isni : String
+  class "AuthorReference" as PAuth <<entity>> {
+    isni : Isni
     name : String?
     surname : String?
     email : String?
+    status : ReferenceStatus
+    --
+    withDetailsOf(update) : AuthorReference
+    hasSameStateAs(other) : Boolean
+  }
+  class "Isbn, Isni" as PKeys <<value object>> {
+    value : String  (not blank)
   }
   class PublicationAuthorsChanged <<event>> {
-    publicationIsbn : String
+    publicationIsbn : Isbn
     title, description, releaseDate, type
-    addedAuthorIsnis : Set<String>
-    removedAuthorIsnis : Set<String>
-    keptAuthorIsnis : Set<String>
+    addedAuthorIsnis : Set<Isni>
+    removedAuthorIsnis : Set<Isni>
+    keptAuthorIsnis : Set<Isni>
   }
   class AuthorPublicationsConfirmed <<reply>> {
-    authorIsni : String
+    authorIsni : Isni
     publications : Set<Publication details>
   }
   class AuthorPublicationsRejected <<reply>> {
-    authorIsni : String
-    publicationIsbns : Set<String>
+    authorIsni : Isni
+    publicationIsbns : Set<Isbn>
   }
 }
 
@@ -94,8 +106,8 @@ enum ReferenceStatus {
 
 Author *-- "*" APub
 Publication *-- "*" PAuth
-Author ..> ReferenceStatus
-Publication ..> ReferenceStatus
+APub ..> ReferenceStatus
+PAuth ..> ReferenceStatus
 APub .. Publication : "copy of, by ISBN\n(no foreign key)"
 PAuth .. Author : "copy of, by ISNI\n(no foreign key)"
 AuthorPublicationsChanged ..> PublicationAuthorsChanged : "mirror"
@@ -103,6 +115,11 @@ AuthorPublicationsChanged ..> AuthorPublicationsConfirmed : "answered by (public
 AuthorPublicationsChanged ..> AuthorPublicationsRejected : "answered by (publication.replies)"
 PublicationAuthorsChanged ..> PublicationAuthorsConfirmed : "answered by (author.replies)"
 PublicationAuthorsChanged ..> PublicationAuthorsRejected : "answered by (author.replies)"
+
+note top of Author : equal by ISNI only
+note bottom of APub : equal by ISBN only
+note bottom of PAuth : equal by ISNI only
+note top of Publication : equal by ISBN only
 
 note bottom of ReferenceStatus
   Each service has its own copy of ReferenceStatus.

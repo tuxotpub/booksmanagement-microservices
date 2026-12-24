@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.tuxotpub.booksmanager.author.adapter.inbound.web.AuthorDto.MAX_LENGTH;
 import static org.tuxotpub.booksmanager.author.adapter.inbound.web.WebTestSupport.AUTHOR_1;
 import static org.tuxotpub.booksmanager.author.adapter.inbound.web.WebTestSupport.ISNI;
+import static org.tuxotpub.booksmanager.author.domain.TestAuthors.withPending;
 
 import java.util.List;
 import java.util.Map;
@@ -30,6 +31,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.tuxotpub.booksmanager.author.application.port.inbound.AuthorQueryUseCase;
 import org.tuxotpub.booksmanager.author.domain.AuthorNotFoundException;
+import org.tuxotpub.booksmanager.author.domain.Isni;
 import org.tuxotpub.booksmanager.common.paging.PageQuery;
 import org.tuxotpub.booksmanager.common.paging.PageResult;
 import org.tuxotpub.booksmanager.common.paging.SortOrder;
@@ -54,7 +56,7 @@ class AuthorCatalogControllerTest {
 
   @Test
   void findByKey_trimsTheKey() throws Exception {
-    when(authorQueries.findByIsni(ISNI)).thenReturn(AUTHOR_1);
+    when(authorQueries.findByIsni(new Isni(ISNI))).thenReturn(AUTHOR_1);
     when(authorQueries.findByEmail("lname1@test.com")).thenReturn(AUTHOR_1);
     mockMvc
         .perform(get(AuthorCatalogApi.PATH + "/{isni}", " " + ISNI + " "))
@@ -66,7 +68,7 @@ class AuthorCatalogControllerTest {
 
   @Test
   void findByIsni() throws Exception {
-    when(authorQueries.findByIsni(ISNI)).thenReturn(AUTHOR_1);
+    when(authorQueries.findByIsni(new Isni(ISNI))).thenReturn(AUTHOR_1);
     mockMvc
         .perform(get(AuthorCatalogApi.PATH + "/" + ISNI).accept(MediaType.APPLICATION_JSON))
         .andExpect(status().isOk())
@@ -80,8 +82,8 @@ class AuthorCatalogControllerTest {
 
   @Test
   void findByIsni_showsReferenceStatus() throws Exception {
-    when(authorQueries.findByIsni(ISNI))
-        .thenReturn(AUTHOR_1.withPendingPublicationIsbns(Set.of("isbn3")));
+    when(authorQueries.findByIsni(new Isni(ISNI)))
+        .thenReturn(withPending(AUTHOR_1, "isbn3"));
     mockMvc
         .perform(get(AuthorCatalogApi.PATH + "/" + ISNI))
         .andExpect(status().isOk())
@@ -99,8 +101,8 @@ class AuthorCatalogControllerTest {
 
   @Test
   void findByIsni_notFound() throws Exception {
-    when(authorQueries.findByIsni("0000000121000999"))
-        .thenThrow(AuthorNotFoundException.byIsni("0000000121000999"));
+    when(authorQueries.findByIsni(new Isni("0000000121000999")))
+        .thenThrow(AuthorNotFoundException.byIsni(new Isni("0000000121000999")));
     mockMvc
         .perform(get(AuthorCatalogApi.PATH + "/0000000121000999"))
         .andExpect(status().isNotFound())

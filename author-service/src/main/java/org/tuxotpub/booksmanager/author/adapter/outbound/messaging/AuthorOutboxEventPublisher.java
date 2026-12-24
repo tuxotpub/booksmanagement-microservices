@@ -51,7 +51,7 @@ public class AuthorOutboxEventPublisher implements AuthorEventPublisherPort {
     OutboxEventEntity row =
         new OutboxEventEntity(
             AGGREGATE_TYPE,
-            event.authorIsni(),
+            event.authorIsni().value(),
             PUBLICATIONS_CHANGED,
             jsonMapper.writeValueAsString(AuthorPublicationsChangedMessage.of(event)));
     // flush: the INSERT must reach the database (and so the WAL); deleting a still unflushed new
@@ -68,7 +68,7 @@ public class AuthorOutboxEventPublisher implements AuthorEventPublisherPort {
   @Override
   public void publish(PublicationAuthorsConfirmed event) {
     reply(
-        event.publicationIsbn(),
+        event.publicationIsbn().value(),
         PUBLICATION_AUTHORS_CONFIRMED,
         PublicationAuthorsConfirmedMessage.of(event));
   }
@@ -80,7 +80,7 @@ public class AuthorOutboxEventPublisher implements AuthorEventPublisherPort {
   @Override
   public void publish(PublicationAuthorsRejected event) {
     reply(
-        event.publicationIsbn(),
+        event.publicationIsbn().value(),
         PUBLICATION_AUTHORS_REJECTED,
         PublicationAuthorsRejectedMessage.of(event));
   }

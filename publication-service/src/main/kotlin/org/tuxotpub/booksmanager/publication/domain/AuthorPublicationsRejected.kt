@@ -5,4 +5,4 @@ package org.tuxotpub.booksmanager.publication.domain
  * [publicationIsbns], but these publications don't exist here, so the links were not made. author-service
  * compensates by removing them from the author.
  */
-data class AuthorPublicationsRejected(val authorIsni: String, val publicationIsbns: Set<String>)
+data class AuthorPublicationsRejected(val authorIsni: Isni, val publicationIsbns: Set<Isbn>)

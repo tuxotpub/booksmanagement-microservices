@@ -3,11 +3,15 @@ package org.tuxotpub.booksmanager.publication.adapter.inbound.messaging
 import java.nio.charset.StandardCharsets
 import org.apache.kafka.clients.consumer.ConsumerRecord
 import org.junit.jupiter.api.Test
+import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.tuxotpub.booksmanager.publication.application.port.inbound.AuthorSyncUseCase
-import org.tuxotpub.booksmanager.publication.domain.Author
+import org.tuxotpub.booksmanager.publication.domain.Isbn
+import org.tuxotpub.booksmanager.publication.domain.authorOf
+import org.tuxotpub.booksmanager.publication.domain.isnis
+import org.tuxotpub.booksmanager.publication.domain.sameStates
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.module.kotlin.kotlinModule
 
@@ -45,8 +49,8 @@ class AuthorReplyListenerTest {
             )
         )
         verify(authorSync).onPublicationAuthorsConfirmed(
-            "isbn9",
-            setOf(Author(A1, "n", "s", "e@test.com"), Author("a2"))
+            eq(Isbn("isbn9")),
+            sameStates(authorOf(A1, "n", "s", "e@test.com"), authorOf("a2"))
         )
     }
 
@@ -55,7 +59,7 @@ class AuthorReplyListenerTest {
         listener.onMessage(
             record("PublicationAuthorsRejected", """{"isbn":"isbn9","rejectedIsnis":["$A1"]}""")
         )
-        verify(authorSync).onPublicationAuthorsRejected("isbn9", setOf(A1))
+        verify(authorSync).onPublicationAuthorsRejected(Isbn("isbn9"), isnis(A1))
     }
 
     @Test
@@ -66,7 +70,10 @@ class AuthorReplyListenerTest {
                 """{"isbn":"isbn9","confirmedIsnis":["$A1"]}"""
             )
         )
-        verify(authorSync).onPublicationAuthorsConfirmed("isbn9", setOf(Author(A1)))
+        verify(authorSync).onPublicationAuthorsConfirmed(
+            eq(Isbn("isbn9")),
+            sameStates(authorOf(A1))
+        )
     }
 
     @Test
@@ -77,13 +84,16 @@ class AuthorReplyListenerTest {
                 """{"isbn":"isbn9","authors":[{"isni":"$A1"}]}"""
             )
         )
-        verify(authorSync).onPublicationAuthorsConfirmed("isbn9", setOf(Author(A1)))
+        verify(authorSync).onPublicationAuthorsConfirmed(
+            eq(Isbn("isbn9")),
+            sameStates(authorOf(A1))
+        )
     }
 
     @Test
     fun missingRejectedListMeansNoRejection() {
         listener.onMessage(record("PublicationAuthorsRejected", """{"isbn":"isbn9"}"""))
-        verify(authorSync).onPublicationAuthorsRejected("isbn9", emptySet())
+        verify(authorSync).onPublicationAuthorsRejected(Isbn("isbn9"), emptySet())
     }
 
     @Test

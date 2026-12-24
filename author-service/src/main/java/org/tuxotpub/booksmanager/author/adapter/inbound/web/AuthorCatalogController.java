@@ -3,6 +3,7 @@ package org.tuxotpub.booksmanager.author.adapter.inbound.web;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.RestController;
 import org.tuxotpub.booksmanager.author.application.port.inbound.AuthorQueryUseCase;
+import org.tuxotpub.booksmanager.author.domain.Isni;
 import org.tuxotpub.booksmanager.common.paging.PageQuery;
 import org.tuxotpub.booksmanager.common.web.PageDto;
 import org.tuxotpub.booksmanager.common.web.SortParameter;
@@ -27,7 +28,7 @@ public class AuthorCatalogController implements AuthorCatalogApi {
 
   @Override
   public AuthorDto findByIsni(String isni) {
-    return mapper.toDto(authorQueries.findByIsni(isni.trim()));
+    return mapper.toDto(authorQueries.findByIsni(new Isni(isni.trim())));
   }
 
   @Override

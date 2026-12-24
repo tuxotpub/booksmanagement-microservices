@@ -1,7 +1,6 @@
 package org.tuxotpub.booksmanager.author.domain;
 
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Objects;
 import java.util.Set;
@@ -10,21 +9,19 @@ import java.util.Set;
  * Saga reply to publication-service: publication {@code publicationIsbn} added references to {@code
  * authors}; these authors exist and now reference the publication too, so publication-service marks
  * the references confirmed and takes over their details (name, surname, email; this service owns
- * them). One author per ISNI.
+ * them). At most one author per ISNI (authors with the same ISNI are equal).
  */
-public record PublicationAuthorsConfirmed(String publicationIsbn, Set<Author> authors) {
+public record PublicationAuthorsConfirmed(Isbn publicationIsbn, Set<Author> authors) {
 
-  /** Copies the authors, collapsing duplicate ISNIs (the first wins). */
+  /** Requires the ISBN and copies the authors, keeping their order. */
   public PublicationAuthorsConfirmed {
     Objects.requireNonNull(publicationIsbn, "publicationIsbn");
-    LinkedHashMap<String, Author> byIsni = new LinkedHashMap<>();
-    authors.forEach(author -> byIsni.putIfAbsent(author.isni(), author));
-    authors = Collections.unmodifiableSet(new LinkedHashSet<>(byIsni.values()));
+    authors = Collections.unmodifiableSet(new LinkedHashSet<>(authors));
   }
 
   /** The ISNIs of the confirmed authors, in order. */
-  public Set<String> authorIsnis() {
-    Set<String> isnis = new LinkedHashSet<>();
+  public Set<Isni> authorIsnis() {
+    Set<Isni> isnis = new LinkedHashSet<>();
     authors.forEach(author -> isnis.add(author.isni()));
     return isnis;
   }

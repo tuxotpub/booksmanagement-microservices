@@ -1,11 +1,12 @@
 package org.tuxotpub.booksmanager.author.adapter.inbound.messaging;
 
-import java.util.LinkedHashSet;
 import lombok.RequiredArgsConstructor;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 import org.tuxotpub.booksmanager.author.application.port.inbound.PublicationSyncUseCase;
+import org.tuxotpub.booksmanager.author.domain.Isbn;
+import org.tuxotpub.booksmanager.author.domain.Isni;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -40,12 +41,12 @@ public class PublicationReplyListener {
             AuthorPublicationsConfirmedMessage message =
                 jsonMapper.readValue(value, AuthorPublicationsConfirmedMessage.class);
             publicationSync.onAuthorPublicationsConfirmed(
-                message.isni(), message.confirmedPublications());
+                new Isni(message.isni()), message.confirmedPublications());
           } else if (AUTHOR_PUBLICATIONS_REJECTED.equals(eventType)) {
             AuthorPublicationsRejectedMessage message =
                 jsonMapper.readValue(value, AuthorPublicationsRejectedMessage.class);
             publicationSync.onAuthorPublicationsRejected(
-                message.isni(), new LinkedHashSet<>(message.rejectedIsbns()));
+                new Isni(message.isni()), EventRecords.keys(message.rejectedIsbns(), Isbn::new));
           } else {
             EventRecords.logIgnored(record, eventType);
           }

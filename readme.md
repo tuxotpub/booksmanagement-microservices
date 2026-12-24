@@ -310,6 +310,10 @@ architecture* (or "ports and adapters"). It makes the core easy to test and easy
 Where the SOLID principles show up in this layout: arc42 chapter 8, section "SOLID principles"
 (`docs/arc42/chapters/08_crosscutting_concepts.adoc`).
 
+The heart (`domain`) is modelled with *domain-driven design* (DDD): `Author` is an *aggregate*, the books it refers to are
+*entities* inside it, and `Isni` / `Isbn` are *value objects*. What that means, with the rules behind it: same chapter,
+section "Domain-driven design".
+
 **Follow one request**, a good first exercise. Open these files in order:
 
 1. `adapter/inbound/web/AuthorAdminController.java`: receives the HTTP request (a librarian saving an author;
@@ -332,12 +336,14 @@ Where the SOLID principles show up in this layout: arc42 chapter 8, section "SOL
 
 You need to touch several places. Use an existing field (for example `surname`) as your example and follow it:
 
-1. **Domain**: add the field to the `Author` record in `domain/Author.java`.
+1. **Domain**: add the field to the `Author` class in `domain/Author.java` (field,
+   `hasSameStateAs`, and every `new Author(...)` in it).
 2. **Web**: add it to `AuthorDto`. `AuthorDtoMapper.java` is a MapStruct mapper: a field with the same name on both
-   sides is mapped by itself (add `qualifiedByName = "trim"` for a text field); otherwise the build fails with
+   sides is mapped by itself (add `qualifiedByName = "trim"` for a text field), except when reading from `Author`: there add
+   an `expression` like the one for `surname`; otherwise the build fails with
    "Unmapped target properties".
 3. **Database code**: add it to `AuthorEntity` and `AuthorRow`; `AuthorEntityMapper.java` (MapStruct) maps a field with
-   the same name by itself.
+   the same name by itself, but `updateFrom` needs an `expression` here too.
 4. **Database table**: add the column in `src/main/resources/db/migration/V1__init_schema.sql`.
    Change both the table **and** its history table in `bm_aud`.
 5. **Website**: update the data files in `frontend-spa`, `frontend-spa-react` and `frontend-mfe`.
@@ -349,8 +355,10 @@ You need to touch several places. Use an existing field (for example `surname`) 
 
 ### Something changed in one service?
 
-The two services mirror each other. A change in `author-service` usually needs the same change in
-`publication-service`.
+The two services mirror each other on purpose: they solve the same problem once in **Java** (`author-service`) and once
+in **Kotlin** (`publication-service`), so you can compare the two languages. A change in one usually needs the same
+change in the other. How the languages differ: [arc42, chapter 8](docs/arc42/chapters/08_crosscutting_concepts.adoc),
+"Java and Kotlin compared".
 
 ### Something changed in the website?
 

@@ -1,6 +1,8 @@
 package org.tuxotpub.booksmanager.publication.application.port.inbound
 
-import org.tuxotpub.booksmanager.publication.domain.Author
+import org.tuxotpub.booksmanager.publication.domain.AuthorReference
+import org.tuxotpub.booksmanager.publication.domain.Isbn
+import org.tuxotpub.booksmanager.publication.domain.Isni
 
 /**
  * Driving port for author-service's saga messages: the publication side of the reference saga.
@@ -23,21 +25,21 @@ interface AuthorSyncUseCase {
      * echo the change back).
      */
     fun onAuthorPublicationsChanged(
-        author: Author,
-        addedIsbns: Set<String>,
-        removedIsbns: Set<String>,
-        keptIsbns: Set<String> = emptySet()
+        author: AuthorReference,
+        addedIsbns: Set<Isbn>,
+        removedIsbns: Set<Isbn>,
+        keptIsbns: Set<Isbn> = emptySet()
     )
 
     /**
      * Saga confirmation: author-service linked [confirmed]; they are no longer pending and get author-service's
      * details. Idempotent.
      */
-    fun onPublicationAuthorsConfirmed(isbn: String, confirmed: Set<Author>)
+    fun onPublicationAuthorsConfirmed(isbn: Isbn, confirmed: Set<AuthorReference>)
 
     /**
      * Saga compensation: author-service rejected [rejectedIsnis] (they don't exist there), so remove them from
      * publication [isbn] if still pending. Idempotent; publishes nothing (the other side never linked them).
      */
-    fun onPublicationAuthorsRejected(isbn: String, rejectedIsnis: Set<String>)
+    fun onPublicationAuthorsRejected(isbn: Isbn, rejectedIsnis: Set<Isni>)
 }

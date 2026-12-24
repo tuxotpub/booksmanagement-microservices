@@ -29,8 +29,12 @@ import org.tuxotpub.booksmanager.publication.adapter.inbound.web.WebTestSupport.
 import org.tuxotpub.booksmanager.publication.adapter.inbound.web.WebTestSupport.A2
 import org.tuxotpub.booksmanager.publication.adapter.inbound.web.WebTestSupport.publication1
 import org.tuxotpub.booksmanager.publication.application.port.inbound.PublicationQueryUseCase
+import org.tuxotpub.booksmanager.publication.domain.Isbn
+import org.tuxotpub.booksmanager.publication.domain.Isni
 import org.tuxotpub.booksmanager.publication.domain.Publication
 import org.tuxotpub.booksmanager.publication.domain.PublicationNotFoundException
+import org.tuxotpub.booksmanager.publication.domain.copy
+import org.tuxotpub.booksmanager.publication.domain.isnis
 
 @ExtendWith(MockitoExtension::class)
 class PublicationCatalogControllerTest {
@@ -50,9 +54,9 @@ class PublicationCatalogControllerTest {
 
     @Test
     fun findByKey_trimsTheKey() {
-        whenever(publicationQueries.findByIsbn("ISBN-B1")).thenReturn(publication1)
+        whenever(publicationQueries.findByIsbn(Isbn("ISBN-B1"))).thenReturn(publication1)
         whenever(
-            publicationQueries.findByAuthorIsni(A1, PageQuery(0, 20))
+            publicationQueries.findByAuthorIsni(Isni(A1), PageQuery(0, 20))
         ).thenReturn(PageResult(listOf(publication1), 1))
         mockMvc.perform(get("$CATALOG/{isbn}", " ISBN-B1 ")).andExpect(status().isOk)
         mockMvc.perform(get("$CATALOG/author/{isni}", " $A1 ")).andExpect(status().isOk)
@@ -60,7 +64,7 @@ class PublicationCatalogControllerTest {
 
     @Test
     fun findByIsbn() {
-        whenever(publicationQueries.findByIsbn("ISBN-B1")).thenReturn(publication1)
+        whenever(publicationQueries.findByIsbn(Isbn("ISBN-B1"))).thenReturn(publication1)
         mockMvc.perform(get("$CATALOG/ISBN-B1").accept(MediaType.APPLICATION_JSON))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.isbn", equalTo("ISBN-B1")))
@@ -73,8 +77,8 @@ class PublicationCatalogControllerTest {
     @Test
     fun findByIsbn_showsReferenceStatus() {
         whenever(
-            publicationQueries.findByIsbn("ISBN-B1")
-        ).thenReturn(publication1.copy(pendingAuthorIsnis = setOf(A2)))
+            publicationQueries.findByIsbn(Isbn("ISBN-B1"))
+        ).thenReturn(publication1.copy(pendingAuthorIsnis = isnis(A2)))
         mockMvc.perform(get("$CATALOG/ISBN-B1"))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.authors[*].status", contains("CONFIRMED", "PENDING")))
@@ -83,8 +87,8 @@ class PublicationCatalogControllerTest {
     @Test
     fun findByIsbn_notFound() {
         whenever(
-            publicationQueries.findByIsbn("isbn9")
-        ).thenThrow(PublicationNotFoundException.byIsbn("isbn9"))
+            publicationQueries.findByIsbn(Isbn("isbn9"))
+        ).thenThrow(PublicationNotFoundException.byIsbn(Isbn("isbn9")))
         mockMvc.perform(get("$CATALOG/isbn9"))
             .andExpect(status().isNotFound)
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
@@ -145,7 +149,7 @@ class PublicationCatalogControllerTest {
         val query = PageQuery(0, 20, listOf(SortOrder(sort.substringBefore(','), descending)))
         whenever(publicationQueries.findAll(query)).thenReturn(PageResult(listOf(publication1), 1))
         whenever(
-            publicationQueries.findByAuthorIsni(A2, query)
+            publicationQueries.findByAuthorIsni(Isni(A2), query)
         ).thenReturn(PageResult(listOf(publication1), 1))
         for (path in listOf(CATALOG, "$CATALOG/author/$A2")) {
             mockMvc.perform(get(path).param("sort", sort))
@@ -197,7 +201,7 @@ class PublicationCatalogControllerTest {
     @Test
     fun findByAuthorIsni() {
         whenever(
-            publicationQueries.findByAuthorIsni(A2, PageQuery(1, 10))
+            publicationQueries.findByAuthorIsni(Isni(A2), PageQuery(1, 10))
         ).thenReturn(PageResult(listOf(publication1), 11))
         mockMvc.perform(get("$CATALOG/author/$A2?page=1&size=10"))
             .andExpect(status().isOk)

@@ -1,7 +1,9 @@
 package org.tuxotpub.booksmanager.author.application.port.inbound;
 
 import java.util.Set;
-import org.tuxotpub.booksmanager.author.domain.Publication;
+import org.tuxotpub.booksmanager.author.domain.Isbn;
+import org.tuxotpub.booksmanager.author.domain.Isni;
+import org.tuxotpub.booksmanager.author.domain.PublicationReference;
 
 /**
  * Driving port for publication-service's saga messages: the author side of the reference saga. Each
@@ -25,21 +27,21 @@ public interface PublicationSyncUseCase {
    * would echo the change back).
    */
   void onPublicationAuthorsChanged(
-      Publication publication,
-      Set<String> addedAuthorIsnis,
-      Set<String> removedAuthorIsnis,
-      Set<String> keptAuthorIsnis);
+      PublicationReference publication,
+      Set<Isni> addedAuthorIsnis,
+      Set<Isni> removedAuthorIsnis,
+      Set<Isni> keptAuthorIsnis);
 
   /**
    * Saga confirmation: publication-service linked {@code confirmed}; they are no longer pending and
    * get publication-service's details. Idempotent.
    */
-  void onAuthorPublicationsConfirmed(String authorIsni, Set<Publication> confirmed);
+  void onAuthorPublicationsConfirmed(Isni authorIsni, Set<PublicationReference> confirmed);
 
   /**
    * Saga compensation: publication-service rejected {@code rejectedIsbns} (they don't exist there),
    * so remove them from author {@code authorIsni} if still pending. Idempotent; publishes nothing
    * (the other side never linked them).
    */
-  void onAuthorPublicationsRejected(String authorIsni, Set<String> rejectedIsbns);
+  void onAuthorPublicationsRejected(Isni authorIsni, Set<Isbn> rejectedIsbns);
 }

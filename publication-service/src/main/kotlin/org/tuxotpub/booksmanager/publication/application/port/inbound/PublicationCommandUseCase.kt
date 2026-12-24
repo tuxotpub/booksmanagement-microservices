@@ -1,5 +1,6 @@
 package org.tuxotpub.booksmanager.publication.application.port.inbound
 
+import org.tuxotpub.booksmanager.publication.domain.Isbn
 import org.tuxotpub.booksmanager.publication.domain.Publication
 
 /**
@@ -8,7 +9,7 @@ import org.tuxotpub.booksmanager.publication.domain.Publication
  */
 interface PublicationCommandUseCase {
 
-    /** Creates a new publication with an ISBN not used yet. */
+    /** Creates a new publication (no id, its references pending) with an ISBN not used yet. */
     fun save(publication: Publication): Publication
 
     /**
@@ -17,5 +18,5 @@ interface PublicationCommandUseCase {
      */
     fun update(publication: Publication): Publication
 
-    fun deleteByIsbn(isbn: String)
+    fun deleteByIsbn(isbn: Isbn)
 }

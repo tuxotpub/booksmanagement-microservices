@@ -5,7 +5,10 @@ import org.apache.kafka.clients.consumer.ConsumerRecord
 import org.springframework.kafka.annotation.KafkaListener
 import org.springframework.stereotype.Component
 import org.tuxotpub.booksmanager.publication.application.port.inbound.AuthorSyncUseCase
-import org.tuxotpub.booksmanager.publication.domain.Author
+import org.tuxotpub.booksmanager.publication.domain.AuthorReference
+import org.tuxotpub.booksmanager.publication.domain.Isbn
+import org.tuxotpub.booksmanager.publication.domain.Isni
+import org.tuxotpub.booksmanager.publication.domain.ReferenceStatus
 import tools.jackson.databind.json.JsonMapper
 
 /**
@@ -38,7 +41,7 @@ class AuthorReplyListener(
                         PublicationAuthorsConfirmedMessage::class.java
                     )
                     authorSync.onPublicationAuthorsConfirmed(
-                        message.isbn,
+                        Isbn(message.isbn),
                         message.confirmedAuthors()
                     )
                 }
@@ -49,8 +52,8 @@ class AuthorReplyListener(
                         PublicationAuthorsRejectedMessage::class.java
                     )
                     authorSync.onPublicationAuthorsRejected(
-                        message.isbn,
-                        message.rejectedIsnis.orEmpty().toSet()
+                        Isbn(message.isbn),
+                        message.rejectedIsnis.orEmpty().toIsnis()
                     )
                 }
 
@@ -72,7 +75,14 @@ data class AuthorDetailsMessage(
     val surname: String? = null,
     val email: String? = null
 ) {
-    fun author() = Author(isni, name, surname, email)
+    /** As a (confirmed) reference: author-service knows the author. */
+    fun author() = AuthorReference(
+        isni = Isni(isni),
+        name = name,
+        surname = surname,
+        email = email,
+        status = ReferenceStatus.CONFIRMED
+    )
 }
 
 /**
@@ -86,11 +96,13 @@ data class PublicationAuthorsConfirmedMessage(
     val authors: List<AuthorDetailsMessage>? = null
 ) {
     /** The confirmed authors with their details; an ISNI without details stands for itself alone. */
-    fun confirmedAuthors(): Set<Author> {
-        val confirmed = LinkedHashMap<String, Author>()
-        authors.orEmpty().forEach { confirmed.putIfAbsent(it.isni, it.author()) }
-        confirmedIsnis.orEmpty().forEach { confirmed.putIfAbsent(it, Author(it)) }
-        return LinkedHashSet(confirmed.values)
+    fun confirmedAuthors(): Set<AuthorReference> {
+        val confirmed = authors.orEmpty().mapTo(LinkedHashSet()) { it.author() }
+        // a set holds an ISNI only once: this adds just those without details
+        confirmedIsnis.orEmpty().toIsnis().mapTo(confirmed) {
+            AuthorReference(isni = it, status = ReferenceStatus.CONFIRMED)
+        }
+        return confirmed
     }
 }
 

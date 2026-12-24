@@ -16,7 +16,7 @@ The rule itself is in the root `CLAUDE.md` ("Annotation-driven first"). Details:
   `@CreationTimestamp`/`@UpdateTimestamp` (see `BaseEntity`).
 - **JPA over Hibernate** (`org.hibernate.annotations`) in entities. Use a Hibernate annotation only for what JPA lacks, e.g.
   `@NaturalId`, Envers' `@Audited`.
-- **The layer rules still hold:** `domain` stays free of framework annotations, `application` uses only
+- **The layer rules still hold:** `domain` stays free of framework annotations (Java: Lombok only), `application` uses only
   `@Service`/`@Transactional`, common has no `@Component`.
 - **Proxy pitfall:** `@Transactional`, `@Retryable` and `@Async` have no effect on calls within the same class. Put the
   method in a bean of its own (like `OutboxRowSender`).

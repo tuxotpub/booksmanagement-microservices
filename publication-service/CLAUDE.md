@@ -11,8 +11,14 @@ Structural mirror of `author-service` (Java): same packages, class and function 
   Sources are in `src/main/kotlin`/`src/test/kotlin` (set as `sourceDirectory`/`testSourceDirectory` in the pom).
 - Compiler plugins: `spring` opens `@Component`/`@Transactional`/`@Configuration` classes for proxies. `jpa` adds
   no-arg constructors for entities. `all-open` opens `@Entity`/`@MappedSuperclass`/`@Embeddable`, because Hibernate's
-  lazy proxies need non-final entities. Don't use `data class` for JPA entities. Data classes are fine for domain
-  models and DTOs.
+  lazy proxies need non-final entities. Don't use `data class` for JPA entities, aggregate roots or domain entities.
+  Data classes are for value objects (`Isbn`, `Isni`; not `value class`: it mangles the port methods' names), events and DTOs.
+- The aggregate root `Publication` is an immutable plain `class`: `equals`/`hashCode` by ISBN only, `hasSameStateAs` compares
+  every property (extend it, `requestedOver`, `withAuthors` and `toString` with a new one). It has no `copy`.
+  `authors` isn't copied: never change a set after passing it in.
+  `AuthorReference` (entity inside it: ISNI, copy of the details, `status`) is built the same way, equal by ISNI only;
+  `status` is `PENDING` by default, so set `CONFIRMED` explicitly.
+  Written by hand: Lombok (author-service) doesn't process Kotlin.
 - `jackson-module-kotlin` (Jackson 3, `tools.jackson.module`) binds the data-class DTOs. Field-level annotations on DTO
   constructor properties need `@field:` (`@field:Valid`, `@field:NotNull`, `@field:JsonFormat`).
 - Conversions are extension functions in the adapter that owns the outer type (`PublicationDto.toDomain()`,
@@ -23,6 +29,10 @@ Structural mirror of `author-service` (Java): same packages, class and function 
 
 ## Tests
 
+- `Publication.equals` compares only the ISBN, so assert the state: `usingRecursiveComparison()` in AssertJ, `sameState(…)` as
+  Mockito argument. `domain/TestPublications.kt` has `sameState` and the test-only `publicationOf(…)` and
+  `Publication.copy(…)`. The same goes for `AuthorReference`: `usingRecursiveFieldByFieldElementComparator()` for a set of them,
+  `sameState`/`sameStates` (`domain/TestAuthors.kt`) as argument.
 - `mockito-kotlin` (`whenever`, `any()`, `argumentCaptor`). Plain Mockito's `any()` returns null and breaks Kotlin's non-null checks.
 - `BaseEntity<Long>` is Java, so Kotlin sees `id` as a platform `Long`. Assign it to a `Long?` before asserting null
   (AssertJ's `assertThat(long)` unboxes it and throws an NPE).

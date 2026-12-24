@@ -9,7 +9,7 @@ class PublicationAuthorsChangedTest {
     private val date = LocalDate.of(2020, 1, 2)
 
     private fun publication(title: String, vararg isnis: String) =
-        Publication(1, "isbn1", title, "d", date, "book", authors(*isnis))
+        publicationOf(1, "isbn1", title, "d", date, "book", authors(*isnis))
 
     @Test
     fun of_isTheDiffOfTheReferencesWithThePublicationsDetails() {
@@ -19,13 +19,13 @@ class PublicationAuthorsChangedTest {
         )
         assertThat(event).isEqualTo(
             PublicationAuthorsChanged(
-                "isbn1",
+                Isbn("isbn1"),
                 "t",
                 "d",
                 date,
                 "book",
-                setOf("d"),
-                setOf("a"),
+                isnis("d"),
+                isnis("a"),
                 emptySet()
             )
         )
@@ -36,9 +36,9 @@ class PublicationAuthorsChangedTest {
     fun of_createdAndDeleted() {
         assertThat(
             PublicationAuthorsChanged.of(null, publication("t", "e")).addedAuthorIsnis
-        ).containsExactly("e")
+        ).containsExactly(Isni("e"))
         val deleted = PublicationAuthorsChanged.of(publication("t", "e"), null)
-        assertThat(deleted.removedAuthorIsnis).containsExactly("e")
+        assertThat(deleted.removedAuthorIsnis).containsExactly(Isni("e"))
         assertThat(deleted.title).isEqualTo("t")
     }
 
@@ -58,8 +58,8 @@ class PublicationAuthorsChangedTest {
             publication("t", "a", "b"),
             publication("renamed", "b", "c")
         )
-        assertThat(event.keptAuthorIsnis).containsExactly("b")
-        assertThat(event.addedAuthorIsnis).containsExactly("c")
+        assertThat(event.keptAuthorIsnis).containsExactly(Isni("b"))
+        assertThat(event.addedAuthorIsnis).containsExactly(Isni("c"))
         assertThat(event.title).isEqualTo("renamed")
         assertThat(event.isEmpty()).isFalse()
     }

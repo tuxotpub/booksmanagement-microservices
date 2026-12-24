@@ -3,7 +3,9 @@ package org.tuxotpub.booksmanager.author.adapter.inbound.messaging;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.time.LocalDate;
 import java.util.List;
-import org.tuxotpub.booksmanager.author.domain.Publication;
+import org.tuxotpub.booksmanager.author.domain.Isbn;
+import org.tuxotpub.booksmanager.author.domain.PublicationReference;
+import org.tuxotpub.booksmanager.author.domain.ReferenceStatus;
 
 /**
  * Wire format of publication-service's {@code PublicationAuthorsChanged} event (topic {@code
@@ -29,8 +31,15 @@ public record PublicationAuthorsChangedMessage(
     keptIsnis = keptIsnis == null ? List.of() : List.copyOf(keptIsnis);
   }
 
-  /** Converts the details to the domain's copy of the publication. */
-  public Publication publication() {
-    return new Publication(isbn, title, description, releaseDate, type);
+  /** Converts the details to a (confirmed) reference: publication-service knows the publication. */
+  public PublicationReference publication() {
+    return PublicationReference.builder()
+        .isbn(new Isbn(isbn))
+        .title(title)
+        .description(description)
+        .releaseDate(releaseDate)
+        .type(type)
+        .status(ReferenceStatus.CONFIRMED)
+        .build();
   }
 }

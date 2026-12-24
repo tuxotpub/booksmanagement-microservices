@@ -23,12 +23,13 @@ paths:
   `DELETE /api/admin/authors/{isni}` (same for `/api/admin/books`).
 - Web conversions: `AuthorDto.toDomain()` / `Author.toDto()` (MapStruct `AuthorDtoMapper` in author-service). Text
   fields and reference keys are trimmed, because the use cases don't trim. The controllers likewise validate
-  (`@NotBlank @Size(max = MAX_LENGTH)`) and trim the key path variables. The reference list is required (`@NotEmpty`),
-  duplicates collapse and the order is kept. A reference's `status` is response-only: it is accepted and ignored on
+  (`@NotBlank @Size(max = MAX_LENGTH)`) and trim the key path variables. The reference list may be missing or
+  empty, its order is kept, and the same key twice (compared trimmed) is a 400: `@UniqueIsbns` / `@UniqueIsnis`, the services' own
+  constraints. The aggregate doesn't check again: its references are equal by key, so its set holds each only once. A reference's `status` is response-only: it is accepted and ignored on
   input, so GET → PUT round-trips work with `fail-on-unknown-properties`.
 - Clients send full references, never ids: `PublicationRefDto` (`isbn` + `title` required) and `AuthorRefDto`
   (`isni`, `name`, `surname`, `email` required).
-- Client input is validated only by the DTO annotations (`@NotBlank`/`@NotEmpty`/`@Size`, `@Valid` in the admin
+- Client input is validated only by the DTO annotations (`@NotBlank`/`@Size`/`@UniqueIsbns`/`@UniqueIsnis`, `@Valid` in the admin
   controllers → 400 with `errors`). The use cases don't re-check it. `update` requires an existing aggregate.
 - If a controller ever needs the token, take `JwtAuthenticationToken` as a parameter: it is resolved as the request
   principal and works in standalone MockMvc with `.principal(...)`. Don't use `@AuthenticationPrincipal` (standalone

@@ -45,8 +45,8 @@ class PublicationAdminControllerTestIT {
         const val SEED_2 = "0000000121000024"
 
         /** An author reference with details as JSON. */
-        fun ref(isni: String, name: String = "Name $isni") =
-            """{"isni":"$isni","name":"$name","surname":"admin-it","email":"$isni@admin-it.test"}"""
+        fun ref(isni: String) =
+            """{"isni":"$isni","name":"Name $isni","surname":"admin-it","email":"$isni@admin-it.test"}"""
 
         fun publication(
             isbn: String,
@@ -103,15 +103,14 @@ class PublicationAdminControllerTestIT {
     }
 
     @Test
-    fun save_trimsTextAndCollapsesDuplicateReferences() {
+    fun save_trimsText() {
         val isbn = "admin-it-trim"
         post(
             LIBRARIAN,
-            """{"isbn":"  $isbn ","title":"  padded ","authors":[{"isni":" $SEED_1 ","name":" Padded ","surname":"s","email":"e@admin-it.test"},${ref(
-                SEED_1,
-                "Duplicate"
-            )},""" +
-                """{"isni":"$SEED_2","name":"N2","surname":"s","email":"e@admin-it.test","status":"CONFIRMED"}]}"""
+            """{"isbn":"  $isbn ","title":"  padded ","authors":[""" +
+                """{"isni":" $SEED_1 ","name":" Padded ","surname":"s",""" +
+                """"email":"e@admin-it.test"},{"isni":"$SEED_2","name":"N2",""" +
+                """"surname":"s","email":"e@admin-it.test","status":"CONFIRMED"}]}"""
         )
             .expectStatus().isOk
             .expectBody()
@@ -123,6 +122,16 @@ class PublicationAdminControllerTestIT {
             .jsonPath("$.authors[*].status").value(allEqualTo("PENDING"))
 
         deletePublication(isbn)
+    }
+
+    @Test
+    fun save_duplicateReferences_isBadRequest() {
+        post(LIBRARIAN, publication("admin-it-dup-refs", "t", SEED_1, SEED_1))
+            .expectStatus().isBadRequest
+            .expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
+            .expectBody()
+            .jsonPath("$.errors[0].field").isEqualTo("authors")
+            .jsonPath("$.errors[0].message").isEqualTo("must not contain the same ISNI twice")
     }
 
     @Test

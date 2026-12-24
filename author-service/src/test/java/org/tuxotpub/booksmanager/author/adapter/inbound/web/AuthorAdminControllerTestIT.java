@@ -182,13 +182,13 @@ class AuthorAdminControllerTestIT {
   }
 
   @Test
-  void save_trimsTextAndCollapsesDuplicateReferences() {
+  void save_trimsText() {
     String isni = isni(2);
     post(
             LIBRARIAN,
             """
             {"isni":"  %s ","name":"  padded ","surname":"admin-it","email":" trim@admin-it.test ",
-             "publications":[{"isbn":" isbn910 ","title":" Title 910 "},{"isbn":"isbn910","title":"Duplicate"},
+             "publications":[{"isbn":" isbn910 ","title":" Title 910 "},
                              {"isbn":"isbn911","title":"Title 911","status":"CONFIRMED"}]}
             """
                 .formatted(isni))
@@ -210,6 +210,20 @@ class AuthorAdminControllerTestIT {
         .value(allEqualTo("PENDING"));
 
     deleteAuthor(isni);
+  }
+
+  @Test
+  void save_duplicateReferences_isBadRequest() {
+    post(LIBRARIAN, author(isni(2), "dup", "dup-refs@admin-it.test", "isbn910", "isbn910"))
+        .expectStatus()
+        .isBadRequest()
+        .expectHeader()
+        .contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
+        .expectBody()
+        .jsonPath("$.errors[0].field")
+        .isEqualTo("publications")
+        .jsonPath("$.errors[0].message")
+        .isEqualTo("must not contain the same ISBN twice");
   }
 
   @Test

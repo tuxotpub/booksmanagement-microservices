@@ -9,14 +9,87 @@
   (`PENDING`/`CONFIRMED`).
 * Public keys only: DTOs, URLs, Kafka messages and outbox rows carry the ISNI / ISBN, never the database id. Both
   keys are required and immutable.
-* Domain classes are immutable (Java records in author-service, Kotlin data classes in publication-service) without
-  framework imports. Business rules (pending state, `requestedOver`, refreshing copies) live there and in the
+* The aggregates `Author` and `Publication`, and the reference entities inside them (`PublicationReference`,
+  `AuthorReference`: key, copy of the details, status), are classes, equal by their public key only. Value objects (the
+  keys `Isni` and `Isbn`; plain strings outside the domain and the application) and domain events are Java records in author-service and Kotlin data classes in publication-service, equal by
+  all their values.
+* All of them are immutable (for the aggregates and entities a choice of this project, not a DDD rule) and without framework imports
+  (the Java domain uses Lombok). Business rules (pending state, `requestedOver`, refreshing copies) live there and in the
   application services.
+
+[[domain-driven-design]]
+== Domain-driven design
+
+The domain conforms to domain-driven design (DDD), see <<adr-13>>. Examples from
+author-service, publication-service mirrors them:
+
+[cols="1,2,3",options="header"]
+|===
+| DDD term | In the code | Rule
+
+| Bounded context
+| one service each: author-service, publication-service
+| Each has its own model and database. The other side's data is known only as a reference; what crosses the border are
+  Kafka messages with plain strings, converted in the messaging adapters.
+
+| Aggregate root
+| `Author` (`Publication`)
+| The only way to change its references (`addPublication`, `confirmPublications`, …). Loaded and saved as a whole,
+  one per transaction for a client's change. Equal by its key.
+
+| Entity
+| `PublicationReference` (`AuthorReference`)
+| Lives only inside its aggregate root. Has an identity (the ISBN) and a state that changes: `PENDING` →
+  `CONFIRMED`, new details. Equal by its key, so an aggregate holds each only once.
+
+| Value object
+| `Isni`, `Isbn`
+| Equal by value, not blank, can't be mixed up. Used in the domain and the application; DTOs, JPA entities and
+  messages keep plain strings.
+
+| Domain event
+| `AuthorPublicationsChanged`; the saga replies `PublicationAuthorsConfirmed`, `PublicationAuthorsRejected`
+| Immutable, says what happened. Published through `AuthorEventPublisherPort` in the transaction of the change.
+
+| Repository
+| `AuthorRepositoryPort`
+| One per aggregate root, in terms of the domain; the implementation is an adapter. References have none of their own there.
+
+| Application service
+| `AuthorService`, `PublicationSyncService`
+| Load, let the aggregate decide, save, publish. Owns the transaction. Rules that need a look into the repository
+  (the ISNI is not in use yet) are checked here.
+|===
+
+`equals` compares only the key, so "did anything change?" is `hasSameStateAs`. The state of an aggregate changes
+through its methods, each returning a new instance.
 
 == Hexagonal architecture
 
 Inbound adapters call use-case ports; application services call outbound ports; adapters implement them.
-Inbound ports are split into reads and writes (`*QueryUseCase`, `*CommandUseCase`). Conversions live in the adapter
+A librarian saving an author, for example:
+
+[source,text]
+----
+AuthorAdminController         adapter/inbound/web
+  │ calls
+  ▼
+AuthorCommandUseCase          application/port/inbound     (interface)
+  ▲
+  │ implements
+AuthorService                 application/service          (uses domain/Author)
+  │ calls
+  ▼
+AuthorRepositoryPort          application/port/outbound    (interface)
+  ▲
+  │ implements
+AuthorPersistenceAdapter      adapter/outbound/persistence
+----
+
+All dependencies point inwards, to the application and the domain: `AuthorService` knows neither HTTP nor JPA, only
+the two interfaces.
+
+Inbound ports are split into reads and writes (`+*QueryUseCase+`, `+*CommandUseCase+`). Conversions live in the adapter
 that owns the outer type: MapStruct mapper beans in author-service (`AuthorDtoMapper`, `AuthorEntityMapper`),
 extension functions in publication-service (`PublicationDto.toDomain()`, `PublicationEntity.updateFrom(publication)`). Persistence *merges* onto the managed entity instead of rebuilding it, so rows
 are not churned and the audit trail stays meaningful.
@@ -62,8 +135,51 @@ Where each SOLID principle is implemented (author-service; publication-service m
   (`AuthorPersistenceAdapter implements AuthorRepositoryPort`, `AuthorOutboxEventPublisher implements
   AuthorEventPublisherPort`), so source dependencies point inward against the call direction. Controllers depend
   on `*UseCase` interfaces, not on services. Constructor injection (`@RequiredArgsConstructor` + `final` fields /
-  Kotlin primary constructors). Enforced by `HexagonalArchitectureTest` (ArchUnit): `domain` imports only the JDK,
+  Kotlin primary constructors). Enforced by `HexagonalArchitectureTest` (ArchUnit): `domain` imports only the JDK (and, in Java, Lombok),
   `application` only `domain` and common's `paging`, adapters never depend on each other.
+|===
+
+[[java-kotlin-comparison]]
+== Java and Kotlin compared
+
+author-service (Java) and publication-service (Kotlin) implement the same design with the same packages, class and
+function names, so that the two languages can be compared (ADR-4). What differs is only how each language expresses it:
+
+[cols="1,2,2",options="header"]
+|===
+| Topic | Java (author-service) | Kotlin (publication-service)
+
+| Aggregate, entity in the domain
+| `final class` with Lombok accessors; `equals` by key generated (`Author`, `PublicationReference`)
+| plain `class` with `val` properties; `equals`, `hashCode` and `toString` by hand (`Publication`, `AuthorReference`)
+
+| Value object, event
+| `record` (`Isni`, `Isbn`, `AuthorPublicationsChanged`)
+| `data class` (`Isni`, `Isbn`, `PublicationAuthorsChanged`)
+
+| Creating an aggregate
+| Lombok `@Builder`, defaults with `@Builder.Default`; a forgotten required field is not a compile error
+| constructor with named and default arguments; a forgotten required argument is a compile error
+
+| Result that may be missing
+| `Optional` with `orElseThrow` (must exist) and `ifPresent` (must not exist)
+| nullable type with `?: throw` and `?.let { throw … }`
+
+| Mapping between the layers
+| MapStruct interfaces, implementation generated (`AuthorDtoMapper`, `AuthorEntityMapper`)
+| handwritten extension functions (`PublicationDtoMapper.kt`, `PublicationEntityMapper.kt`)
+
+| Dependencies and logger of a bean
+| Lombok `@RequiredArgsConstructor` and `@Slf4j`
+| primary constructor; `LoggerFactory` in the `companion object`
+
+| JPA entities, Spring proxies
+| nothing extra, Java classes are open
+| compiler plugins: no-arg constructors (`jpa`), open classes (`spring`, `all-open`)
+
+| Mocks in tests
+| Mockito (`when`, `ArgumentCaptor`)
+| mockito-kotlin (`whenever`, `argumentCaptor`)
 |===
 
 == Persistence, schema and auditing

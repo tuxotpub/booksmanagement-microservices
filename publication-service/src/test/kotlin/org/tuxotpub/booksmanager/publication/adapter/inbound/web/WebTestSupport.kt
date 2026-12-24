@@ -7,8 +7,8 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.setup.MockMvcBuilders
 import org.tuxotpub.booksmanager.common.exceptions.RestResponseExceptionHandler
-import org.tuxotpub.booksmanager.publication.domain.Author
-import org.tuxotpub.booksmanager.publication.domain.Publication
+import org.tuxotpub.booksmanager.publication.domain.authorOf
+import org.tuxotpub.booksmanager.publication.domain.publicationOf
 
 /** Shared fixtures of the controller tests (standalone MockMvc, use case mocked). */
 internal object WebTestSupport {
@@ -16,17 +16,17 @@ internal object WebTestSupport {
     const val A1 = "0000000121000016"
     const val A2 = "0000000121000024"
 
-    val author1 = Author(A1, "Name1", "Surname1", "name1@test.com")
-    val author2 = Author(A2, "Name2", "Surname2", "name2@test.com")
+    val author1 = authorOf(A1, "Name1", "Surname1", "name1@test.com")
+    val author2 = authorOf(A2, "Name2", "Surname2", "name2@test.com")
 
     /** [isni] with the details N, S, e@test.com, as JSON. */
     fun authorRef(isni: String) =
         """{"isni":"$isni","name":"N","surname":"S","email":"e@test.com"}"""
 
     /** What [authorRef] maps to. */
-    fun refAuthor(isni: String) = Author(isni, "N", "S", "e@test.com")
+    fun refAuthor(isni: String) = authorOf(isni, "N", "S", "e@test.com")
 
-    val publication1 = Publication(
+    val publication1 = publicationOf(
         id = 1,
         isbn = "ISBN-B1",
         title = "Title1",

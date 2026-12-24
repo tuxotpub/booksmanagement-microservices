@@ -12,6 +12,7 @@ import org.tuxotpub.booksmanager.author.domain.Author;
 import org.tuxotpub.booksmanager.author.domain.AuthorAlreadyExistsException;
 import org.tuxotpub.booksmanager.author.domain.AuthorNotFoundException;
 import org.tuxotpub.booksmanager.author.domain.AuthorPublicationsChanged;
+import org.tuxotpub.booksmanager.author.domain.Isni;
 import org.tuxotpub.booksmanager.common.paging.PageQuery;
 import org.tuxotpub.booksmanager.common.paging.PageResult;
 
@@ -36,11 +37,11 @@ public class AuthorService implements AuthorCommandUseCase, AuthorQueryUseCase {
   @Override
   @Transactional
   public Author save(Author author) {
-    String isni = author.isni();
-    if (authorRepository.existsByIsni(isni)) {
-      throw new AuthorAlreadyExistsException(isni);
-    }
-    Author saved = authorRepository.save(author.requestedOver(null));
+    Isni isni = author.isni();
+    authorRepository.findByIsni(isni).ifPresent(existing -> {
+      throw AuthorAlreadyExistsException.byIsni(isni);
+    });
+    Author saved = authorRepository.save(author);
     publishChanges(null, saved);
     log.info("Created author {}", isni);
     return saved;
@@ -49,9 +50,8 @@ public class AuthorService implements AuthorCommandUseCase, AuthorQueryUseCase {
   @Override
   @Transactional
   public Author update(Author author) {
-    String isni = author.isni();
-    Author existing =
-        authorRepository.findByIsni(isni).orElseThrow(() -> AuthorNotFoundException.byIsni(isni));
+    Isni isni = author.isni();
+    Author existing = authorRepository.findByIsni(isni).orElseThrow(() -> AuthorNotFoundException.byIsni(isni));
     Author saved = authorRepository.save(author.requestedOver(existing));
     publishChanges(existing, saved);
     log.info("Updated author {}", isni);
@@ -59,10 +59,8 @@ public class AuthorService implements AuthorCommandUseCase, AuthorQueryUseCase {
   }
 
   @Override
-  public Author findByIsni(String isni) {
-    return authorRepository
-        .findByIsni(isni)
-        .orElseThrow(() -> AuthorNotFoundException.byIsni(isni));
+  public Author findByIsni(Isni isni) {
+    return authorRepository.findByIsni(isni).orElseThrow(() -> AuthorNotFoundException.byIsni(isni));
   }
 
   @Override
@@ -72,16 +70,13 @@ public class AuthorService implements AuthorCommandUseCase, AuthorQueryUseCase {
 
   @Override
   public Author findByEmail(String email) {
-    return authorRepository
-        .findByEmail(email)
-        .orElseThrow(() -> AuthorNotFoundException.byEmail(email));
+    return authorRepository.findByEmail(email).orElseThrow(() -> AuthorNotFoundException.byEmail(email));
   }
 
   @Override
   @Transactional
-  public void deleteByIsni(String isni) {
-    Author existing =
-        authorRepository.findByIsni(isni).orElseThrow(() -> AuthorNotFoundException.byIsni(isni));
+  public void deleteByIsni(Isni isni) {
+    Author existing = authorRepository.findByIsni(isni).orElseThrow(() -> AuthorNotFoundException.byIsni(isni));
     authorRepository.deleteByIsni(existing.isni());
     publishChanges(existing, null);
     log.info("Deleted author {}", existing.isni());

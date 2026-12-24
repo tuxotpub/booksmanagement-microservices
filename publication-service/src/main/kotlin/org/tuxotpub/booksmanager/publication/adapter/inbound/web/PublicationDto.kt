@@ -28,8 +28,9 @@ data class PublicationDto(
     val releaseDate: LocalDate? = null,
     @field:Size(max = MAX_LENGTH)
     val type: String? = null,
-    /** May be missing or empty: a publication without authors. */
+    /** May be missing or empty: a publication without authors. An ISNI may occur only once. */
     @field:Valid
+    @field:UniqueIsnis
     val authors: List<AuthorRefDto>? = null
 )
 

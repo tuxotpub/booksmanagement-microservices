@@ -4,6 +4,8 @@ import java.nio.charset.StandardCharsets
 import org.apache.kafka.clients.consumer.ConsumerRecord
 import org.slf4j.LoggerFactory
 import org.slf4j.MDC
+import org.tuxotpub.booksmanager.publication.domain.Isbn
+import org.tuxotpub.booksmanager.publication.domain.Isni
 
 /** What [AuthorEventListener] and [AuthorReplyListener] do alike with a record. */
 object EventRecords {
@@ -40,3 +42,9 @@ object EventRecords {
     internal fun logIgnored(record: ConsumerRecord<String, String>, eventType: String?) =
         log.debug("Ignoring event type {} on {} (key {})", eventType, record.topic(), record.key())
 }
+
+/** The ISBNs of a message list, in order. */
+internal fun List<String>.toIsbns(): Set<Isbn> = mapTo(LinkedHashSet(), ::Isbn)
+
+/** The ISNIs of a message list, in order. */
+internal fun List<String>.toIsnis(): Set<Isni> = mapTo(LinkedHashSet(), ::Isni)

@@ -11,14 +11,14 @@ import java.time.LocalDate
  * only listed when the details changed). Only public keys (ISBN, ISNI), never database ids.
  */
 data class PublicationAuthorsChanged(
-    val publicationIsbn: String,
+    val publicationIsbn: Isbn,
     val title: String? = null,
     val description: String? = null,
     val releaseDate: LocalDate? = null,
     val type: String? = null,
-    val addedAuthorIsnis: Set<String> = emptySet(),
-    val removedAuthorIsnis: Set<String> = emptySet(),
-    val keptAuthorIsnis: Set<String> = emptySet()
+    val addedAuthorIsnis: Set<Isni> = emptySet(),
+    val removedAuthorIsnis: Set<Isni> = emptySet(),
+    val keptAuthorIsnis: Set<Isni> = emptySet()
 ) {
     /** Nothing for the receiver to do. */
     fun isEmpty(): Boolean =

@@ -12,7 +12,7 @@ Read first: the root `CLAUDE.md`, then the rule files that match the changed pat
 Get the change from the scope you were given, else `git diff HEAD` (+ untracked files from `git status --porcelain`).
 Check each hunk against this list and report only real findings:
 
-1. **Dependency rule:** `domain` imports only the JDK. `application` only `domain` + `common.paging` (+ `@Service`/`@Transactional`).
+1. **Dependency rule:** `domain` imports only the JDK and, in Java, Lombok. `application` only `domain` + `common.paging` (+ `@Service`/`@Transactional`).
    Adapters never import other adapters. No Spring Data types (`Page`, `Pageable`) in `application`.
 2. **No technical ids outside:** no `id` in DTOs, URLs, Kafka/outbox payloads. The application layer never passes the database id.
 3. **Errors:** no `e.message` of library exceptions in a `detail`. Client errors are domain exceptions + a
@@ -29,8 +29,10 @@ Check each hunk against this list and report only real findings:
    compatibly (add fields) and stay readable by the next version.
 9. **Logging:** `{}` placeholders, exception last, logged once. INFO for state changes only. No aggregates/DTOs/emails at INFO.
 10. **Common module:** no `@Component`. New beans go in `BooksManagementAutoConfiguration` with `@ConditionalOnMissingBean`.
-11. **Language idioms:** Java records/Lombok/MapStruct (`@IgnoreAuthorMethods` on new `Author`-returning methods).
-    Kotlin: no `data class` entity, mockito-kotlin in tests.
+11. **Language idioms:** Java records/Lombok/MapStruct (`Author` is created through its builder; no `toBuilder`).
+    DDD: aggregate roots and domain entities are classes, equal by key; value objects (`Isni`, `Isbn`) and events are
+    records / data classes. Project choice: aggregates are immutable too (a change returns a new instance); a change check uses `hasSameStateAs`, not `equals`/`==`.
+    Kotlin: no `data class` entity or aggregate root, mockito-kotlin in tests.
 12. **Tests:** the layer-appropriate test exists for new behaviour. Mutating tests use their own keys (not seed data).
 
 Output: findings ordered by severity (`blocker` breaks a rule with runtime/API impact; `should` is a convention breach;

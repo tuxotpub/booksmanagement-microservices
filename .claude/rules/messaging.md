@@ -75,9 +75,9 @@ config/                          OutboxRelayConfig (relay bean + nested Scheduli
 ## Saga (choreography, pending state, compensation)
 
 - References added by a client (create/update) are stored `PENDING` (`ReferenceStatus` in `domain/`, `status` column
-  on `author_publication`/`publication_author` + `_aud`, `pendingPublicationIsbns`/`pendingAuthorIsnis` on the aggregate,
-  a subset of the references). The service applies the client's aggregate with `requestedOver(current)`: new references
-  are pending, kept ones keep their status, and the stored key is kept.
+  on `author_publication`/`publication_author` + `_aud`, `status` of the reference in the aggregate). New references are
+  pending by default. An update applies the client's aggregate over the stored one with `requestedOver(current)`: new
+  references are pending, kept ones keep their status, and the stored key is kept.
 - The receiver of a `*Changed` links the added keys that exist (as CONFIRMED, also confirming its own pending
   reference). It replies `*Confirmed` for them and `*Rejected` for unknown ones. Unknown removals get no reply. The
   originator: `*Confirmed` → `confirm…`; `*Rejected` → `reject…` (removes only still-PENDING references).
@@ -99,10 +99,10 @@ config/                          OutboxRelayConfig (relay bean + nested Scheduli
 
 ## References are copies of the other side's details
 
-- A reference is the public key plus a local, read-only copy of the referenced aggregate's details: author-service's
-  `domain/Publication` (isbn, title, description, releaseDate, type; columns on `author_publication`),
-  publication-service's `domain/Author` (isni, name, surname, email; columns on `publication_author`). References
-  are unique by key in the aggregate (the first one wins).
+- A reference is an entity inside the aggregate: the public key, a local, read-only copy of the referenced aggregate's details
+  and the saga `status`. author-service's `domain/PublicationReference` (isbn, title, description, releaseDate, type; columns on `author_publication`),
+  publication-service's `domain/AuthorReference` (isni, name, surname, email; columns on `publication_author`). References
+  are equal by key, so the aggregate's set holds each only once.
 - The client's details are taken only for a **new** (pending) reference. A kept one keeps the stored copy (`requestedOver`).
 - The owner's details replace the copy when it confirms (`confirm…`) and whenever it changes them. Every `*Changed`
   event carries the originator's details and a `kept` key set (filled only when its details changed). The receiver

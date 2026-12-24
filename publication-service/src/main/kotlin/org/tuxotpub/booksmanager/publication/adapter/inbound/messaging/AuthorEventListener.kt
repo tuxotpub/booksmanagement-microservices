@@ -5,7 +5,9 @@ import org.apache.kafka.clients.consumer.ConsumerRecord
 import org.springframework.kafka.annotation.KafkaListener
 import org.springframework.stereotype.Component
 import org.tuxotpub.booksmanager.publication.application.port.inbound.AuthorSyncUseCase
-import org.tuxotpub.booksmanager.publication.domain.Author
+import org.tuxotpub.booksmanager.publication.domain.AuthorReference
+import org.tuxotpub.booksmanager.publication.domain.Isni
+import org.tuxotpub.booksmanager.publication.domain.ReferenceStatus
 import tools.jackson.databind.json.JsonMapper
 
 /**
@@ -38,9 +40,9 @@ class AuthorEventListener(
                     )
                     authorSync.onAuthorPublicationsChanged(
                         message.author(),
-                        message.addedIsbns.orEmpty().toSet(),
-                        message.removedIsbns.orEmpty().toSet(),
-                        message.keptIsbns.orEmpty().toSet()
+                        message.addedIsbns.orEmpty().toIsbns(),
+                        message.removedIsbns.orEmpty().toIsbns(),
+                        message.keptIsbns.orEmpty().toIsbns()
                     )
                 }
 
@@ -64,5 +66,12 @@ data class AuthorPublicationsChangedMessage(
     val removedIsbns: List<String>? = null,
     val keptIsbns: List<String>? = null
 ) {
-    fun author() = Author(isni, name, surname, email)
+    /** As a (confirmed) reference: author-service knows the author. */
+    fun author() = AuthorReference(
+        isni = Isni(isni),
+        name = name,
+        surname = surname,
+        email = email,
+        status = ReferenceStatus.CONFIRMED
+    )
 }

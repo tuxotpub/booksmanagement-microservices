@@ -139,3 +139,23 @@ oldest row, which keeps the order. Changes and replies travel on
 different topics, so their relative order is not guaranteed; every saga step tolerates that. Old and new versions
 don't mix (deploy both services together). The reply table is part of `V1__init_schema`, so databases created before
 this change have to be recreated.
+
+[[adr-13]]
+== ADR-13: The domain conforms to domain-driven design (DDD)
+
+Context:: The domain has real rules (who owns which data, the pending state of the saga). They should be found in one
+place, in both services alike.
+Decision:: The domain of both services conforms to DDD:
+
+* *Bounded contexts:* each service has its own model and its own database.
+* *Aggregates:* `Author` and `Publication` are the aggregate roots. References are changed only through them, and each is
+  loaded and saved as a whole.
+* *Entities:* `PublicationReference` and `AuthorReference` live inside their aggregate, have an identity (ISBN, ISNI) and
+  a status that changes. Aggregate roots and entities are equal by their key.
+* *Value objects:* `Isni` and `Isbn` are immutable and equal by their value.
+* *References between aggregates:* only by the public key, never by object or database id.
+* *Domain events:* `AuthorPublicationsChanged` and `PublicationAuthorsChanged` tell the other service what happened.
+* *Repositories:* one per aggregate root, as a port of the application.
+
+Consequences:: The business rules are in the domain and testable without a framework. The adapters convert between the
+domain and the DTOs, JPA entities and messages. Classes and rules in detail: <<domain-driven-design>>.

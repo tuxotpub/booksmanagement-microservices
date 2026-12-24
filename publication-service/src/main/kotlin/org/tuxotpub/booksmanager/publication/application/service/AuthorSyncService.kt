@@ -6,9 +6,11 @@ import org.springframework.transaction.annotation.Transactional
 import org.tuxotpub.booksmanager.publication.application.port.inbound.AuthorSyncUseCase
 import org.tuxotpub.booksmanager.publication.application.port.outbound.PublicationEventPublisherPort
 import org.tuxotpub.booksmanager.publication.application.port.outbound.PublicationRepositoryPort
-import org.tuxotpub.booksmanager.publication.domain.Author
 import org.tuxotpub.booksmanager.publication.domain.AuthorPublicationsConfirmed
 import org.tuxotpub.booksmanager.publication.domain.AuthorPublicationsRejected
+import org.tuxotpub.booksmanager.publication.domain.AuthorReference
+import org.tuxotpub.booksmanager.publication.domain.Isbn
+import org.tuxotpub.booksmanager.publication.domain.Isni
 import org.tuxotpub.booksmanager.publication.domain.Publication
 
 /**
@@ -26,14 +28,14 @@ class AuthorSyncService(
 ) : AuthorSyncUseCase {
 
     override fun onAuthorPublicationsChanged(
-        author: Author,
-        addedIsbns: Set<String>,
-        removedIsbns: Set<String>,
-        keptIsbns: Set<String>
+        author: AuthorReference,
+        addedIsbns: Set<Isbn>,
+        removedIsbns: Set<Isbn>,
+        keptIsbns: Set<Isbn>
     ) {
         val isni = author.isni
         val confirmed = ArrayList<Publication>()
-        val rejected = LinkedHashSet<String>()
+        val rejected = LinkedHashSet<Isbn>()
         (addedIsbns + removedIsbns + keptIsbns).forEach { isbn ->
             val added = isbn in addedIsbns
             val publication = publicationRepository.findByIsbn(isbn)
@@ -48,7 +50,7 @@ class AuthorSyncService(
                 else -> publication.refreshAuthor(author)
             }
             when {
-                synced == publication -> Unit
+                synced.hasSameStateAs(publication) -> Unit
 
                 synced.authors.isEmpty() -> {
                     // no publication without authors: it was the last one
@@ -72,16 +74,16 @@ class AuthorSyncService(
         }
     }
 
-    override fun onPublicationAuthorsConfirmed(isbn: String, confirmed: Set<Author>) {
+    override fun onPublicationAuthorsConfirmed(isbn: Isbn, confirmed: Set<AuthorReference>) {
         val publication = publicationRepository.findByIsbn(isbn) ?: return
         val updated = publication.confirmAuthors(confirmed)
-        if (updated != publication) publicationRepository.save(updated)
+        if (!updated.hasSameStateAs(publication)) publicationRepository.save(updated)
     }
 
-    override fun onPublicationAuthorsRejected(isbn: String, rejectedIsnis: Set<String>) {
+    override fun onPublicationAuthorsRejected(isbn: Isbn, rejectedIsnis: Set<Isni>) {
         val publication = publicationRepository.findByIsbn(isbn) ?: return
         val compensated = publication.rejectAuthors(rejectedIsnis)
-        if (compensated != publication) {
+        if (!compensated.hasSameStateAs(publication)) {
             log.info(
                 "Compensating publication {}: removing rejected pending references {}",
                 isbn,

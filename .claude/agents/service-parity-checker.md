@@ -16,7 +16,11 @@ Context (read the root `CLAUDE.md`, `author-service/CLAUDE.md`, `publication-ser
 - Messaging is symmetric: both have `bm.outbox` (Debezium, row deleted at once) + `bm.reply_outbox` (`OutboxRelay`),
   two Kafka listeners (`PublicationEventListener` ⇄ `AuthorEventListener`, `PublicationReplyListener` ⇄ `AuthorReplyListener`), `KafkaErrorHandlingConfig`/DLT beans,
   `OutboxRelayConfig`/`OutboxRelayProperties`, `MessagingProperties`.
-- **Intentional asymmetries, not gaps:** author-service has `adapter/mapping/IgnoreAuthorMethods` (MapStruct); its
+- Both aggregate roots and their reference entities (`PublicationReference` ⇄ `AuthorReference`) are immutable classes (equal by
+  key, `hasSameStateAs`); `Isni`/`Isbn` exist in both; `TestAuthors.sameState` ⇄ `sameState` in
+  `TestPublications.kt`.
+- **Intentional asymmetries, not gaps:** `Author` has a Lombok builder, `Publication` named and default
+  arguments; author-service's
   inbound wire messages are separate records, publication-service's are data classes in `AuthorEventListener.kt`/`AuthorReplyListener.kt`. Aggregate-specific fields (an author's name vs a publication's title) differ.
 
 Procedure:

@@ -19,7 +19,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.hibernate.envers.Audited;
-import org.tuxotpub.booksmanager.author.domain.Publication;
+import org.tuxotpub.booksmanager.author.domain.PublicationReference;
 import org.tuxotpub.booksmanager.author.domain.ReferenceStatus;
 
 /**
@@ -45,7 +45,7 @@ public class AuthorPublicationEntity {
   }
 
   /** Copies the details of {@code publication} (the ISBN is the row's key and stays). */
-  public void setDetails(Publication publication) {
+  public void setDetails(PublicationReference publication) {
     this.title = publication.title();
     this.description = publication.description();
     this.releaseDate = publication.releaseDate();

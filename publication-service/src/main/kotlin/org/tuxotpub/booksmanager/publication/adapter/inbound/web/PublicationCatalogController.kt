@@ -5,6 +5,8 @@ import org.tuxotpub.booksmanager.common.paging.PageQuery
 import org.tuxotpub.booksmanager.common.web.PageDto
 import org.tuxotpub.booksmanager.common.web.SortParameter
 import org.tuxotpub.booksmanager.publication.application.port.inbound.PublicationQueryUseCase
+import org.tuxotpub.booksmanager.publication.domain.Isbn
+import org.tuxotpub.booksmanager.publication.domain.Isni
 
 /**
  * Inbound REST adapter for everyone, signed in or not: browsing the publications (read only). Mappings, validation
@@ -20,7 +22,7 @@ class PublicationCatalogController(private val publicationQueries: PublicationQu
     }
 
     override fun findByIsbn(isbn: String): PublicationDto =
-        publicationQueries.findByIsbn(isbn.trim()).toDto()
+        publicationQueries.findByIsbn(Isbn(isbn.trim())).toDto()
 
     override fun findByAuthorIsni(
         isni: String,
@@ -29,7 +31,7 @@ class PublicationCatalogController(private val publicationQueries: PublicationQu
         sort: String?
     ): PageDto<PublicationDto> {
         val query = PageQuery(page, size, SortParameter.parse(sort))
-        return PageDto.of(publicationQueries.findByAuthorIsni(isni.trim(), query), query) {
+        return PageDto.of(publicationQueries.findByAuthorIsni(Isni(isni.trim()), query), query) {
             it.toDto()
         }
     }

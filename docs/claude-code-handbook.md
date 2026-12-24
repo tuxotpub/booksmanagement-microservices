@@ -188,7 +188,7 @@ You: `/add-field author-service Author.birthDate: LocalDate`
 
 1. The skill loads and gives the order: domain, DTO, mapping, entity, schema, tests, frontends, docs.
 2. Reading the files loads `author-service/CLAUDE.md`, `web-api.md`, `persistence.md`, `messaging.md` and `annotations.md`. From them
-   Claude knows, for example, that the domain record stays free of framework annotations.
+   Claude knows, for example, that the domain class stays free of framework annotations.
 3. For the schema it follows `flyway-migration`: `bm.author` **and** `bm_aud.author_aud`, both in `V1`.
 4. After the DTO edit, the hook reminds it of the three frontends.
 5. The skill asks whether publication-service copies this field. If so, the Kafka messages and its copy change too.

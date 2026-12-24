@@ -1,6 +1,7 @@
 package org.tuxotpub.booksmanager.author.application.port.inbound;
 
 import org.tuxotpub.booksmanager.author.domain.Author;
+import org.tuxotpub.booksmanager.author.domain.Isni;
 import org.tuxotpub.booksmanager.common.paging.PageQuery;
 import org.tuxotpub.booksmanager.common.paging.PageResult;
 
@@ -12,7 +13,7 @@ import org.tuxotpub.booksmanager.common.paging.PageResult;
 public interface AuthorQueryUseCase {
 
   /** The author with the given ISNI. */
-  Author findByIsni(String isni);
+  Author findByIsni(Isni isni);
 
   /** One page of all authors, ordered by ISNI. */
   PageResult<Author> findAll(PageQuery query);

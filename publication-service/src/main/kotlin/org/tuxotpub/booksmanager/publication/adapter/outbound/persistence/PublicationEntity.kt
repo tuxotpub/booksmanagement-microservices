@@ -21,7 +21,7 @@ import java.time.LocalDate
 import org.hibernate.annotations.NaturalId
 import org.hibernate.envers.Audited
 import org.tuxotpub.booksmanager.common.entities.BaseEntity
-import org.tuxotpub.booksmanager.publication.domain.Author
+import org.tuxotpub.booksmanager.publication.domain.AuthorReference
 import org.tuxotpub.booksmanager.publication.domain.ReferenceStatus
 
 /** Column length of the text columns (`varchar(255)`). */
@@ -122,7 +122,7 @@ class PublicationAuthorEntity() {
     var status: ReferenceStatus = ReferenceStatus.CONFIRMED
 
     /** Copies the details of [author] (the ISNI is the row's key and stays). */
-    fun setDetails(author: Author) {
+    fun setDetails(author: AuthorReference) {
         name = author.name
         surname = author.surname
         email = author.email

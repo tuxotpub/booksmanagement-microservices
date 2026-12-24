@@ -23,6 +23,7 @@ import static org.tuxotpub.booksmanager.author.adapter.inbound.web.WebTestSuppor
 import static org.tuxotpub.booksmanager.author.adapter.inbound.web.WebTestSupport.PUBLICATION_1;
 import static org.tuxotpub.booksmanager.author.adapter.inbound.web.WebTestSupport.PUBLICATION_3;
 import static org.tuxotpub.booksmanager.author.adapter.inbound.web.WebTestSupport.REQUIRED;
+import static org.tuxotpub.booksmanager.author.domain.TestPublications.publication;
 
 import java.util.List;
 import java.util.Set;
@@ -42,7 +43,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.tuxotpub.booksmanager.author.application.port.inbound.AuthorCommandUseCase;
 import org.tuxotpub.booksmanager.author.domain.Author;
 import org.tuxotpub.booksmanager.author.domain.AuthorAlreadyExistsException;
-import org.tuxotpub.booksmanager.author.domain.Publication;
+import org.tuxotpub.booksmanager.author.domain.Isni;
 
 @ExtendWith(MockitoExtension.class)
 class AuthorAdminControllerTest {
@@ -62,13 +63,13 @@ class AuthorAdminControllerTest {
   }
 
   private static Author author1WithIsbn1() {
-    return new Author(
-        null,
-        ISNI,
-        "Name1",
-        "LName1",
-        "lname1@test.com",
-        Set.of(new Publication("isbn1", "Title1", null, null, null)));
+    return Author.builder()
+        .isni(new Isni(ISNI))
+        .name("Name1")
+        .surname("LName1")
+        .email("lname1@test.com")
+        .publications(Set.of(publication("isbn1", "Title1").pending()))
+        .build();
   }
 
   @Test
@@ -84,8 +85,7 @@ class AuthorAdminControllerTest {
                     {"isni":"%s","name":"Name1","surname":"LName1","email":"lname1@test.com",
                      "publications":[{"isbn":"isbn3","title":" Title3 "},
                                      {"isbn":"isbn1","title":"Title1","description":"Description1",
-                                      "releaseDate":"01.07.2016","type":"book"},
-                                     {"isbn":"isbn3","title":"Duplicate"}]}
+                                      "releaseDate":"01.07.2016","type":"book"}]}
                     """
                         .formatted(ISNI)))
         .andExpect(status().isOk())
@@ -101,16 +101,56 @@ class AuthorAdminControllerTest {
     ArgumentCaptor<Author> captor = ArgumentCaptor.forClass(Author.class);
     verify(authorCommands).save(captor.capture());
     assertThat(captor.getValue())
+        .usingRecursiveComparison()
         .isEqualTo(
-            new Author(
-                null,
-                ISNI,
-                "Name1",
-                "LName1",
-                "lname1@test.com",
-                Set.of(PUBLICATION_3, PUBLICATION_1)));
-    // order kept, duplicates collapsed (the first wins), text trimmed
+            Author.builder()
+                .isni(new Isni(ISNI))
+                .name("Name1")
+                .surname("LName1")
+                .email("lname1@test.com")
+                .publications(Set.of(PUBLICATION_3.pending(), PUBLICATION_1.pending()))
+                .build());
+    // order kept, text trimmed
     assertThat(captor.getValue().publications()).containsExactly(PUBLICATION_3, PUBLICATION_1);
+  }
+
+  @Test
+  void saveAndUpdate_duplicateIsbnsAreRejected() throws Exception {
+    // the same ISBN once trimmed, although the details differ
+    String body =
+        """
+        {"isni":"%s",%s,"publications":[{"isbn":"isbn1","title":"Title1"},
+                                        {"isbn":" isbn1 ","title":"Other"}]}
+        """
+            .formatted(ISNI, REQUIRED);
+    for (var request : List.of(post(AuthorAdminApi.PATH), put(AuthorAdminApi.PATH))) {
+      mockMvc
+          .perform(request.contentType(MediaType.APPLICATION_JSON).content(body))
+          .andExpect(status().isBadRequest())
+          .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+          .andExpect(jsonPath("$.errors[*].field", contains("publications")))
+          .andExpect(
+              jsonPath("$.detail", equalTo("publications: must not contain the same ISBN twice")));
+    }
+    verifyNoInteractions(authorCommands);
+  }
+
+  @Test
+  void save_missingIsbnsAreNotDuplicates() throws Exception {
+    mockMvc
+        .perform(
+            post(AuthorAdminApi.PATH)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"isni":"%s",%s,"publications":[{"isbn":" ","title":"a"},{"isbn":" ","title":"b"},
+                                                    {"title":"c"},{"title":"d"}]}
+                    """
+                        .formatted(ISNI, REQUIRED)))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.errors.length()", equalTo(4)))
+        .andExpect(jsonPath("$.errors[*].message", everyItem(equalTo("must not be blank"))));
+    verifyNoInteractions(authorCommands);
   }
 
   @Test
@@ -249,7 +289,7 @@ class AuthorAdminControllerTest {
 
   @Test
   void save_isniInUse_isConflict() throws Exception {
-    when(authorCommands.save(any())).thenThrow(new AuthorAlreadyExistsException(ISNI));
+    when(authorCommands.save(any())).thenThrow(new AuthorAlreadyExistsException(new Isni(ISNI)));
     mockMvc
         .perform(
             post(AuthorAdminApi.PATH)
@@ -294,7 +334,9 @@ class AuthorAdminControllerTest {
 
     ArgumentCaptor<Author> captor = ArgumentCaptor.forClass(Author.class);
     verify(authorCommands).update(captor.capture());
-    assertThat(captor.getValue()).isEqualTo(author1WithIsbn1());
+    assertThat(captor.getValue())
+        .usingRecursiveComparison()
+        .isEqualTo(author1WithIsbn1());
   }
 
   @Test
@@ -325,13 +367,15 @@ class AuthorAdminControllerTest {
 
     ArgumentCaptor<Author> captor = ArgumentCaptor.forClass(Author.class);
     verify(authorCommands).update(captor.capture());
-    assertThat(captor.getValue()).isEqualTo(author1WithIsbn1());
+    assertThat(captor.getValue())
+        .usingRecursiveComparison()
+        .isEqualTo(author1WithIsbn1());
   }
 
   @Test
   void deleteByIsni() throws Exception {
     mockMvc.perform(delete(AuthorAdminApi.PATH + "/" + ISNI)).andExpect(status().isOk());
-    verify(authorCommands).deleteByIsni(ISNI);
+    verify(authorCommands).deleteByIsni(new Isni(ISNI));
   }
 
   @Test
@@ -339,7 +383,7 @@ class AuthorAdminControllerTest {
     mockMvc
         .perform(delete(AuthorAdminApi.PATH + "/{isni}", " " + ISNI + " "))
         .andExpect(status().isOk());
-    verify(authorCommands).deleteByIsni(ISNI);
+    verify(authorCommands).deleteByIsni(new Isni(ISNI));
   }
 
   @ParameterizedTest

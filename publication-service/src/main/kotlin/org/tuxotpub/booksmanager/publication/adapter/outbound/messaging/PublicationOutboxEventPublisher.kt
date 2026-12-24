@@ -46,7 +46,7 @@ class PublicationOutboxEventPublisher(
     override fun publish(event: PublicationAuthorsChanged) {
         val row = OutboxEventEntity(
             aggregateType = AGGREGATE_TYPE,
-            aggregateId = event.publicationIsbn,
+            aggregateId = event.publicationIsbn.value,
             type = AUTHORS_CHANGED,
             payload = jsonMapper.writeValueAsString(event.toMessage())
         )
@@ -58,11 +58,11 @@ class PublicationOutboxEventPublisher(
 
     /** Key = the ISNI of the author to confirm, so replies for one author stay ordered (same partition). */
     override fun publish(event: AuthorPublicationsConfirmed) =
-        reply(event.authorIsni, AUTHOR_PUBLICATIONS_CONFIRMED, event.toMessage())
+        reply(event.authorIsni.value, AUTHOR_PUBLICATIONS_CONFIRMED, event.toMessage())
 
     /** Key = the ISNI of the author to compensate, so replies for one author stay ordered (same partition). */
     override fun publish(event: AuthorPublicationsRejected) =
-        reply(event.authorIsni, AUTHOR_PUBLICATIONS_REJECTED, event.toMessage())
+        reply(event.authorIsni.value, AUTHOR_PUBLICATIONS_REJECTED, event.toMessage())
 
     private fun reply(key: String, type: String, message: Any) {
         replyOutboxRepository.saveAndFlush(
@@ -95,14 +95,14 @@ data class PublicationAuthorsChangedMessage(
 )
 
 fun PublicationAuthorsChanged.toMessage() = PublicationAuthorsChangedMessage(
-    isbn = publicationIsbn,
+    isbn = publicationIsbn.value,
     title = title,
     description = description,
     releaseDate = releaseDate,
     type = type,
-    addedIsnis = addedAuthorIsnis.sorted(),
-    removedIsnis = removedAuthorIsnis.sorted(),
-    keptIsnis = keptAuthorIsnis.sorted()
+    addedIsnis = addedAuthorIsnis.map { it.value }.sorted(),
+    removedIsnis = removedAuthorIsnis.map { it.value }.sorted(),
+    keptIsnis = keptAuthorIsnis.map { it.value }.sorted()
 )
 
 /** A publication's details in a saga reply; `releaseDate` is an ISO-8601 date (`yyyy-MM-dd`). */
@@ -125,13 +125,15 @@ data class AuthorPublicationsConfirmedMessage(
 data class AuthorPublicationsRejectedMessage(val isni: String, val rejectedIsbns: List<String>)
 
 fun AuthorPublicationsConfirmed.toMessage() = AuthorPublicationsConfirmedMessage(
-    isni = authorIsni,
-    confirmedIsbns = publicationIsbns.sorted(),
+    isni = authorIsni.value,
+    confirmedIsbns = publicationIsbns.map { it.value }.sorted(),
     publications = publications.map { it.toDetailsMessage() }.sortedBy { it.isbn }
 )
 
-fun AuthorPublicationsRejected.toMessage() =
-    AuthorPublicationsRejectedMessage(isni = authorIsni, rejectedIsbns = publicationIsbns.sorted())
+fun AuthorPublicationsRejected.toMessage() = AuthorPublicationsRejectedMessage(
+    isni = authorIsni.value,
+    rejectedIsbns = publicationIsbns.map { it.value }.sorted()
+)
 
 private fun Publication.toDetailsMessage() =
-    PublicationDetailsMessage(isbn, title, description, releaseDate, type)
+    PublicationDetailsMessage(isbn.value, title, description, releaseDate, type)

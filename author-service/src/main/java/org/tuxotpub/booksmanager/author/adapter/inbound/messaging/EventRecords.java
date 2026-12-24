@@ -1,7 +1,12 @@
 package org.tuxotpub.booksmanager.author.adapter.inbound.messaging;
 
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -46,5 +51,10 @@ public final class EventRecords {
 
   static void logIgnored(ConsumerRecord<String, String> record, String eventType) {
     log.debug("Ignoring event type {} on {} (key {})", eventType, record.topic(), record.key());
+  }
+
+  /** The public keys of a message list as value objects, in order. */
+  static <T> Set<T> keys(List<String> values, Function<String, T> key) {
+    return values.stream().map(key).collect(Collectors.toCollection(LinkedHashSet::new));
   }
 }

@@ -20,9 +20,6 @@ public interface AuthorJpaRepository extends JpaRepository<AuthorEntity, Long> {
   /** The author with the given ISNI, without its references. */
   Optional<AuthorRow> findByIsni(String isni);
 
-  /** Whether an author with the given ISNI exists. */
-  boolean existsByIsni(String isni);
-
   /**
    * Derived delete: loads the entity and removes it (cascade to the references, audited by Envers).
    */

@@ -4,7 +4,12 @@ package org.tuxotpub.booksmanager.author.domain;
 public class AuthorAlreadyExistsException extends RuntimeException {
 
   /** Creates the exception for an ISNI that is already used. */
-  public AuthorAlreadyExistsException(String isni) {
+  public AuthorAlreadyExistsException(Isni isni) {
     super("An author with ISNI " + isni + " already exists.");
+  }
+
+  /** An author already has this ISNI. */
+  public static AuthorAlreadyExistsException byIsni(Isni isni) {
+    return new AuthorAlreadyExistsException(isni);
   }
 }

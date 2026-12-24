@@ -1,11 +1,11 @@
 package org.tuxotpub.booksmanager.author.adapter.inbound.messaging;
 
-import java.util.LinkedHashSet;
 import lombok.RequiredArgsConstructor;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 import org.tuxotpub.booksmanager.author.application.port.inbound.PublicationSyncUseCase;
+import org.tuxotpub.booksmanager.author.domain.Isni;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -40,9 +40,9 @@ public class PublicationEventListener {
                 jsonMapper.readValue(value, PublicationAuthorsChangedMessage.class);
             publicationSync.onPublicationAuthorsChanged(
                 message.publication(),
-                new LinkedHashSet<>(message.addedIsnis()),
-                new LinkedHashSet<>(message.removedIsnis()),
-                new LinkedHashSet<>(message.keptIsnis()));
+                EventRecords.keys(message.addedIsnis(), Isni::new),
+                EventRecords.keys(message.removedIsnis(), Isni::new),
+                EventRecords.keys(message.keptIsnis(), Isni::new));
           } else {
             EventRecords.logIgnored(record, eventType);
           }

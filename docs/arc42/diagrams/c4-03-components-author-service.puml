@@ -19,7 +19,7 @@ Container_Boundary(as, "author-service") {
     Component(sync, "PublicationSyncService", "PublicationSyncUseCase", "Applies the other side's changes; confirm / reject (compensation); replies")
   }
   Boundary(dom, "domain") {
-    Component(model, "Domain model", "Java records", "Author (+ Publication reference copies), events, saga replies, domain exceptions")
+    Component(model, "Domain model", "Java classes (aggregate, references), records", "Author (+ PublicationReference), Isni/Isbn, events, saga replies, domain exceptions")
   }
   Boundary(outb, "adapter.outbound") {
     Component(pers, "AuthorPersistenceAdapter", "JPA, Envers, MapStruct", "AuthorRepositoryPort; projections for reads, merges onto managed entity")

@@ -13,7 +13,7 @@ import com.tngtech.archunit.library.Architectures.onionArchitecture
 /**
  * Enforces the hexagonal dependency rule (see CLAUDE.md, "Architecture"). Mirrors author-service's
  * `HexagonalArchitectureTest.java`. ArchUnit reads bytecode, so the Kotlin runtime (`kotlin..`,
- * `org.jetbrains.annotations..`) is allowed where the Java service allows only the JDK.
+ * `org.jetbrains.annotations..`) is allowed where the Java service allows only the JDK and Lombok.
  */
 @AnalyzeClasses(
     packages = ["org.tuxotpub.booksmanager.publication"],

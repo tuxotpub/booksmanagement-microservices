@@ -1,13 +1,14 @@
 package org.tuxotpub.booksmanager.author.adapter.inbound.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.tuxotpub.booksmanager.author.domain.TestPublications.publication;
 
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.tuxotpub.booksmanager.author.domain.Author;
-import org.tuxotpub.booksmanager.author.domain.Publication;
+import org.tuxotpub.booksmanager.author.domain.Isni;
 import org.tuxotpub.booksmanager.author.domain.ReferenceStatus;
 
 class AuthorDtoMapperTest {
@@ -26,21 +27,22 @@ class AuthorDtoMapperTest {
             " a@test.com ",
             List.of(
                 new PublicationRefDto(" isbn1 ", " Title1 ", " Description ", DATE, " book "),
-                new PublicationRefDto("isbn1", "Duplicate", null, null, null),
                 new PublicationRefDto(
                     " isbn2", "Title2", null, null, null, ReferenceStatus.CONFIRMED)));
 
     assertThat(mapper.toDomain(dto))
+        .usingRecursiveComparison()
         .isEqualTo(
-            new Author(
-                null,
-                "0000000121000016",
-                "Name",
-                "Surname",
-                "a@test.com",
-                Set.of(
-                    new Publication("isbn1", "Title1", "Description", DATE, "book"),
-                    new Publication("isbn2", "Title2", null, null, null))));
+            Author.builder()
+                .isni(new Isni("0000000121000016"))
+                .name("Name")
+                .surname("Surname")
+                .email("a@test.com")
+                .publications(
+                    Set.of(
+                        publication("isbn1", "Title1", "Description", DATE, "book").pending(),
+                        publication("isbn2", "Title2").pending()))
+                .build());
   }
 
   @Test
@@ -54,14 +56,14 @@ class AuthorDtoMapperTest {
   @Test
   void toDto_mapsThePublicationsWithTheirStatus() {
     Author author =
-        new Author(
-                1L,
-                "i",
-                "n",
-                "s",
-                "e",
-                Set.of(new Publication("isbn1", "Title1", "d", DATE, "book")))
-            .withPendingPublicationIsbns(Set.of("isbn1"));
+        Author.builder()
+            .id(1L)
+            .isni(new Isni("i"))
+            .name("n")
+            .surname("s")
+            .email("e")
+            .publications(Set.of(publication("isbn1", "Title1", "d", DATE, "book").pending()))
+            .build();
 
     assertThat(mapper.toDto(author).publications())
         .containsExactly(

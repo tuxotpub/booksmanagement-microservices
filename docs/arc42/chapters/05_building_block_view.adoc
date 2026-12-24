@@ -52,7 +52,7 @@ include::../diagrams/c4-03-components-author-service.puml[]
 The service follows the hexagonal layout `domain` / `application` (ports + services) / `adapter` (inbound,
 outbound) / `config`.
 
-Dependency rule:: `domain` imports only the JDK; `application` depends only on `domain` and common's `paging` records (Spring's `@Service` /
+Dependency rule:: `domain` imports only the JDK and, in Java, Lombok; `application` depends only on `domain` and common's `paging` records (Spring's `@Service` /
 `@Transactional` are the single pragmatic exception); adapters depend on `application`/`domain`, never on each
 other. Wiring is plain component scanning.
 
@@ -106,7 +106,7 @@ include::../diagrams/class-domain.puml[]
 ----
 
 Each aggregate is identified by its public key (ISNI, ISBN); the database id stays inside the service. It holds the
-other side's references as copies (key + details), plus the keys of those still `PENDING`. A client's details are
+other side's references as entities: key, copy of the details and `status` (`PENDING`/`CONFIRMED`). A client's details are
 taken only for a new reference; the owner's details replace the copy when it confirms or changes them. The domain
 methods are pure (Java records, Kotlin data classes) and idempotent, which makes the saga steps safe under
 redelivery.

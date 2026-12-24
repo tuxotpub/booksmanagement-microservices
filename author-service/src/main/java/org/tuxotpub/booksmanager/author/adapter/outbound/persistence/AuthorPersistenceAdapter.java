@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.tuxotpub.booksmanager.author.application.port.outbound.AuthorRepositoryPort;
 import org.tuxotpub.booksmanager.author.domain.Author;
+import org.tuxotpub.booksmanager.author.domain.Isni;
 import org.tuxotpub.booksmanager.common.paging.PageQuery;
 import org.tuxotpub.booksmanager.common.paging.PageResult;
 import org.tuxotpub.booksmanager.common.paging.SortOrder;
@@ -46,8 +47,10 @@ public class AuthorPersistenceAdapter implements AuthorRepositoryPort {
   }
 
   @Override
-  public Optional<Author> findByIsni(String isni) {
-    return jpaRepository.findByIsni(isni).map(row -> withReferences(List.of(row)).getFirst());
+  public Optional<Author> findByIsni(Isni isni) {
+    return jpaRepository
+        .findByIsni(isni.value())
+        .map(row -> withReferences(List.of(row)).getFirst());
   }
 
   @Override
@@ -62,13 +65,8 @@ public class AuthorPersistenceAdapter implements AuthorRepositoryPort {
   }
 
   @Override
-  public boolean existsByIsni(String isni) {
-    return jpaRepository.existsByIsni(isni);
-  }
-
-  @Override
-  public void deleteByIsni(String isni) {
-    jpaRepository.deleteByIsni(isni);
+  public void deleteByIsni(Isni isni) {
+    jpaRepository.deleteByIsni(isni.value());
   }
 
   /**

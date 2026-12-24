@@ -7,6 +7,9 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.tuxotpub.booksmanager.author.domain.TestAuthors.sameState;
+import static org.tuxotpub.booksmanager.author.domain.TestAuthors.withPending;
+import static org.tuxotpub.booksmanager.author.domain.TestPublications.isbns;
 import static org.tuxotpub.booksmanager.author.domain.TestPublications.publication;
 import static org.tuxotpub.booksmanager.author.domain.TestPublications.publications;
 
@@ -24,14 +27,15 @@ import org.tuxotpub.booksmanager.author.domain.Author;
 import org.tuxotpub.booksmanager.author.domain.AuthorAlreadyExistsException;
 import org.tuxotpub.booksmanager.author.domain.AuthorNotFoundException;
 import org.tuxotpub.booksmanager.author.domain.AuthorPublicationsChanged;
-import org.tuxotpub.booksmanager.author.domain.Publication;
+import org.tuxotpub.booksmanager.author.domain.Isbn;
+import org.tuxotpub.booksmanager.author.domain.Isni;
 import org.tuxotpub.booksmanager.common.paging.PageQuery;
 import org.tuxotpub.booksmanager.common.paging.PageResult;
 
 @ExtendWith(MockitoExtension.class)
 class AuthorServiceTest {
 
-  private static final String ISNI = "0000000121000016";
+  private static final Isni ISNI = new Isni("0000000121000016");
 
   @Mock private AuthorRepositoryPort authorRepository;
 
@@ -41,41 +45,41 @@ class AuthorServiceTest {
 
   /** As stored ({@code id} set) or as sent by a client ({@code id} null), with {@link #ISNI}. */
   private static Author author(Long id, String email, String... isbns) {
-    return new Author(id, ISNI, "name", "surname", email, publications(isbns));
+    return Author.builder()
+        .id(id)
+        .isni(ISNI)
+        .name("name")
+        .surname("surname")
+        .email(email)
+        .publications(publications(isbns))
+        .build();
   }
 
   private static AuthorPublicationsChanged changed(
-      String email, Set<String> added, Set<String> removed, Set<String> kept) {
+      String email, Set<Isbn> added, Set<Isbn> removed, Set<Isbn> kept) {
     return new AuthorPublicationsChanged(ISNI, "name", "surname", email, added, removed, kept);
   }
 
   @Test
   void save() {
-    Author author = author(null, "a@test.com", "a", "b");
-    Author pending =
-        author.withPendingPublicationIsbns(Set.of("a", "b")); // new references await confirmation
-    when(authorRepository.save(pending)).thenReturn(pending.withId(7L));
+    // as the web adapter passes it: no id, all references pending
+    Author author = withPending(author(null, "a@test.com", "a", "b"), "a", "b");
+    when(authorRepository.findByIsni(ISNI)).thenReturn(Optional.empty());
+    when(authorRepository.save(sameState(author))).thenReturn(author.withId(7L));
 
-    assertThat(authorService.save(author)).isEqualTo(pending.withId(7L));
-    verify(eventPublisher).publish(changed("a@test.com", Set.of("a", "b"), Set.of(), Set.of()));
+    assertThat(authorService.save(author))
+        .usingRecursiveComparison()
+        .isEqualTo(author.withId(7L));
+    verify(eventPublisher).publish(changed("a@test.com", isbns("a", "b"), Set.of(), Set.of()));
   }
 
   @Test
   void save_rejectsAnIsniInUse() {
-    when(authorRepository.existsByIsni(ISNI)).thenReturn(true);
-    assertThrows(
-        AuthorAlreadyExistsException.class,
-        () -> authorService.save(author(null, "a@test.com", "a")));
+    Author author = author(null, "a@test.com", "a");
+    when(authorRepository.findByIsni(ISNI)).thenReturn(Optional.of(author.withId(1L)));
+    assertThrows(AuthorAlreadyExistsException.class, () -> authorService.save(author));
     verify(authorRepository, never()).save(any());
-  }
-
-  @Test
-  void save_ignoresClientId() {
-    Author author = author(99L, "e@mail", "a");
-    Author expected = author.withId(null).withPendingPublicationIsbns(Set.of("a"));
-    when(authorRepository.save(expected)).thenReturn(expected.withId(7L));
-
-    assertThat(authorService.save(author).id()).isEqualTo(7L);
+    verifyNoInteractions(eventPublisher);
   }
 
   @Test
@@ -84,12 +88,14 @@ class AuthorServiceTest {
     when(authorRepository.findByIsni(ISNI))
         .thenReturn(Optional.of(author(1L, "old@test.com", "a", "b")));
     Author saved =
-        author.withId(1L).withPendingPublicationIsbns(Set.of("d")); // b stays confirmed, d is new
-    when(authorRepository.save(saved)).thenReturn(saved);
+        withPending(author.withId(1L), "d"); // b stays confirmed, d is new
+    when(authorRepository.save(sameState(saved))).thenReturn(saved);
 
-    assertThat(authorService.update(author)).isEqualTo(saved);
+    assertThat(authorService.update(author))
+        .usingRecursiveComparison()
+        .isEqualTo(saved);
     // the email changed: publication-service refreshes it on the kept reference b too
-    verify(eventPublisher).publish(changed("new@test.com", Set.of("d"), Set.of("a"), Set.of("b")));
+    verify(eventPublisher).publish(changed("new@test.com", isbns("d"), isbns("a"), isbns("b")));
   }
 
   @Test
@@ -98,11 +104,13 @@ class AuthorServiceTest {
     when(authorRepository.findByIsni(ISNI))
         .thenReturn(
             Optional.of(
-                author(1L, "a@test.com", "b", "c").withPendingPublicationIsbns(Set.of("c"))));
-    Author saved = author.withId(1L).withPendingPublicationIsbns(Set.of("c"));
-    when(authorRepository.save(saved)).thenReturn(saved);
+                withPending(author(1L, "a@test.com", "b", "c"), "c")));
+    Author saved = withPending(author.withId(1L), "c");
+    when(authorRepository.save(sameState(saved))).thenReturn(saved);
 
-    assertThat(authorService.update(author)).isEqualTo(saved);
+    assertThat(authorService.update(author))
+        .usingRecursiveComparison()
+        .isEqualTo(saved);
     verifyNoInteractions(eventPublisher);
   }
 
@@ -110,7 +118,7 @@ class AuthorServiceTest {
   void update_unchangedPublicationsAndDetailsPublishesNothing() {
     Author author = author(null, "a@test.com", "b");
     when(authorRepository.findByIsni(ISNI)).thenReturn(Optional.of(author(1L, "a@test.com", "b")));
-    when(authorRepository.save(author.withId(1L))).thenReturn(author.withId(1L));
+    when(authorRepository.save(sameState(author.withId(1L)))).thenReturn(author.withId(1L));
 
     authorService.update(author);
     verifyNoInteractions(eventPublisher);
@@ -121,27 +129,29 @@ class AuthorServiceTest {
     Author author = author(null, "new@test.com", "b");
     when(authorRepository.findByIsni(ISNI))
         .thenReturn(Optional.of(author(1L, "old@test.com", "b")));
-    when(authorRepository.save(author.withId(1L))).thenReturn(author.withId(1L));
+    when(authorRepository.save(sameState(author.withId(1L)))).thenReturn(author.withId(1L));
 
     authorService.update(author);
-    verify(eventPublisher).publish(changed("new@test.com", Set.of(), Set.of(), Set.of("b")));
+    verify(eventPublisher).publish(changed("new@test.com", Set.of(), Set.of(), isbns("b")));
   }
 
   @Test
   void update_keepsTheStoredCopyOfKeptPublication() {
     Author author =
-        new Author(
-            null,
-            ISNI,
-            "name",
-            "surname",
-            "a@test.com",
-            Set.of(new Publication("b", "client's title", null, null, null)));
+        Author.builder()
+            .isni(ISNI)
+            .name("name")
+            .surname("surname")
+            .email("a@test.com")
+            .publications(Set.of(publication("b", "client's title")))
+            .build();
     when(authorRepository.findByIsni(ISNI)).thenReturn(Optional.of(author(1L, "a@test.com", "b")));
-    when(authorRepository.save(author(1L, "a@test.com", "b")))
+    when(authorRepository.save(sameState(author(1L, "a@test.com", "b"))))
         .thenReturn(author(1L, "a@test.com", "b"));
 
-    assertThat(authorService.update(author).publications()).containsExactly(publication("b"));
+    assertThat(authorService.update(author).publications())
+        .usingRecursiveFieldByFieldElementComparator()
+        .containsExactly(publication("b"));
   }
 
   @Test
@@ -179,7 +189,7 @@ class AuthorServiceTest {
         .thenReturn(Optional.of(author(1L, "a@test.com", "c", "e")));
     authorService.deleteByIsni(ISNI);
     verify(authorRepository).deleteByIsni(ISNI);
-    verify(eventPublisher).publish(changed("a@test.com", Set.of(), Set.of("c", "e"), Set.of()));
+    verify(eventPublisher).publish(changed("a@test.com", Set.of(), isbns("c", "e"), Set.of()));
   }
 
   @Test

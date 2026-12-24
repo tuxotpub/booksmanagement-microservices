@@ -19,8 +19,6 @@ interface PublicationJpaRepository : JpaRepository<PublicationEntity, Long> {
 
     fun findByIsbn(isbn: String): PublicationRow?
 
-    fun existsByIsbn(isbn: String): Boolean
-
     /** Derived delete: loads the entity and removes it (cascade to the references, audited by Envers). */
     fun deleteByIsbn(isbn: String)
 

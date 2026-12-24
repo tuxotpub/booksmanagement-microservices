@@ -1,7 +1,11 @@
 package org.tuxotpub.booksmanager.author.adapter.inbound.messaging;
 
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.tuxotpub.booksmanager.author.domain.TestAuthors.isnis;
+import static org.tuxotpub.booksmanager.author.domain.TestPublications.publication;
+import static org.tuxotpub.booksmanager.author.domain.TestPublications.sameState;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
@@ -12,7 +16,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.tuxotpub.booksmanager.author.application.port.inbound.PublicationSyncUseCase;
-import org.tuxotpub.booksmanager.author.domain.Publication;
 import tools.jackson.databind.json.JsonMapper;
 
 @ExtendWith(MockitoExtension.class)
@@ -50,10 +53,10 @@ class PublicationEventListenerTest {
                     .formatted(A1, A2, A3, A3)));
     verify(publicationSync)
         .onPublicationAuthorsChanged(
-            new Publication("isbn9", "Title9", "d", LocalDate.of(2020, 1, 2), "book"),
-            Set.of(A1, A2),
-            Set.of(A3),
-            Set.of(A3));
+            sameState(publication("isbn9", "Title9", "d", LocalDate.of(2020, 1, 2), "book")),
+            eq(isnis(A1, A2)),
+            eq(isnis(A3)),
+            eq(isnis(A3)));
   }
 
   @Test
@@ -65,7 +68,8 @@ class PublicationEventListenerTest {
                 "PublicationAuthorsChanged",
                 "{\"isbn\":\"isbn9\",\"addedIsnis\":[\"" + A1 + "\"]}"));
     verify(publicationSync)
-        .onPublicationAuthorsChanged(new Publication("isbn9"), Set.of(A1), Set.of(), Set.of());
+        .onPublicationAuthorsChanged(
+            sameState(publication("isbn9", null)), eq(isnis(A1)), eq(Set.of()), eq(Set.of()));
   }
 
   @Test

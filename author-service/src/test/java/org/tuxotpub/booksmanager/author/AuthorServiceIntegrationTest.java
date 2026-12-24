@@ -27,6 +27,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.tuxotpub.booksmanager.author.domain.TestPublications.isbns;
+import static org.tuxotpub.booksmanager.author.domain.TestPublications.publication;
 
 import jakarta.validation.ConstraintViolationException;
 import java.nio.charset.StandardCharsets;
@@ -66,7 +68,7 @@ import org.tuxotpub.booksmanager.author.adapter.outbound.messaging.ReplyOutboxJp
 import org.tuxotpub.booksmanager.author.adapter.outbound.persistence.AuthorEntity;
 import org.tuxotpub.booksmanager.author.adapter.outbound.persistence.AuthorJpaRepository;
 import org.tuxotpub.booksmanager.author.application.port.inbound.PublicationSyncUseCase;
-import org.tuxotpub.booksmanager.author.domain.Publication;
+import org.tuxotpub.booksmanager.author.domain.Isni;
 
 /**
  * Full stack against the author-service's own (H2) database, migrated by Flyway (db/migration) and
@@ -582,7 +584,7 @@ class AuthorServiceIntegrationTest {
   }
 
   @Test
-  void duplicateIsbnsAreCollapsed() throws Exception {
+  void duplicateIsbnsAreRejected() throws Exception {
     mockMvc
         .perform(
             post(ADMIN)
@@ -591,8 +593,8 @@ class AuthorServiceIntegrationTest {
                 .content(
                     "{\"isni\":\"%s\",\"name\":\"n\",\"surname\":\"s\",\"email\":\"dups@test.com\",\"publications\":[{\"isbn\":\"isbn110\",\"title\":\"T\"},{\"isbn\":\"isbn110\",\"title\":\"T\"}]}"
                         .formatted(isni(7))))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.publications", hasSize(1)));
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.errors[0].field").value("publications"));
   }
 
   @Test
@@ -656,10 +658,10 @@ class AuthorServiceIntegrationTest {
     // the other service linked 150 (its Kafka reply); a stale rejection of the confirmed 150
     // changes nothing
     publicationSync.onAuthorPublicationsConfirmed(
-        isni, Set.of(new Publication("isbn150", "Confirmed", null, null, null)));
+        new Isni(isni), Set.of(publication("isbn150", "Confirmed")));
     publicationSync.onAuthorPublicationsConfirmed(
-        isni, Set.of(new Publication("isbn150", "Confirmed", null, null, null))); // redelivery
-    publicationSync.onAuthorPublicationsRejected(isni, Set.of("isbn150"));
+        new Isni(isni), Set.of(publication("isbn150", "Confirmed"))); // redelivery
+    publicationSync.onAuthorPublicationsRejected(new Isni(isni), isbns("isbn150"));
 
     mockMvc
         .perform(get("/api/authors/" + isni))

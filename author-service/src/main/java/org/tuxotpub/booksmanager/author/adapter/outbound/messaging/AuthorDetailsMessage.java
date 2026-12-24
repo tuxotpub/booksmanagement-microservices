@@ -7,6 +7,7 @@ public record AuthorDetailsMessage(String isni, String name, String surname, Str
 
   /** Converts the author's own details. */
   public static AuthorDetailsMessage of(Author author) {
-    return new AuthorDetailsMessage(author.isni(), author.name(), author.surname(), author.email());
+    return new AuthorDetailsMessage(
+        author.isni().value(), author.name(), author.surname(), author.email());
   }
 }

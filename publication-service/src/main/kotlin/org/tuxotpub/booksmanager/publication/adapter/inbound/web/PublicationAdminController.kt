@@ -2,6 +2,7 @@ package org.tuxotpub.booksmanager.publication.adapter.inbound.web
 
 import org.springframework.web.bind.annotation.RestController
 import org.tuxotpub.booksmanager.publication.application.port.inbound.PublicationCommandUseCase
+import org.tuxotpub.booksmanager.publication.domain.Isbn
 
 /**
  * Inbound REST adapter for librarians: managing publications (`config/SecurityConfig` admits librarians only).
@@ -18,7 +19,7 @@ class PublicationAdminController(private val publicationCommands: PublicationCom
         publicationCommands.update(publication.toDomain()).toDto()
 
     override fun deleteByIsbn(isbn: String): Boolean {
-        publicationCommands.deleteByIsbn(isbn.trim())
+        publicationCommands.deleteByIsbn(Isbn(isbn.trim()))
         return true
     }
 }

@@ -10,14 +10,15 @@ import java.util.List;
  * {@code isni} (required; on update it names the author to change and cannot be changed itself);
  * the database id is not exposed.
  *
- * @param publications may be missing or empty: an author without publications
+ * @param publications may be missing or empty: an author without publications; an ISBN may occur
+ *     only once
  */
 public record AuthorDto(
     @NotBlank @Size(max = AuthorDto.MAX_LENGTH) String isni,
     @NotBlank @Size(max = AuthorDto.MAX_LENGTH) String name,
     @NotBlank @Size(max = AuthorDto.MAX_LENGTH) String surname,
     @NotBlank @Size(max = AuthorDto.MAX_LENGTH) String email,
-    @Valid List<PublicationRefDto> publications) {
+    @Valid @UniqueIsbns List<PublicationRefDto> publications) {
 
   /** Column length of the text fields ({@code varchar(255)}). */
   public static final int MAX_LENGTH = 255;

@@ -3,18 +3,21 @@ package org.tuxotpub.booksmanager.publication.adapter.outbound.persistence
 import java.time.LocalDate
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
-import org.tuxotpub.booksmanager.publication.domain.Author
-import org.tuxotpub.booksmanager.publication.domain.Publication
 import org.tuxotpub.booksmanager.publication.domain.ReferenceStatus
 import org.tuxotpub.booksmanager.publication.domain.author
+import org.tuxotpub.booksmanager.publication.domain.authorOf
 import org.tuxotpub.booksmanager.publication.domain.authors
+import org.tuxotpub.booksmanager.publication.domain.copy
+import org.tuxotpub.booksmanager.publication.domain.isnis
+import org.tuxotpub.booksmanager.publication.domain.pendingAuthorIsnis
+import org.tuxotpub.booksmanager.publication.domain.publicationOf
 
 class PublicationEntityMapperTest {
 
     @Test
     fun newEntityFromDomain_setsBackReferences() {
         val entity = PublicationEntity().updateFrom(
-            Publication(isbn = "i", authors = authors("a", "b"))
+            publicationOf(isbn = "i", authors = authors("a", "b"))
         )
 
         val id: Long? = entity.id // BaseEntity<Long> is Java: id is a platform type, keep it boxed
@@ -30,18 +33,18 @@ class PublicationEntityMapperTest {
     @Test
     fun updateFrom_mergesReferencesInPlace() {
         val entity = PublicationEntity().updateFrom(
-            Publication(isbn = "i", title = "old", authors = authors("a", "b", "c"))
+            publicationOf(isbn = "i", title = "old", authors = authors("a", "b", "c"))
         )
         val collection = entity.authors
         val kept = entity.authors.first { it.authorIsni == "b" }
 
         entity.updateFrom(
-            Publication(
+            publicationOf(
                 id = 1,
                 isbn = "i",
                 title = "new",
                 releaseDate = LocalDate.of(2020, 1, 2),
-                authors = linkedSetOf(Author("b", "renamed"), author("d"))
+                authors = linkedSetOf(authorOf("b", "renamed"), author("d"))
             )
         )
 
@@ -58,17 +61,17 @@ class PublicationEntityMapperTest {
     @Test
     fun toDomain() {
         val domain =
-            Publication(null, "i", "t", "d", LocalDate.of(2016, 7, 1), "book", authors("e", "f"))
+            publicationOf(null, "i", "t", "d", LocalDate.of(2016, 7, 1), "book", authors("e", "f"))
         val entity = PublicationEntity().updateFrom(domain)
         entity.id = 3
 
-        assertThat(entity.toDomain()).isEqualTo(domain.copy(id = 3))
+        assertThat(entity.toDomain()).usingRecursiveComparison().isEqualTo(domain.copy(id = 3))
     }
 
     @Test
     fun referenceStatusIsMappedAndUpdatedInPlace() {
         val entity = PublicationEntity().updateFrom(
-            Publication(isbn = "i", authors = authors("a", "b"), pendingAuthorIsnis = setOf("b"))
+            publicationOf(isbn = "i", authors = authors("a", "b"), pendingAuthorIsnis = isnis("b"))
         )
         assertThat(entity.authors.associate { it.authorIsni to it.status })
             .containsEntry(
@@ -78,7 +81,7 @@ class PublicationEntityMapperTest {
         assertThat(entity.toDomain().pendingAuthorIsnis).containsExactly("b")
 
         val row = entity.authors.first { it.authorIsni == "b" }
-        entity.updateFrom(Publication(isbn = "i", authors = authors("a", "b"))) // confirmed
+        entity.updateFrom(publicationOf(isbn = "i", authors = authors("a", "b"))) // confirmed
 
         assertThat(entity.authors).contains(row) // same row, only its status changed
         assertThat(row.status).isEqualTo(ReferenceStatus.CONFIRMED)
@@ -110,8 +113,8 @@ class PublicationEntityMapperTest {
             "type"
         ).toDomain(references)
 
-        assertThat(publication).isEqualTo(
-            Publication(
+        assertThat(publication).usingRecursiveComparison().isEqualTo(
+            publicationOf(
                 id = 1L,
                 isbn = "isbn-1",
                 title = "title",
@@ -119,10 +122,10 @@ class PublicationEntityMapperTest {
                 releaseDate = releaseDate,
                 type = "type",
                 authors = setOf(
-                    Author("0000000121000016", "n", "s", "e@test.com"),
-                    Author("0000000121000024")
+                    authorOf("0000000121000016", "n", "s", "e@test.com"),
+                    authorOf("0000000121000024")
                 ),
-                pendingAuthorIsnis = setOf("0000000121000024")
+                pendingAuthorIsnis = isnis("0000000121000024")
             )
         )
     }

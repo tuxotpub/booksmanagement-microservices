@@ -1,6 +1,7 @@
 package org.tuxotpub.booksmanager.author.application.port.inbound;
 
 import org.tuxotpub.booksmanager.author.domain.Author;
+import org.tuxotpub.booksmanager.author.domain.Isni;
 
 /**
  * Driving port: the changes the outside world (e.g. the REST adapter) can make to authors. Reads
@@ -9,7 +10,7 @@ import org.tuxotpub.booksmanager.author.domain.Author;
  */
 public interface AuthorCommandUseCase {
 
-  /** Creates a new author with a valid, not yet used ISNI. */
+  /** Creates a new author (no id, its references pending) with a not yet used ISNI. */
   Author save(Author author);
 
   /**
@@ -19,5 +20,5 @@ public interface AuthorCommandUseCase {
   Author update(Author author);
 
   /** Deletes the author with the given ISNI. */
-  void deleteByIsni(String isni);
+  void deleteByIsni(Isni isni);
 }

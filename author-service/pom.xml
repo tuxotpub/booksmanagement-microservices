@@ -132,6 +132,11 @@
 							<groupId>org.mapstruct</groupId>
 							<artifactId>mapstruct-processor</artifactId>
 						</path>
+						<!-- MapStruct waits for Lombok's generated code (Author's builder) -->
+						<path>
+							<groupId>org.projectlombok</groupId>
+							<artifactId>lombok-mapstruct-binding</artifactId>
+						</path>
 						<!-- META-INF/spring-configuration-metadata.json for the booksmanager.* @ConfigurationProperties -->
 						<path>
 							<groupId>org.springframework.boot</groupId>

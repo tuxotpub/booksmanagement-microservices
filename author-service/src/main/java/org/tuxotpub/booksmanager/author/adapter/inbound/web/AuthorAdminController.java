@@ -3,6 +3,7 @@ package org.tuxotpub.booksmanager.author.adapter.inbound.web;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.RestController;
 import org.tuxotpub.booksmanager.author.application.port.inbound.AuthorCommandUseCase;
+import org.tuxotpub.booksmanager.author.domain.Isni;
 
 /**
  * Inbound REST adapter for librarians: managing every author ({@code config/SecurityConfig} admits
@@ -27,7 +28,7 @@ public class AuthorAdminController implements AuthorAdminApi {
 
   @Override
   public Boolean deleteByIsni(String isni) {
-    authorCommands.deleteByIsni(isni.trim());
+    authorCommands.deleteByIsni(new Isni(isni.trim()));
     return true;
   }
 }

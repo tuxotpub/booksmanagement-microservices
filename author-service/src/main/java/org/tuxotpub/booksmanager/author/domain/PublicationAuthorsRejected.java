@@ -10,7 +10,7 @@ import java.util.Set;
  * added references to {@code authorIsnis}, but these authors don't exist here, so the links were
  * not made. publication-service compensates by removing them from the publication.
  */
-public record PublicationAuthorsRejected(String publicationIsbn, Set<String> authorIsnis) {
+public record PublicationAuthorsRejected(Isbn publicationIsbn, Set<Isni> authorIsnis) {
 
   /** Requires the ISBN and copies the ISNIs, keeping their order. */
   public PublicationAuthorsRejected {

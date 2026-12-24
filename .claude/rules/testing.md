@@ -42,7 +42,7 @@ Per layer, mirroring the main packages:
   ISNIs/ISBNs (`isni(n)` builds test ISNIs) so the seed data stays intact.
 - `HexagonalArchitectureTest` (root package of each service, ArchUnit on the main classes): onion rule (adapters never
   depend on each other, `config` exempt as the composition root), adapters use ports and never `application.service`,
-  ports are interfaces, `domain` depends only on the JDK, `application` only on the domain, common's `paging`, Spring's
+  ports are interfaces, `domain` depends only on the JDK (and, in Java, Lombok), `application` only on the domain, common's `paging`, Spring's
   `@Service`/`@Transactional` and SLF4J. The Kotlin copy also allows `kotlin..`/`org.jetbrains.annotations..`. A new
   adapter package needs its own `.adapter(...)` line in both tests.
 - Reference fixtures: `domain/TestPublications.publication(isbn)` (author-service) and `domain/TestAuthors.kt`

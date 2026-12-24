@@ -9,7 +9,7 @@ public class AuthorNotFoundException extends RuntimeException {
   }
 
   /** No author has this ISNI. */
-  public static AuthorNotFoundException byIsni(String isni) {
+  public static AuthorNotFoundException byIsni(Isni isni) {
     return new AuthorNotFoundException("Author with ISNI " + isni + " not found");
   }
 

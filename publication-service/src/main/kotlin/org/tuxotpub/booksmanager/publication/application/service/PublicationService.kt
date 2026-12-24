@@ -9,6 +9,8 @@ import org.tuxotpub.booksmanager.publication.application.port.inbound.Publicatio
 import org.tuxotpub.booksmanager.publication.application.port.inbound.PublicationQueryUseCase
 import org.tuxotpub.booksmanager.publication.application.port.outbound.PublicationEventPublisherPort
 import org.tuxotpub.booksmanager.publication.application.port.outbound.PublicationRepositoryPort
+import org.tuxotpub.booksmanager.publication.domain.Isbn
+import org.tuxotpub.booksmanager.publication.domain.Isni
 import org.tuxotpub.booksmanager.publication.domain.Publication
 import org.tuxotpub.booksmanager.publication.domain.PublicationAlreadyExistsException
 import org.tuxotpub.booksmanager.publication.domain.PublicationAuthorsChanged
@@ -35,8 +37,9 @@ class PublicationService(
     @Transactional
     override fun save(publication: Publication): Publication {
         val isbn = publication.isbn
-        if (publicationRepository.existsByIsbn(isbn)) throw PublicationAlreadyExistsException(isbn)
-        val saved = publicationRepository.save(publication.requestedOver(null))
+        publicationRepository.findByIsbn(isbn)
+            ?.let { throw PublicationAlreadyExistsException.byIsbn(isbn) }
+        val saved = publicationRepository.save(publication)
         publishChanges(before = null, after = saved)
         log.info("Created publication {}", isbn)
         return saved
@@ -54,17 +57,17 @@ class PublicationService(
         return saved
     }
 
-    override fun findByIsbn(isbn: String): Publication =
+    override fun findByIsbn(isbn: Isbn): Publication =
         publicationRepository.findByIsbn(isbn) ?: throw PublicationNotFoundException.byIsbn(isbn)
 
     override fun findAll(query: PageQuery): PageResult<Publication> =
         publicationRepository.findAll(query)
 
-    override fun findByAuthorIsni(isni: String, query: PageQuery): PageResult<Publication> =
+    override fun findByAuthorIsni(isni: Isni, query: PageQuery): PageResult<Publication> =
         publicationRepository.findByAuthorIsni(isni, query)
 
     @Transactional
-    override fun deleteByIsbn(isbn: String) {
+    override fun deleteByIsbn(isbn: Isbn) {
         val existing =
             publicationRepository.findByIsbn(isbn)
                 ?: throw PublicationNotFoundException.byIsbn(isbn)

@@ -1,12 +1,12 @@
 package org.tuxotpub.booksmanager.author.adapter.inbound.messaging;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
-import org.tuxotpub.booksmanager.author.domain.Publication;
+import org.tuxotpub.booksmanager.author.domain.Isbn;
+import org.tuxotpub.booksmanager.author.domain.PublicationReference;
+import org.tuxotpub.booksmanager.author.domain.ReferenceStatus;
 
 /**
  * Wire format of publication-service's {@code AuthorPublicationsConfirmed} saga reply (topic {@code
@@ -26,10 +26,16 @@ public record AuthorPublicationsConfirmedMessage(
   /**
    * The confirmed publications with their details; an ISBN without details stands for itself alone.
    */
-  public Set<Publication> confirmedPublications() {
-    Map<String, Publication> confirmed = new LinkedHashMap<>();
-    publications.forEach(it -> confirmed.putIfAbsent(it.isbn(), it.publication()));
-    confirmedIsbns.forEach(isbn -> confirmed.putIfAbsent(isbn, new Publication(isbn)));
-    return new LinkedHashSet<>(confirmed.values());
+  public Set<PublicationReference> confirmedPublications() {
+    Set<PublicationReference> confirmed = new LinkedHashSet<>();
+    publications.forEach(it -> confirmed.add(it.publication()));
+    // a set holds an ISBN only once: this adds just those without details
+    confirmedIsbns.forEach(isbn ->
+        confirmed.add(
+            PublicationReference.builder()
+                .isbn(new Isbn(isbn))
+                .status(ReferenceStatus.CONFIRMED)
+                .build()));
+    return confirmed;
   }
 }

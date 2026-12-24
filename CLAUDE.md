@@ -68,7 +68,8 @@ Don't silence a finding (suppression, `@Suppress`, `eslint-disable`, config chan
 ## Change symmetry (the most common miss)
 
 - **The two services are structural mirrors** (same packages, class and function names; only Java vs Kotlin idioms
-  differ). A change in one usually needs the symmetric change in the other. Skill `mirror-change`, agent `service-parity-checker`.
+  differ). Purpose: comparing a Java with a Kotlin implementation of the same design, so solve things the same way in both,
+  each in its language's idiom. A change in one usually needs the symmetric change in the other. Skill `mirror-change`, agent `service-parity-checker`.
 - **A UI change goes into all three frontends.** The REST API is the UI's contract: a DTO change means changing
   `frontend-spa/src/app/features/*/data/`, `frontend-spa-react/src/features/*/data/` and
   `frontend-mfe/projects/*/src/app/features/*/data/` (and possibly the E2E selectors).
@@ -80,7 +81,7 @@ Don't silence a finding (suppression, `@Suppress`, `eslint-disable`, config chan
 ## Architecture (per service, e.g. `org.tuxotpub.booksmanager.author`)
 
 ```
-domain/                          Author (immutable, isni, publications = reference copies), Publication, *NotFoundException, *AlreadyExistsException, events
+domain/                          Author (aggregate root), PublicationReference (entity in it), Isni/Isbn (value objects), *NotFoundException, *AlreadyExistsException, events
 application/port/inbound/        AuthorQueryUseCase (reads), AuthorCommandUseCase (save/update/delete), PublicationSyncUseCase
 application/port/outbound/       AuthorRepositoryPort, AuthorEventPublisherPort
 application/service/             AuthorService (both use cases, @Transactional boundary), PublicationSyncService
@@ -91,7 +92,7 @@ adapter/outbound/messaging/      outbox entities (changes: Debezium; replies: Ou
 config/                          OpenApiConfig, SecurityConfig, messaging config
 ```
 
-- **Dependency rule:** `domain` imports nothing but the JDK (no Spring/JPA/Jackson). `application` depends only on
+- **Dependency rule:** `domain` imports nothing but the JDK and, in Java, Lombok (no Spring/JPA/Jackson or any other library). `application` depends only on
   `domain` and common's `paging`. Spring's `@Service`/`@Transactional` are the one pragmatic exception. Adapters depend on
   `application`/`domain` and never on each other. Wiring is plain component scanning.
 - Inbound ports are split into reads and writes (`*QueryUseCase`/`*CommandUseCase`): catalog controllers use queries
@@ -102,6 +103,16 @@ config/                          OpenApiConfig, SecurityConfig, messaging config
 - Conversions live in the adapter that owns the outer type (Kotlin extension functions / Java MapStruct mappers).
 - Applications are a plain `@SpringBootApplication` (scanning only their own package). Shared beans come from
   common's auto-configuration. Never put `@Component` in common.
+- **DDD convention for `domain` types (both services):**
+  - **Aggregate roots and entities = `class`** (never a record / `data class`), equal by public key only. Today
+    the roots `Author` / `Publication` and, inside them, the references to the other side's aggregate with its details and saga
+    status: `PublicationReference` in author-service, `AuthorReference` in publication-service. "Did anything change?" is `hasSameStateAs`, never
+    `equals`/`==`.
+  - **Value objects = `record` (Java) / `data class` (Kotlin)**, equal by all their values: the public keys `Isni` and
+    `Isbn` (not blank). Domain and application (ports too) use them; the adapters convert them from and to `String`, so DTOs,
+    entities and Kafka messages keep plain strings. A field gets its own type only if it has a rule or can be mixed up. Domain events and saga replies are immutable values too, so the same form.
+- **Aggregates are immutable too: this project's choice, not a DDD rule** (DDD asks it only of value objects). A change returns a
+  new instance, so the services can compare the state before and after (saga events, `hasSameStateAs`).
 - The application layer never passes the database id.
 
 ## Annotation-driven first
