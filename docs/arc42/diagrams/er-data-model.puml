@@ -1,0 +1,59 @@
+@startuml
+title Data model: one database per service, no foreign key between them (audit tables bm_aud.*_aud left out)
+hide circle
+skinparam nodesep 90
+skinparam ranksep 70
+
+package "author_db, schema bm" {
+  entity author {
+    * id : bigint <<PK>>
+    --
+    * isni : varchar <<unique>>
+    email : varchar <<unique>>
+    name, surname : varchar
+    created_by/on, updated_by/on
+  }
+  entity author_publication {
+    * id : bigint <<PK>>
+    --
+    * author_id : bigint <<FK>>
+    * publication_isbn : varchar
+    * status : PENDING | CONFIRMED
+    title, description, type : varchar
+    release_date : date
+    ..
+    unique (author_id, publication_isbn)
+  }
+}
+package "publication_db, schema bm" {
+  entity publication {
+    * id : bigint <<PK>>
+    --
+    * isbn : varchar <<unique>>
+    title, description, type : varchar
+    release_date : date
+    created_by/on, updated_by/on
+  }
+  entity publication_author {
+    * id : bigint <<PK>>
+    --
+    * publication_id : bigint <<FK>>
+    * author_isni : varchar
+    * status : PENDING | CONFIRMED
+    name, surname, email : varchar
+    ..
+    unique (publication_id, author_isni)
+  }
+}
+note as N
+  Each service also has <b>bm.outbox</b> (changes)
+  and <b>bm.reply_outbox</b> (saga replies).
+  Dashed: the other service's key plus a copy of
+  its details, kept in step by the saga.
+end note
+
+author ||-down-o{ author_publication
+publication ||-down-o{ publication_author
+author_publication .up.> publication : ISBN
+publication_author .up.> author : ISNI
+@enduml

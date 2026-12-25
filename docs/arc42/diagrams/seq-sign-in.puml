@@ -1,0 +1,29 @@
+@startuml
+title Sign-in and an administration request (authorization code + PKCE)
+autonumber
+actor Librarian as L
+participant "UI (browser)\nclient bm-ui" as UI
+participant Keycloak as KC
+participant Traefik as GW
+participant "author-service" as AS
+
+L -> UI : sign in
+UI -> KC : redirect: authorization request (code_challenge)
+L -> KC : credentials
+KC --> UI : redirect back with the code
+UI -> KC : code + code_verifier
+KC --> UI : tokens (kept in memory only)
+UI -> GW : POST /api/admin/authors\nAuthorization: Bearer <JWT>
+GW -> AS : forwards
+opt keys not cached yet
+  AS -> KC : fetch the token keys (JWKS)
+end
+AS -> AS : check signature, issuer, audience bm-api,\nrole librarian (realm_access.roles)
+alt no or invalid token
+  AS --> UI : 401 problem
+else role librarian missing
+  AS --> UI : 403 problem
+else
+  AS --> UI : 200
+end
+@enduml

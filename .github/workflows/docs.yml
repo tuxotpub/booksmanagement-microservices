@@ -1,0 +1,33 @@
+# The committed pictures of the Markdown files match their sources, and the arc42 document renders. Its own workflow,
+# because ci.yml ignores changes to the documentation. GitLab's counterpart: the job docs in .gitlab-ci.yml.
+name: Docs
+
+on:
+  push:
+    branches: [master]
+    paths: ["docs/**", "readme.md", "k8s/README.md", ".github/workflows/docs.yml"]
+  pull_request:
+    paths: ["docs/**", "readme.md", "k8s/README.md", ".github/workflows/docs.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docs:
+    name: Documentation (render.py check)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - run: docs/arc42/render.py check
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arc42
+          path: |
+            docs/arc42/build/arc42.html
+            docs/arc42/build/images/

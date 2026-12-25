@@ -1,0 +1,26 @@
+@startuml
+title Hexagonal architecture: a librarian saves an author
+hide empty members
+skinparam packageStyle rectangle
+
+package "adapter/inbound/web" {
+  class AuthorAdminController
+}
+package "application" {
+  interface AuthorCommandUseCase <<port/inbound>>
+  class AuthorService <<service>>
+  interface AuthorRepositoryPort <<port/outbound>>
+}
+package "domain" {
+  class Author <<aggregate root>>
+}
+package "adapter/outbound/persistence" {
+  class AuthorPersistenceAdapter
+}
+
+AuthorAdminController --> AuthorCommandUseCase : calls
+AuthorService .up.|> AuthorCommandUseCase : implements
+AuthorService --> AuthorRepositoryPort : calls
+AuthorService -right-> Author : uses
+AuthorPersistenceAdapter .up.|> AuthorRepositoryPort : implements
+@enduml
