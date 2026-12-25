@@ -5,6 +5,8 @@ Docker compose stays the default way to run it; both can run **at the same time*
 ports + 10000) and use the **same images** (`docker compose build` builds them, `kind load` copies them into the
 cluster).
 
+![Workloads in the kind cluster](../docs/images/arch_kubernetes.png)
+
 ```
 k8s/
   kind/cluster.yaml          kind cluster: one node, NodePorts mapped to 127.0.0.1 (table below)
@@ -120,6 +122,8 @@ The CI pipelines (`../.github/workflows/ci.yml`, `../.gitlab-ci.yml`) don't depl
 the images to their registry (`<registry>/<name>:<commit>`) and commit that tag into their environment's values file,
 `argocd/envs/github.yaml` or `argocd/envs/gitlab.yaml` (`ci/gitops-deploy.py`). Argo CD in the cluster follows the
 file and rolls out the change (polls every minute).
+
+![From a commit to a running stack](../docs/images/arch_delivery.png)
 
 ```bash
 k8s/kind/down.py                       # a cluster runs either the Helm releases or Argo CD

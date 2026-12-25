@@ -69,21 +69,9 @@ through its methods, each returning a new instance.
 Inbound adapters call use-case ports; application services call outbound ports; adapters implement them.
 A librarian saving an author, for example:
 
-[source,text]
+[plantuml,class-hexagonal,svg]
 ----
-AuthorAdminController         adapter/inbound/web
-  │ calls
-  ▼
-AuthorCommandUseCase          application/port/inbound     (interface)
-  ▲
-  │ implements
-AuthorService                 application/service          (uses domain/Author)
-  │ calls
-  ▼
-AuthorRepositoryPort          application/port/outbound    (interface)
-  ▲
-  │ implements
-AuthorPersistenceAdapter      adapter/outbound/persistence
+include::../diagrams/class-hexagonal.puml[]
 ----
 
 All dependencies point inwards, to the application and the domain: `AuthorService` knows neither HTTP nor JPA, only
@@ -184,6 +172,11 @@ function names, so that the two languages can be compared (ADR-4). What differs 
 
 == Persistence, schema and auditing
 
+[plantuml,er-data-model,svg]
+----
+include::../diagrams/er-data-model.puml[]
+----
+
 * Flyway owns the schema (`db/migration/V1__init_schema.sql`, the only migration until the product is productive; schemas `bm` and `bm_aud`), runs on H2 and PostgreSQL.
 * Hibernate Envers audits every aggregate and child table (`*_aud`, `revinfo`); `bm.outbox` and `bm.reply_outbox` are not audited.
 * Seed data (`data.sql`, profiles `dev` and `test` only) runs after Flyway on every start and is idempotent (inserts only
@@ -207,6 +200,11 @@ function names, so that the two languages can be compared (ADR-4). What differs 
   `<topic>.DLT`. Listeners rethrow, never swallow.
 
 == Security
+
+[plantuml,seq-sign-in,svg]
+----
+include::../diagrams/seq-sign-in.puml[]
+----
 
 * Keycloak realm `booksmanagement`; one realm role, `librarian`, granted by a Keycloak admin. No self sign-up.
 * UIs: public client `bm-ui`, authorization code + PKCE, tokens in memory. Token claims: `realm_access.roles`,
@@ -234,6 +232,8 @@ errors are domain exceptions mapped by the service's `*WebExceptionHandler`:
 |===
 
 == Logging and observability
+
+image::arch_observability.png[Telemetry from the services and Traefik to Grafana]
 
 * SLF4J, parameterized messages; INFO for state changes, DEBUG for flow, 4xx WARN, unexpected ERROR with stack trace.
   Ids only at INFO, never whole aggregates (personal data).

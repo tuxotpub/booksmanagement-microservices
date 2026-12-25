@@ -37,25 +37,9 @@ Authors are only data in the app: they don't log in.
 
 The app is split into a few small programs that talk to each other. Here is the path a click takes:
 
-```
-   You (web browser)
-          │
-          ▼
-   Web page            ──── login ────►  Keycloak (login server)
-          │  asks for data
-          ▼
-   Traefik (the front door of the backend: sends each request to the right program)
-          │
-    ┌─────┴──────────────┐
-    ▼                    ▼
- author-service     publication-service      ← the two "backend" programs
-    │                    │
-    ▼                    ▼
- author database    publication database     ← each program has its own database
-    │                    │
-    ├──── Kafka ────────►│                    ← authors → books: changes, and answers to the books' changes
-    │◄─── Kafka ─────────┤                    ← books → authors: changes, and answers to the authors' changes
-```
+![From your browser to the web page, Traefik, the two services, their databases and Kafka](docs/images/arch_overview.png)
+
+The services use Kafka to tell each other about changes, and to answer them.
 
 What each part is:
 
@@ -96,7 +80,7 @@ Install these before you start:
 | **Java (JDK)** | **25** | Build and run the backend |
 | **Docker** + Docker Compose | recent | Run the whole app with one command |
 | **Node.js** + npm | recent LTS | Only if you work on the website |
-| **Python** | 3.10+ | Only for the Kubernetes and pipeline scripts (`k8s/kind/*.py`, `ci/*.py`) and `docs/arc42/render.py` |
+| **Python** | 3.10+ | Only for the Kubernetes and pipeline scripts (`k8s/kind/*.py`, `ci/*.py`) and `docs/arc42/render.py` (draws the diagrams; needs Docker too) |
 | An IDE | – | IntelliJ IDEA is recommended (good Java and Kotlin support) |
 
 You do **not** need to install Maven: the project brings its own (`./mvnw`).
@@ -424,6 +408,8 @@ When you're ready for the details:
 
 - [docs/technical-reference.md](docs/technical-reference.md): how the services sync (Kafka, Debezium, outboxes), login and roles in
   detail, error handling, database migrations.
+- `docs/arc42/`: the architecture documentation. Run `docs/arc42/render.py`, then open `docs/arc42/build/arc42.html`. The sources
+  of all diagrams are in `docs/arc42/diagrams/`; the pictures in `docs/images/` are made from them, so don't edit those.
 - [CLAUDE.md](CLAUDE.md): the full list of rules and conventions of the project.
 - [docs/claude-code-handbook.md](docs/claude-code-handbook.md): how the Claude Code files (rules, skills, commands, agents, hooks) work.
 - [frontend-spa/README.md](frontend-spa/README.md), [frontend-spa-react/README.md](frontend-spa-react/README.md) and [frontend-mfe/README.md](frontend-mfe/README.md): the website.

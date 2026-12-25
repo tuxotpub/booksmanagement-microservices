@@ -5,7 +5,7 @@
 
 [plantuml,c4-01-system-context,svg]
 ----
-include::../diagrams/c4-01-system-context.puml[]
+include::../build/c4/structurizr-c4-01-system-context.puml[]
 ----
 
 [cols="1,4",options="header"]

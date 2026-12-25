@@ -35,6 +35,8 @@ the parameter.
 The services don't share a database, so neither side has a foreign key to the other. Each one keeps its own
 one-to-many list of references:
 
+![Tables of author_db and publication_db](images/er-data-model.svg)
+
 - **author → publications (1:n)**: `bm.author` 1 → n `bm.author_publication(author_id, publication_isbn, status,
   title, description, release_date, type)`
 - **publication → authors (1:n)**: `bm.publication` 1 → n `bm.publication_author(publication_id, author_isni, status,
@@ -52,14 +54,7 @@ The two reference lists are kept in step asynchronously, over Kafka in both dire
 messages in the same transaction as the change, so a message exists if and only if the change committed, into one of
 two outbox tables:
 
-```
-changes (bm.outbox, Debezium):
-  author-service      ── tx: author rows + bm.outbox row ──> author_db ──WAL──> Debezium ──> author.events (key ISNI) ──> publication-service
-  publication-service ── tx: publication rows + bm.outbox row ──> publication_db ──WAL──> Debezium ──> publication.events (key ISBN) ──> author-service
-saga replies (bm.reply_outbox, OutboxRelay + Kafka producer, no Debezium):
-  publication-service ── tx: sync + bm.reply_outbox row ──> OutboxRelay ──> publication.replies (key ISNI) ──> author-service
-  author-service      ── tx: sync + bm.reply_outbox row ──> OutboxRelay ──> author.replies (key ISBN) ──> publication-service
-```
+![Changes over Debezium and saga replies over the OutboxRelay, in both directions](images/arch_messaging.png)
 
 - Creating, updating or deleting an author whose publication references change writes an `AuthorPublicationsChanged`
   row (`{"isni":"…","name":…,"addedIsbns":[…],"removedIsbns":[…],"keptIsbns":[…]}`) to `bm.outbox` and deletes it again
@@ -83,17 +78,15 @@ saga replies (bm.reply_outbox, OutboxRelay + Kafka producer, no Debezium):
 
 Every reference a client adds (on create or update) starts as `PENDING` and is settled by the other service:
 
-```
-POST /api/admin/authors {publications:[A, X]}   author I -> [A PENDING, X PENDING]      (tx 1, outbox -> Debezium -> author.events)
-  publication-service: link I on A; X unknown        (tx 2, reply outbox: AuthorPublicationsConfirmed [A], AuthorPublicationsRejected [X])
-  relay -> publication.replies (key I)
-  author-service: A -> CONFIRMED; X removed (compensation)                                    (tx 3, publishes nothing)
+![Author I is linked to publication A, which exists, and X, which doesn't](images/seq-saga.svg)
 
-POST /api/admin/books {authors:[I, Z]}           publication P -> [I PENDING, Z PENDING]  (tx 1, outbox -> Debezium -> publication.events)
-  author-service: link P on I; Z unknown                    (tx 2, reply outbox: PublicationAuthorsConfirmed [I], PublicationAuthorsRejected [Z])
-  relay -> author.replies (key P)
-  publication-service: I -> CONFIRMED; Z removed (compensation)                               (tx 3, publishes nothing)
-```
+The other direction is the mirror image: `POST /api/admin/books {authors:[I, Z]}` adds I and Z as `PENDING`
+(`publication.events`), author-service links the publication on I and doesn't know Z, and its replies (`author.replies`)
+confirm I and remove Z.
+
+The life of one reference:
+
+![States of a reference: PENDING, CONFIRMED, removed](images/state-reference-status.svg)
 
 | Step | author change (`AuthorAdminController`) | publication change (`PublicationAdminController`) |
 |---|---|---|
@@ -148,6 +141,8 @@ A received Kafka record whose processing keeps failing is not skipped. It is ret
 (`booksmanager.messaging.max-retries` / `retry-interval`), and then published to `<topic>.DLT` by the consumer
 (author-service: `publication.events.DLT`, `publication.replies.DLT`; publication-service: `author.events.DLT`,
 `author.replies.DLT`). Unparsable payloads go there at once. The consumer then moves on to the next event.
+
+![Retries, then the dead-letter topic](images/seq-dead-letter.svg)
 
 A dead letter keeps key, value and the `eventType` header, plus `kafka_dlt-*` headers (original topic, partition,
 offset, consumer group, exception, stack trace). Until it is handled, the reference on the originating side stays
@@ -273,11 +268,7 @@ Trust `certs/generated/ca.crt` once, else browsers warn (and block the UIs' call
 Centralised logs, metrics and traces with one agent, **Fluent Bit** (`observability/fluent-bit/`, used by compose and the
 Helm chart alike):
 
-```
-author-service      ── traces, metrics: OTLP/HTTP :4318 ──▶ fluent-bit ── OTLP ──▶ lgtm: Tempo, Prometheus ─┐
-publication-service ── logs: JSON on stdout ▶ log file ──▶ (tail)      ── push ──▶ lgtm: Loki ─────────────┴▶ Grafana
-Traefik             ── traces, metrics: OTLP/HTTP ───────────────────────────────▶ lgtm
-```
+![Telemetry from the services and Traefik over Fluent Bit to Grafana](images/arch_observability.png)
 
 `lgtm` (`grafana/otel-lgtm`) is a development/demo backend with **Grafana** and the three linked data sources
 (http://localhost:3000, kind http://grafana.localhost:14200, `admin`/`admin`). In production Fluent Bit's outputs point at
@@ -319,6 +310,8 @@ http://localhost:8180/admin, `admin`/`admin`):
 |---|---|---|
 | anybody (signed out, or signed in without a role) | read | read |
 | **librarian** (the only realm role, granted by a Keycloak admin) | add, edit, delete | add, edit, delete |
+
+![Sign-in with PKCE, then a request with the token](images/seq-sign-in.svg)
 
 - Authors are data, not users: they have no login. Users are created in Keycloak by its admin (admin console: Users →
   Add user, then Role mapping → `librarian`); there is no self sign-up. Keycloak's emails (password reset) go to

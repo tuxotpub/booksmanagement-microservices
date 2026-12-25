@@ -6,10 +6,9 @@
 The reference environment (local and staging) is a single Docker host running `docker-compose.yaml`: the
 application with its three UIs, the infrastructure and, as optional profiles, the tools Kafka UI and Portainer.
 
-[plantuml,c4-04-deployment,svg]
-----
-include::../diagrams/c4-04-deployment.puml[]
-----
+image::arch_compose.png[Containers of the compose stack in their main network]
+
+A container on several networks is drawn in its main one; the table below lists all members.
 
 Motivation:: Networks are split by tier; a container joins only the networks it talks on. Traefik is the only
 way in to the services. The UIs are hosted outside it, on their own network and ports, with no route to the
@@ -65,6 +64,8 @@ Debezium connectors once the services are healthy (Flyway has created `bm.outbox
 The same stack also runs on a local single-node kind cluster, next to compose (not instead of it). Details are in
 `k8s/README.md`.
 
+image::arch_kubernetes.png[Workloads in the kind cluster]
+
 * Same images: `k8s/kind/up.py` builds them with `docker compose build`, copies them into the cluster with `kind load`
   and installs the chart `k8s/helm/booksmanagement`. The image ids are added as a pod annotation, so a rebuilt image
   rolls its pods.
@@ -78,6 +79,8 @@ The same stack also runs on a local single-node kind cluster, next to compose (n
 * A change to the compose stack usually needs the matching change in the chart.
 
 == CI/CD
+
+image::arch_delivery.png[From a commit to a running stack]
 
 The Jenkins pipeline builds, optionally runs `verify`, builds the images of the compose file on the agent and,
 after an approval, deploys them to a staging server over ssh: the compose file plus its configuration (`traefik/`,

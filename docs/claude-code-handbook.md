@@ -48,7 +48,7 @@ Most mistakes here are not wrong code but **forgotten counterparts**. The Claude
 | compose ⇄ Helm chart | `deployment.md`, `kubernetes-ci.md` | skill `add-container`, reminder hook | agent `deployment-parity-checker` |
 | GitHub ⇄ GitLab pipeline | `kubernetes-ci.md` | reminder hook | agent `deployment-parity-checker` |
 | table ⇄ its `bm_aud` audit table | `persistence.md` | skill `flyway-migration`, reminder hook | agent `conventions-reviewer` |
-| code ⇄ documentation | – | skill `sync-docs` | – |
+| code ⇄ documentation and its diagrams | – | skill `sync-docs` | `docs/arc42/render.py check` (pictures only, also run by CI) |
 | Claude files ⇄ this handbook | end of `CLAUDE.md` | skill `sync-docs` | – |
 
 ### One topic, several layers: "no new migration files"

@@ -5,7 +5,11 @@
 
 A librarian creates author I with publications A (exists) and X (does not exist). The change travels over Debezium
 (`author.events`), publication-service's replies over its relay (`publication.replies`). The other direction, a
-publication linking authors, is the mirror image (`publication.events`, `author.replies`).
+publication linking authors, is the mirror image (`publication.events`, `author.replies`). The paths of the messages:
+
+image::arch_messaging.png[Changes over Debezium and saga replies over the OutboxRelay]
+
+The steps of the example:
 
 [plantuml,seq-saga,svg]
 ----

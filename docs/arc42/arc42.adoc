@@ -8,18 +8,18 @@
 :icons: font
 :imagesdir: images
 :diagramsdir: diagrams
-:plantuml-format: svg
 :experimental:
 :revdate: 2026-12-15
 
-// Render (needs Python 3 and asciidoctor + asciidoctor-diagram, or Docker instead of asciidoctor): ./render.py
-// Template: arc42 (https://arc42.org), diagrams: C4 model (https://c4model.com) with C4-PlantUML.
+// Render (needs Python 3 and Docker): ./render.py. Not with asciidoctor alone: the C4 and architecture pictures are generated first.
+// Template: arc42 (https://arc42.org). Diagrams: ADR-14.
 
 [abstract]
 This document describes the architecture of *Books Manager* following the https://arc42.org[arc42] template.
-Its structural views use the https://c4model.com[C4 model] (system context → containers → components → code),
-drawn with https://github.com/plantuml-stdlib/C4-PlantUML[C4-PlantUML]; dynamic views are plain UML sequence and
-state diagrams. All diagrams are PlantUML sources in `{diagramsdir}/` and are rendered when the document is built.
+Its structural views use the https://c4model.com[C4 model] (system context → containers → components), described once
+as a https://docs.structurizr.com/dsl[Structurizr] model. Architecture and deployment pictures are drawn with
+https://diagrams.mingrammer.com[Diagrams], UML (class, sequence, state, data model) with https://plantuml.com[PlantUML].
+All sources are in `{diagramsdir}/` and are rendered when the document is built (<<adr-14>>).
 
 [NOTE]
 ====

@@ -5,13 +5,13 @@
 
 [plantuml,c4-02-containers,svg]
 ----
-include::../diagrams/c4-02-containers.puml[]
+include::../build/c4/structurizr-c4-02-containers.puml[]
 ----
 
 Motivation:: Each aggregate has its own service and database (no shared data, no cross-service FKs). The services
 integrate over Kafka through their transactional outboxes: each service's changes travel over Debezium, its saga
 replies are sent by its own outbox relay (ADR-12). No request of a client
-waits for the other service. The UIs reach the backend only through the gateway: the SPAs same-origin, the MFE cross-origin.
+waits for the other service. The UIs reach the backend only through the gateway, all three cross-origin.
 
 Contained building blocks::
 +
@@ -46,7 +46,7 @@ Important interfaces::
 
 [plantuml,c4-03-components-author-service,svg]
 ----
-include::../diagrams/c4-03-components-author-service.puml[]
+include::../build/c4/structurizr-c4-03-components-author-service.puml[]
 ----
 
 The service follows the hexagonal layout `domain` / `application` (ports + services) / `adapter` (inbound,
@@ -78,7 +78,7 @@ publication-service mirrors author-service in Kotlin (`PublicationCatalogControl
 
 [plantuml,c4-03-components-publication-service,svg]
 ----
-include::../diagrams/c4-03-components-publication-service.puml[]
+include::../build/c4/structurizr-c4-03-components-publication-service.puml[]
 ----
 
 == Level 2 – booksmanagement-common

@@ -159,3 +159,22 @@ Decision:: The domain of both services conforms to DDD:
 
 Consequences:: The business rules are in the domain and testable without a framework. The adapters convert between the
 domain and the DTOs, JPA entities and messages. Classes and rules in detail: <<domain-driven-design>>.
+
+[[adr-14]]
+== ADR-14: Three diagram tools, one per kind of diagram
+
+Context:: All diagrams were PlantUML, the C4 views with C4-PlantUML. Each C4 file declared the same containers and relations
+again, so they could drift apart. Kubernetes and CI/CD had no picture, and the Markdown files used drawings made of text.
+Decision:: Each diagram belongs to exactly one tool, all as text in `docs/arc42/diagrams/`:
+
+* *Structurizr DSL* (`c4/workspace.dsl`): the C4 views (context, containers, components), from one model.
+* *Diagrams*, a Python library (`architecture/arch_*.py`): architecture and deployment pictures with product icons.
+* *PlantUML* (`*.puml`): UML (class, sequence, state), the data model and the quality tree.
+
+`docs/arc42/render.py` runs all three in Docker with pinned versions. Structurizr's views are exported to C4-PlantUML, so
+no browser is needed to draw them. Deployment is drawn with Diagrams only, not as a C4 deployment view.
+
+Consequences:: A container or relation of the C4 views is changed in one place. Diagrams has no model: its names are kept in
+step with compose, the chart and the C4 model by hand. Products without an icon (Keycloak, Debezium, Mailpit, Portainer)
+appear as plain containers. Rendering needs Docker. Markdown can't render the sources, so the pictures it shows are
+committed in `docs/images/`; the pipelines check that they are up to date.

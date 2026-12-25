@@ -62,6 +62,7 @@ Don't silence a finding (suppression, `@Suppress`, `eslint-disable`, config chan
 | `frontend-spa/` | Angular 22 single-page app (not in the Maven build) | `frontend-spa/CLAUDE.md` |
 | `frontend-spa-react/` | the same UI as a React 19 + MUI 9 single-page app (Vite), compose: http://localhost:4500 | `frontend-spa-react/CLAUDE.md` |
 | `frontend-mfe/` | the same UI as Angular 22 micro-frontends (Native Federation) | `frontend-mfe/CLAUDE.md` |
+| `docs/arc42/`, `docs/images/` | arc42 with its diagrams: Structurizr (C4), Diagrams (architecture), PlantUML (UML); `docs/arc42/render.py` draws them and refreshes the generated `docs/images/` | skill `sync-docs` |
 | `docker-compose.yaml`, `docker-compose.tls.yaml` (HTTPS), `traefik/`, `keycloak/`, `debezium/`, `observability/`, Dockerfiles, `Jenkinsfile` | Docker stack | `.claude/rules/deployment.md` |
 | `k8s/`, `ci/`, CI pipelines, `docker-compose.ci.yaml`, `certs/` | kind + Helm, Argo CD, GitHub/GitLab CI, local GitLab + Nexus, local TLS certificates | `.claude/rules/kubernetes-ci.md` |
 
@@ -75,7 +76,7 @@ Don't silence a finding (suppression, `@Suppress`, `eslint-disable`, config chan
   `frontend-mfe/projects/*/src/app/features/*/data/` (and possibly the E2E selectors).
 - **A compose change usually needs the symmetric change in the Helm chart** (env vars, images, ports, CORS headers,
   realm origins). Agent `deployment-parity-checker`.
-- **The pipelines `.github/workflows/ci.yml` and `.gitlab-ci.yml` stay in step**, and so do the nightly E2E ones
+- **The pipelines `.github/workflows/ci.yml` and `.gitlab-ci.yml` stay in step** (the docs check is `.github/workflows/docs.yml` and the GitLab job `docs`), and so do the nightly E2E ones
   (`.github/workflows/e2e.yml`, `.gitlab/e2e.yml`, `Jenkinsfile.e2e`); their logic lives in `ci/*.py`.
 - Adding a field to an aggregate touches about 10 places: skill `add-field`. A schema change: skill `flyway-migration`.
 

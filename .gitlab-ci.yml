@@ -100,6 +100,26 @@ charts:
     - apk add --no-cache -q python3
     - ci/check-charts.py
 
+# the committed pictures of the Markdown files match their sources, and the arc42 document renders.
+# GitHub's counterpart: .github/workflows/docs.yml
+docs:
+  stage: test
+  image: docker:28
+  services:
+    - docker:28-dind
+  variables:
+    DOCKER_TLS_CERTDIR: /certs
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - changes: [docs/**/*, readme.md, k8s/README.md, .gitlab-ci.yml]
+  script:
+    - apk add --no-cache -q python3
+    - docs/arc42/render.py check
+  artifacts:
+    paths: [docs/arc42/build/arc42.html, docs/arc42/build/images/]
+    expire_in: 1 week
+
 images:
   stage: images
   extends: .default-branch
