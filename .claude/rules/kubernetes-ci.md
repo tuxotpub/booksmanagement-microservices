@@ -55,6 +55,16 @@ CORS headers, the realm's origins). Agent `deployment-parity-checker`.
 - Dashboards: Headlamp for Kubernetes (the Kubernetes Dashboard project is archived), Portainer CE for Docker
   (compose profile `tools`).
 
+## Without Helm (`k8s/kubectl/up.py`, `down.py`)
+
+Same cluster and resources with kubectl only, default values only (no TLS, mesh, GitOps). It applies **generated** files:
+`k8s/helm/booksmanagement.yaml`, `k8s/kubectl/traefik.yaml`, `k8s/kubectl/headlamp.yaml` (regenerate with the command in the header).
+- **A change to the chart or to a file it links to (`files/`: realm, connectors, Fluent Bit, Grafana) needs
+  `k8s/helm/booksmanagement.yaml` regenerated**, else `ci/check-charts.py` fails.
+- Traefik/Headlamp: a change to `kind/traefik-values.yaml`, `kind/headlamp-values.yaml` or a chart version in `kind/up.py` needs
+  their file regenerated too (nothing checks it); Traefik's version also in `TRAEFIK_VERSION` (CRDs) of `kubectl/up.py`.
+- The `bm/*` images come from the manifest, no list to maintain. A cluster runs either script's stack.
+
 ## HTTPS (`TLS=1 k8s/kind/up.py`)
 
 Off by default (`tls.enabled`), same node and host ports. **Compose counterpart: `docker-compose.tls.yaml`**, change both. `up.py` creates the
@@ -81,8 +91,8 @@ chart has `templates/mesh.yaml` (`PeerAuthentication` STRICT).
 `.github/workflows/ci.yml` and `.gitlab-ci.yml` do the same thing: **keep the two pipeline files in step.** Their logic
 lives in `ci/*.py` (Python 3, stdlib only, shared).
 
-- test: `./mvnw verify`, the frontends' (`frontend-spa`, `frontend-spa-react`, `frontend-mfe`) lint + `npm test` + build, `ci/check-charts.py` (lints the charts and renders them with
-  every `k8s/argocd/envs/*.yaml`).
+- test: `./mvnw verify`, the frontends' (`frontend-spa`, `frontend-spa-react`, `frontend-mfe`) lint + `npm test` + build, `ci/check-charts.py` (lints the charts, renders them with
+  every `k8s/argocd/envs/*.yaml` and checks that `k8s/helm/booksmanagement.yaml` is up to date).
 - docs, only when documentation changes: `docs/arc42/render.py check` (the document renders, `docs/images/` is up to date): the
   GitLab job `docs`; on GitHub a workflow of its own, `docs.yml`, because `ci.yml` ignores documentation changes.
 - On master (GitLab: the default branch), `ci/publish-images.py` builds the compose images and pushes the `bm/*` ones as

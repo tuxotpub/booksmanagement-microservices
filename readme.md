@@ -189,6 +189,9 @@ k8s/kind/up.py      # create the cluster and install everything (run it again af
 k8s/kind/down.py    # delete the cluster and its data
 ```
 
+Without Helm: `k8s/kubectl/up.py` and `k8s/kubectl/down.py` do the same with `kubectl` only
+([k8s/README.md](k8s/README.md#without-helm)).
+
 With `TLS=1 k8s/kind/up.py` the app uses HTTPS instead: [k8s/README.md](k8s/README.md#https).
 
 It also installs **Headlamp**, a web dashboard for Kubernetes: http://localhost:18090. All the details are in

@@ -16,6 +16,8 @@ k8s/
   kind/headlamp-values.yaml  Headlamp = Kubernetes dashboard
   kind/up.py, kind/down.py   create/update and delete everything
   helm/booksmanagement/      the application chart
+  helm/booksmanagement.yaml  what Helm renders from it (generated)
+  kubectl/up.py, kubectl/down.py   the same without Helm, with the rendered Traefik and Headlamp (kubectl/*.yaml)
   argocd/                    GitOps: Argo CD values, the app of apps (bootstrap/), one values file per pipeline (envs/)
 ```
 
@@ -62,6 +64,26 @@ kubectl -n booksmanagement logs -f deploy/author-service
 E2E tests against the cluster:
 `./mvnw -Pe2e -pl e2e-tests verify -Dspring.profiles.active=kind`
 (the micro-frontends: also `-De2e.base-url=http://localhost:14300`)
+
+## Without Helm
+
+```bash
+k8s/kubectl/up.py       # same cluster, ports and resources, applied with kubectl; re-run after a code change
+k8s/kubectl/down.py     # delete the cluster (all data)
+```
+
+Needs Docker, kind, kubectl and Python 3. `SKIP_BUILD=1` works as above, `KAFKA_UI=1` adds the Kafka UI.
+
+- It applies generated files: `helm/booksmanagement.yaml` (the chart with its default values), `kubectl/traefik.yaml` and
+  `kubectl/headlamp.yaml`. Don't edit them: change the chart or the values in `kind/`, then run the command in the file's
+  header (only this needs Helm). `ci/check-charts.py` fails if the application's file is out of date; the other two are not checked.
+- Only the default setup: `TLS`, `MESH`, `GITOPS`, `HELM_ARGS` and `BM_NAMESPACE` need `k8s/kind/up.py`.
+- A cluster runs either the Helm releases or this: run `down.py` before switching.
+- Unlike Helm, it doesn't delete resources that a newer version of the files no longer contains.
+
+With either script: if `fluent-bit` keeps restarting with `Too many open files` (no logs, metrics or traces in Grafana), the host's
+inotify limit is too low, typically with several kind clusters running: `sudo sysctl fs.inotify.max_user_instances=512`
+(permanently: a file in `/etc/sysctl.d/`).
 
 ## HTTPS
 

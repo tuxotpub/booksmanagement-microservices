@@ -1,9 +1,10 @@
-# GENERATED, for reading only: what Helm renders from the chart in booksmanagement/. Don't edit it and don't deploy it;
-# change the chart, then regenerate (from the repository root):
+# GENERATED: what Helm renders from the chart in booksmanagement/, for reading and for the deployment without Helm
+# (k8s/kubectl/up.py). Don't edit it; change the chart or the files it links to (realm, connectors, Fluent Bit, Grafana), then
+# regenerate (from the repository root; ci/check-charts.py fails if it is out of date):
 #   helm template booksmanagement k8s/helm/booksmanagement -n booksmanagement --set kafkaUi.enabled=true
 # (output below this header). Default values.yaml, except that the optional Kafka UI is enabled so that every component
-# shows up (Deployment, Service, Ingress, its NetworkPolicy rules). k8s/kind/up.py also adds an image id annotation per pod.
-# Not included: Traefik and Headlamp, which come from their own charts.
+# shows up (Deployment, Service, Ingress, its NetworkPolicy rules); k8s/kubectl/up.py leaves it out unless KAFKA_UI=1. Both up.py add an
+# image id annotation per pod. Not included: Traefik and Headlamp, which come from their own charts (k8s/kubectl/*.yaml).
 ---
 # Source: booksmanagement/templates/networkpolicies.yaml
 # default: nothing may connect to the pods of this release unless a policy below allows it

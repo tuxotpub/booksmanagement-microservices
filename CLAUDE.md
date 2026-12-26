@@ -18,6 +18,7 @@ fails with "release version 25 not supported", set `JAVA_HOME` yourself (e.g. `~
 docker compose up -d --build                           # services + one PostgreSQL each + Keycloak + Kafka/Debezium + API gateway (:4200) + UIs: MFE (:4300), SPA (:4400), React SPA (:4500)
 ./mvnw -Pe2e -pl e2e-tests verify                      # Playwright E2E; builds and starts the compose stack first (spring-boot-docker-compose)
 k8s/kind/up.py                                         # same stack on a local kind cluster (Helm), see k8s/README.md
+k8s/kubectl/up.py                                      # the same without Helm (kubectl + rendered manifests)
 docker compose --profile tools up -d portainer         # optional: Portainer on https://localhost:9443
 ```
 
