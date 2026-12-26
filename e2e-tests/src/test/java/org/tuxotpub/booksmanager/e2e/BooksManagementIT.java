@@ -58,7 +58,9 @@ class BooksManagementIT {
 
   @BeforeEach
   void openBrowserContext() {
-    context = browser.newContext(new Browser.NewContextOptions().setBaseURL(properties.baseUrl().toString()));
+    context =
+        browser.newContext(
+            new Browser.NewContextOptions().setBaseURL(properties.baseUrl().toString()));
     context.setDefaultTimeout(15_000);
     // sign-in round trips through Keycloak take a few seconds
     PlaywrightAssertions.setDefaultAssertionTimeout(15_000);
@@ -207,7 +209,7 @@ class BooksManagementIT {
     page.getByLabel("ISBN", new Page.GetByLabelOptions().setExact(true)).fill(isbn);
     page.getByLabel("Release date", new Page.GetByLabelOptions().setExact(true)).fill("2026-03-14");
     page.getByLabel("Type", new Page.GetByLabelOptions().setExact(true)).fill("Book");
-    page.getByRole(AriaRole.COMBOBOX, new Page.GetByRoleOptions().setName("Authors")).click();
+    openSelect("Authors");
     page.getByRole(AriaRole.OPTION, new Page.GetByRoleOptions().setName(authorName).setExact(true))
         .click();
     page.keyboard().press("Escape");
@@ -251,6 +253,26 @@ class BooksManagementIT {
     page.locator("#kc-login").click();
     assertThat(page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Sign out")))
         .isVisible();
+  }
+
+  /**
+   * Opens the select labelled {@code label}. Its options are loaded asynchronously, and Angular
+   * Material ignores a click on a select without options, so this clicks until the panel is open.
+   */
+  private void openSelect(String label) {
+    Locator select =
+        page.getByRole(AriaRole.COMBOBOX, new Page.GetByRoleOptions().setName(label));
+    await()
+        .atMost(Duration.ofSeconds(15))
+        .pollInSameThread()
+        .untilAsserted(() -> {
+          select.click();
+          assertThat(select)
+              .hasAttribute(
+                  "aria-expanded",
+                  "true",
+                  new LocatorAssertions.HasAttributeOptions().setTimeout(500));
+        });
   }
 
   /**
