@@ -140,7 +140,7 @@ cluster would add a ServiceAccount per component and `AuthorizationPolicy`s.
 
 ## GitOps with Argo CD
 
-The CI pipelines (`../.github/workflows/ci.yml`, `../.gitlab-ci.yml`) don't deploy themselves: on master they push
+The CI pipelines (`../.github/workflows/ci.yml`, `../.gitlab-ci.yml`) don't deploy themselves: on main they push
 the images to their registry (`<registry>/<name>:<commit>`) and commit that tag into their environment's values file,
 `argocd/envs/github.yaml` or `argocd/envs/gitlab.yaml` (`ci/gitops-deploy.py`). Argo CD in the cluster follows the
 file and rolls out the change (polls every minute).
@@ -149,7 +149,7 @@ file and rolls out the change (polls every minute).
 
 ```bash
 k8s/kind/down.py                       # a cluster runs either the Helm releases or Argo CD
-GITOPS=github k8s/kind/up.py           # or GITOPS=gitlab; GITOPS_REPO/GITOPS_BRANCH default to origin/master
+GITOPS=github k8s/kind/up.py           # or GITOPS=gitlab; GITOPS_REPO/GITOPS_BRANCH default to origin/main
 # private images (GHCR packages start private): a token that may read packages / read_registry
 GITOPS=github REGISTRY_USER=me REGISTRY_TOKEN=... k8s/kind/up.py
 # private repository: GIT_TOKEN=... (GIT_USER)
@@ -167,7 +167,7 @@ All sync automatically, prune and undo manual changes (selfHeal): change the clu
 http://argocd.localhost:14200 (through Traefik), user `admin`, password
 `kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d`.
 
-- Until the first pipeline run on master the environment's `images.tag` is empty: the pods can't pull.
+- Until the first pipeline run on main the environment's `images.tag` is empty: the pods can't pull.
 - The chart's values for it: `images.registry`/`images.tag` (empty registry: the local `bm/*:1.0` images) and
   `imagePullSecrets` (secret `bm-registry`, from `REGISTRY_USER`/`REGISTRY_TOKEN`).
 - Argo CD renders the chart with `helm template`: `connect-init` runs as a sync hook (recreated on every sync).

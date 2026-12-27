@@ -199,7 +199,7 @@ It also installs **Headlamp**, a web dashboard for Kubernetes: http://localhost:
 
 **GitOps** (how the build pipelines deploy): `GITOPS=github k8s/kind/up.py` installs **Argo CD** in the cluster
 instead. Argo CD installs the app from the Git repository, with the images that the GitHub pipeline built, and
-updates it by itself after every pipeline run on `master` (`GITOPS=gitlab`: the GitLab pipeline). See
+updates it by itself after every pipeline run on `main` (`GITOPS=gitlab`: the GitLab pipeline). See
 [k8s/README.md](k8s/README.md#gitops-with-argo-cd).
 
 ### See what the services do: logs, metrics, traces (Grafana)

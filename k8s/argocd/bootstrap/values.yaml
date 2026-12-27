@@ -2,7 +2,7 @@
 
 # the Git repository Argo CD follows, and its branch
 repoURL: https://github.com/tuxotpub/booksmanagement.git
-targetRevision: master
+targetRevision: main
 # values file of the application chart: k8s/argocd/envs/<env>.yaml (github: written by .github/workflows/ci.yml,
 # gitlab: by .gitlab-ci.yml)
 env: github

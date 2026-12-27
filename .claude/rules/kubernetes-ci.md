@@ -95,7 +95,7 @@ lives in `ci/*.py` (Python 3, stdlib only, shared).
   every `k8s/argocd/envs/*.yaml` and checks that `k8s/helm/booksmanagement.yaml` is up to date).
 - docs, only when documentation changes: `docs/arc42/render.py check` (the document renders, `docs/images/` is up to date): the
   GitLab job `docs`; on GitHub a workflow of its own, `docs.yml`, because `ci.yml` ignores documentation changes.
-- On master (GitLab: the default branch), `ci/publish-images.py` builds the compose images and pushes the `bm/*` ones as
+- On main (GitLab: the default branch), `ci/publish-images.py` builds the compose images and pushes the `bm/*` ones as
   `<registry>/<name>:<12-char commit>` (GHCR `ghcr.io/<owner>/<repo>`, `$CI_REGISTRY_IMAGE`). Then `ci/gitops-deploy.py`
   writes `images.registry`/`images.tag` into `k8s/argocd/envs/github.yaml` or `gitlab.yaml` and pushes that commit
   (`[skip ci]`). It retries on a moved branch and never moves an environment back to a commit the deployed one contains.

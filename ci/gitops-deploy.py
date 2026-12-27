@@ -4,7 +4,7 @@ environment's values file (k8s/argocd/envs/<env>.yaml) and pushes that commit to
 CD then rolls the cluster out. Never moves an environment back: if it already runs a commit that this one doesn't
 contain (a newer pipeline was faster), it does nothing. Retries when the push is rejected (the branch moved).
 Needs git (history of the branch, not shallow), yq v4 (mikefarah) and Python 3.
-  ci/gitops-deploy.py k8s/argocd/envs/github.yaml ghcr.io/owner/repo 0123456789ab master [remote]
+  ci/gitops-deploy.py k8s/argocd/envs/github.yaml ghcr.io/owner/repo 0123456789ab main [remote]
 The commit message carries [skip ci], so the commit starts no pipeline.
 """
 import os

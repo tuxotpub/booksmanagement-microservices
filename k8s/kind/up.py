@@ -22,7 +22,7 @@ Environment:
                  every run: without it, the pods leave the mesh (Istio itself stays installed)
   GITOPS         github | gitlab (k8s/argocd/envs/<env>.yaml): GitOps mode with Argo CD
   GITOPS_REPO    Git repository Argo CD follows   (default: git remote origin, as https)
-  GITOPS_BRANCH  its branch                       (default master)
+  GITOPS_BRANCH  its branch                       (default main)
   GIT_TOKEN      read token for a private repository (+ GIT_USER, default git)
   REGISTRY_USER, REGISTRY_TOKEN  pull credentials for private images (secret bm-registry; REGISTRY_SERVER default
                  ghcr.io or registry.gitlab.com)
@@ -154,7 +154,7 @@ def gitops(env_name: str, tls_checksum: str) -> None:
     # an ssh remote -> https (Argo CD has no ssh key)
     if m := re.fullmatch(r"git@([^:]+):(.*)", repo):
         repo = f"https://{m.group(1)}/{m.group(2)}"
-    branch = env("GITOPS_BRANCH", "master")
+    branch = env("GITOPS_BRANCH", "main")
 
     install_headlamp()
 
