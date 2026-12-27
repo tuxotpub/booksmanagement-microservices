@@ -1,15 +1,17 @@
 # CI/CD with GitOps: test everything, build the images (docker compose) and push them to GHCR, then commit their
 # tag into k8s/argocd/envs/github.yaml. Argo CD (k8s/kind/up.py with GITOPS=github) follows that file and deploys.
 # Pull requests only test; main also publishes and deploys.
+# For now it only tests: the jobs images and deploy are disabled (if: false), as there is no image registry to push to.
 name: CI
 
 on:
-  push:
-    branches: [main]
-    # the deploy commits (they also carry [skip ci]) and docs alone don't need a pipeline
-    paths-ignore: ["k8s/argocd/envs/**", "docs/**", "**/*.md"]
-  pull_request:
   workflow_dispatch:
+  # manual only for now (Actions > CI > Run workflow); uncomment to run automatically again
+  # push:
+  #   branches: [main]
+  #   # the deploy commits (they also carry [skip ci]) and docs alone don't need a pipeline
+  #   paths-ignore: ["k8s/argocd/envs/**", "docs/**", "**/*.md"]
+  # pull_request:
 
 permissions:
   contents: read
@@ -76,7 +78,7 @@ jobs:
   images:
     name: Images (GHCR)
     needs: [backend, frontend, chart]
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: false   # disabled for now; to enable: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
@@ -103,6 +105,7 @@ jobs:
   deploy:
     name: Deploy (GitOps)
     needs: images
+    if: false   # disabled for now; to enable: remove this line
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # add protection rules (required reviewers) to this environment in the repository settings for an approval step

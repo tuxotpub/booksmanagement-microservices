@@ -143,7 +143,9 @@ cluster would add a ServiceAccount per component and `AuthorizationPolicy`s.
 The CI pipelines (`../.github/workflows/ci.yml`, `../.gitlab-ci.yml`) don't deploy themselves: on main they push
 the images to their registry (`<registry>/<name>:<commit>`) and commit that tag into their environment's values file,
 `argocd/envs/github.yaml` or `argocd/envs/gitlab.yaml` (`ci/gitops-deploy.py`). Argo CD in the cluster follows the
-file and rolls out the change (polls every minute).
+file and rolls out the change (polls every minute). The GitHub workflows are manual only for now (Actions > CI > Run
+workflow), and their image publishing and deploy jobs are disabled: `GITOPS=github` gets no new images until they are
+enabled again in `ci.yml`.
 
 ![From a commit to a running stack](../docs/images/arch_delivery.png)
 

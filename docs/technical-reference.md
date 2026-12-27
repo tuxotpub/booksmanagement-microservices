@@ -354,7 +354,7 @@ the stack with the Angular SPA before the tests and leaves it running. `docker-c
 
 The module is only in the reactor with `-Pe2e`, so `./mvnw clean verify` doesn't need a browser or the stack. Each
 test creates uniquely named data and deletes it afterwards. They also run nightly on their own pipelines, `.github/workflows/e2e.yml`,
-`.gitlab/e2e.yml` and `Jenkinsfile.e2e` (GitLab needs a pipeline schedule, Jenkins a job: see the files), which keep the traces and the container logs as
+`.gitlab/e2e.yml` and `Jenkinsfile.e2e` (GitHub's is manual only for now, GitLab needs a pipeline schedule, Jenkins a job: see the files), which keep the traces and the container logs as
 artifacts. Traces: `e2e-tests/target/playwright-traces/*.zip`
 (`npx playwright show-trace <file>`). On a fresh Linux box the browser may need system libraries:
 `./mvnw -Pe2e -pl e2e-tests exec:java -e -Dexec.mainClass=com.microsoft.playwright.CLI -Dexec.args="install-deps chromium" -Dexec.classpathScope=test`.

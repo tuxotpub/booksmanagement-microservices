@@ -89,7 +89,9 @@ chart has `templates/mesh.yaml` (`PeerAuthentication` STRICT).
 ## GitHub Actions / GitLab CI (GitOps)
 
 `.github/workflows/ci.yml` and `.gitlab-ci.yml` do the same thing: **keep the two pipeline files in step.** Their logic
-lives in `ci/*.py` (Python 3, stdlib only, shared).
+lives in `ci/*.py` (Python 3, stdlib only, shared). Intended difference: the GitHub workflows (`ci.yml`, `docs.yml`, `e2e.yml`)
+are manual only for now (`workflow_dispatch`; their automatic triggers are commented out),
+and `ci.yml` only tests: its jobs `images` and `deploy` are disabled (`if: false`).
 
 - test: `./mvnw verify`, the frontends' (`frontend-spa`, `frontend-spa-react`, `frontend-mfe`) lint + `npm test` + build, `ci/check-charts.py` (lints the charts, renders them with
   every `k8s/argocd/envs/*.yaml` and checks that `k8s/helm/booksmanagement.yaml` is up to date).

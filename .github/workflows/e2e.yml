@@ -4,9 +4,10 @@
 name: E2E (nightly)
 
 on:
-  schedule:
-    - cron: "17 2 * * *"   # UTC; not on the hour, when GitHub delays or drops scheduled runs
   workflow_dispatch:
+  # manual only for now (Actions > E2E (nightly) > Run workflow); uncomment to run automatically again
+  # schedule:
+  #   - cron: "17 2 * * *"   # UTC; not on the hour, when GitHub delays or drops scheduled runs
 
 permissions:
   contents: read

@@ -3,12 +3,13 @@
 name: Docs
 
 on:
-  push:
-    branches: [main]
-    paths: ["docs/**", "readme.md", "k8s/README.md", ".github/workflows/docs.yml"]
-  pull_request:
-    paths: ["docs/**", "readme.md", "k8s/README.md", ".github/workflows/docs.yml"]
   workflow_dispatch:
+  # manual only for now (Actions > Docs > Run workflow); uncomment to run automatically again
+  # push:
+  #   branches: [main]
+  #   paths: ["docs/**", "readme.md", "k8s/README.md", ".github/workflows/docs.yml"]
+  # pull_request:
+  #   paths: ["docs/**", "readme.md", "k8s/README.md", ".github/workflows/docs.yml"]
 
 permissions:
   contents: read
