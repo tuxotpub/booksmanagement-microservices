@@ -97,7 +97,7 @@ mounted over the empty `traefik/dynamic`). Check: `docker compose -f docker-comp
 
 `bm-edge` (traefik only: publishes its host ports), `bm-ui` (the five UI containers), `bm-backend` (traefik + both services, `internal`), `bm-author-data`/`bm-publication-data` (service + `postgres` +
 `connect`, which reads both WALs), `bm-messaging` (kafka-1..3, connect, connect-init, kafka-ui, both services), `bm-identity` (keycloak, mailpit,
-both services), `bm-keycloak-data` (keycloak + `postgres`, internal), `bm-tools` (portainer) and `socket-proxy`. Traefik is the only way in to the
+both services), `bm-keycloak-data` (keycloak + `postgres`, internal), `bm-cache` (redis, both services), `bm-tools` (portainer) and `socket-proxy`. Traefik is the only way in to the
 services: no UI container can reach Traefik, the services, DBs, Kafka or Connect (the browser calls the APIs). The data and messaging networks aren't
 `internal` because PostgreSQL, Kafka and Connect publish loopback ports for local tooling (Docker ignores published ports
 on internal-only containers). `providers.docker.network` is `bm-backend` (hence the fixed `name:`s in compose). A container
@@ -130,6 +130,11 @@ Flyway migration), `keycloak` (own login, no access to the other two). Never let
 - Both services get `KAFKA_BOOTSTRAP_SERVERS` with all three brokers. `postgres` runs with `wal_level=logical` (compose
   `command`); `connect-init` registers `author-outbox-connector` and `publication-outbox-connector` (`debezium/`) once
   Connect and both services (their Flyway migrations) are healthy.
+
+## Redis (cache, under evaluation)
+
+`redis` (loopback 6379, no login, nothing on disk) is on by default; `CACHE_TYPE=none` switches the services' cache off. Chart:
+`redis.enabled=false` leaves it out and sets `CACHE_TYPE=none`. The tests run with `none`. Never make a service depend on it (`depends_on`, health): without it the database answers.
 
 ## Observability (fluent-bit, lgtm)
 

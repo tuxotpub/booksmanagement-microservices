@@ -25,12 +25,23 @@
 # HTTPS for the APIs, the UIs and Keycloak: optional, add docker-compose.tls.yaml (see there).
 # Kafka UI (topics, messages, consumer groups, connectors): optional, docker compose --profile kafka-ui up -d kafka-ui,
 # then http://localhost:8090.
+# Redis (cache of the catalog's single reads): on by default, to be evaluated. Off:
+#   CACHE_TYPE=none docker compose up -d
+# The services then don't use it (the container stays, idle). If it is down, they read from the database.
 # Portainer (web UI for the local Docker engine): optional, docker compose --profile tools up -d portainer, then
 # https://localhost:9443.
 # Networks are split by tier (see networks: at the end).
 # Every container has a CPU and memory limit (deploy.resources.limits), so the stack can't take over the machine: about
-# 17 CPUs and 12.7 GB if all of them hit their limit at once. The memory limits are those of the Helm chart (values.yaml).
+# 17.5 CPUs and 12.8 GB if all of them hit their limit at once. The memory limits are those of the Helm chart (values.yaml).
 # The optional kafka-ui adds up to 1 CPU and 512 MB, portainer 0.5 CPU and 256 MB.
+
+# Database pool and cache of the two services (application.properties: spring.datasource.hikari.*, spring.cache.*)
+x-service-data-environment: &service-data-environment
+  DB_POOL_SIZE: ${DB_POOL_SIZE:-10}   # per replica; all six must fit into postgres' max_connections
+  DB_POOL_TIMEOUT_MS: ${DB_POOL_TIMEOUT_MS:-3000}
+  CACHE_TYPE: ${CACHE_TYPE:-redis}   # redis, or none = no cache
+  CACHE_TTL: ${CACHE_TTL:-60s}
+  REDIS_HOST: redis
 
 # Logging of the two services: fluent-bit finds their lines by the tag bm.<service> (the same for all replicas)
 x-service-logging: &service-logging
@@ -478,6 +489,33 @@ services:
     networks:
       - messaging
 
+  # Cache of both services (keys: <service>:<cache>::<key>), unless CACHE_TYPE=none. Only a cache: nothing is written to
+  # disk, and the least recently used entries go when the memory is full. No login, so loopback only, whatever DOCKER_IP says.
+  redis:
+    container_name: redis
+    image: redis:8.4-alpine
+    restart: always
+    deploy:
+      resources:
+        limits: {cpus: "0.5", memory: 128M}
+    # as for postgres: a service run locally uses the configured address
+    labels:
+      org.springframework.boot.ignore: "true"
+    # maxmemory must fit into the memory limit
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
+    ports:
+      - 127.0.0.1:${REDIS_PORT:-6379}:6379
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    logging: *logging
+    networks:
+      - cache
+
   author-service:
     build:
       context: .
@@ -488,6 +526,7 @@ services:
     # graceful shutdown: docker stop waits 10s by default before SIGKILL, Spring up to 20s per phase
     stop_grace_period: 30s
     environment:
+      <<: *service-data-environment
       SPRING_PROFILES_ACTIVE: dev   # environment: dev (demo data), stage or prod
       DATASOURCE_URL: jdbc:postgresql://postgres:5432/author_db
       DATASOURCE_USERNAME: postgres
@@ -531,6 +570,7 @@ services:
       - messaging
       - identity
       - observability
+      - cache
 
   publication-service:
     build:
@@ -541,6 +581,7 @@ services:
     deploy: *service-deploy
     stop_grace_period: 30s
     environment:
+      <<: *service-data-environment
       SPRING_PROFILES_ACTIVE: dev
       DATASOURCE_URL: jdbc:postgresql://postgres:5432/publication_db
       DATASOURCE_USERNAME: postgres
@@ -580,6 +621,7 @@ services:
       - messaging
       - identity
       - observability
+      - cache
 
   # ---- UIs -----------------------------------------------------------------------------------------------------------
   # Three variants of the same UI, side by side for comparison. None is behind the API gateway: each is served by its own
@@ -709,6 +751,7 @@ networks:
   #   identity:         keycloak, mailpit, both services (token keys)
   #   keycloak-data:    keycloak, postgres
   #   observability:    fluent-bit, lgtm, both services (OTLP to fluent-bit), traefik (OTLP to lgtm)
+  #   cache:            redis, author-service, publication-service
   #   tools:            portainer
   # Fixed names: Traefik refers to bm-backend (providers.docker.network in traefik/traefik.yml).
   edge:
@@ -742,6 +785,10 @@ networks:
   # Not internal: lgtm (Grafana) and fluent-bit (OTLP for services run locally) publish loopback ports.
   observability:
     name: bm-observability
+    driver: bridge
+  # Not internal: redis publishes a loopback port for services run locally.
+  cache:
+    name: bm-cache
     driver: bridge
   tools:
     name: bm-tools

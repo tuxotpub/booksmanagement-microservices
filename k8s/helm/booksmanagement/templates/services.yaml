@@ -67,6 +67,21 @@ spec:
             - name: DATASOURCE_PASSWORD
               valueFrom:
                 secretKeyRef: {name: {{ $dbSecret }}, key: password}
+            - name: DB_POOL_SIZE
+              value: {{ $.Values.services.dbPool.size | quote }}
+            - name: DB_POOL_TIMEOUT_MS
+              value: {{ $.Values.services.dbPool.timeoutMs | quote }}
+            {{- if $.Values.redis.enabled }}
+            - name: CACHE_TYPE
+              value: redis
+            - name: CACHE_TTL
+              value: {{ $.Values.redis.timeToLive | quote }}
+            - name: REDIS_HOST
+              value: redis
+            {{- else }}
+            - name: CACHE_TYPE
+              value: none
+            {{- end }}
             {{- if $svc.kafka }}
             - name: KAFKA_BOOTSTRAP_SERVERS
               value: {{ include "bm.kafkaBootstrap" $ | quote }}

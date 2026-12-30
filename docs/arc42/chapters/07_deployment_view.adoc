@@ -26,6 +26,7 @@ Docker API through a read-only socket proxy.
 | `bm-identity` | keycloak, mailpit, both services
 | `bm-keycloak-data` (internal) | keycloak, postgres
 | `socket-proxy` | traefik, socket-proxy
+| `bm-cache` | redis, both services
 | `bm-tools` | portainer (optional)
 | `bm-observability` | fluent-bit, lgtm, both services (OTLP to fluent-bit), traefik (OTLP to lgtm)
 |===
@@ -42,6 +43,7 @@ Docker API through a read-only socket proxy.
 | `127.0.0.1:8080` | Traefik dashboard
 | `127.0.0.1:3000` | lgtm: Grafana (`GRAFANA_HTTP_PORT`)
 | `127.0.0.1:8090` | kafka-ui: Kafbat UI (`KAFKA_UI_HTTP_PORT`, only with `--profile kafka-ui`)
+| `127.0.0.1:6379` | redis (`REDIS_PORT`)
 | `127.0.0.1:9443` | Portainer (`PORTAINER_HTTPS_PORT`, only with `--profile tools`)
 | `127.0.0.1:4318` | fluent-bit: OTLP/HTTP for services run locally (`OTLP_HTTP_PORT`)
 | loopback ports | PostgreSQL, Kafka (29092-29094), Connect (8083) for local tooling

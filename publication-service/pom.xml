@@ -55,6 +55,16 @@
 			<artifactId>spring-boot-starter-kafka</artifactId>
 		</dependency>
 
+		<!-- cache of the catalog's single reads (Spring Cache in Redis, see config/CacheConfig) -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-cache</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-data-redis</artifactId>
+		</dependency>
+
 		<!-- schema migrations (src/main/resources/db/migration) -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>

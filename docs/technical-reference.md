@@ -135,6 +135,57 @@ first; records not yet consumed are not carried over. In compose start once with
 `docker compose up -d --build --remove-orphans` (the old `kafka` container holds port 29092). The old volume
 `kafka-data` stays until you delete it.
 
+### Database connection pool
+
+`spring.datasource.hikari.*` in both `application.properties`, per instance:
+
+| Variable (Helm value) | Default | Meaning |
+|---|---|---|
+| `DB_POOL_SIZE` (`services.dbPool.size`) | 10 | connections, i.e. concurrent transactions |
+| `DB_POOL_TIMEOUT_MS` (`services.dbPool.timeoutMs`) | 3000 | how long a transaction waits for a connection before it fails, in milliseconds (a plain number) |
+
+All instances together (6 × 10) share PostgreSQL's `max_connections` (200) with Keycloak and Debezium. Raise the pool only if
+`hikaricp_connections_pending` (Grafana) stays above 0 while PostgreSQL has CPU to spare. A Kafka record whose transaction
+gets no connection counts as failed: with the defaults it goes to the dead-letter topic after about 11 s
+(3 attempts of 3 s, 1 s apart), so a longer database outage needs a replay, or a higher `booksmanager.messaging.max-retries`.
+
+### Redis cache
+
+**Added for evaluation**: the cache is there to find out whether it is worth its complexity, not because the database is known
+to be too slow. It is on by default (`spring.cache.type=redis`) and can be switched off with `CACHE_TYPE=none`; nothing depends on it.
+An environment without Redis should switch it off, the others set `REDIS_HOST`. Why it is built this way:
+[ADR-15](arc42/chapters/09_architecture_decisions.adoc).
+
+A cache keeps the answer to a read in memory. The first read of an author (a *miss*) loads it from the database and stores it in
+Redis; the next ones (*hits*) get it from there, until it changes or expires. Spring Cache annotations do this for the catalog's single reads
+(`GET /api/authors/{isni}`, `GET /api/books/{isbn}`) in Redis, as JSON, shared by all instances. Lists and the lookup by email
+always read the database.
+
+```bash
+CACHE_TYPE=none docker compose up -d                           # compose: cache off (the redis container stays, idle)
+HELM_ARGS="--set redis.enabled=false" k8s/kind/up.py           # kind: cache off, no Redis
+docker compose exec redis redis-cli --scan                     # the entries, e.g. author-service:authors::<isni>
+```
+
+- `@Cacheable` is on the catalog controllers, so a hit needs no database connection. A changed aggregate (librarian or
+  saga) is evicted after the commit (`AuthorCacheEviction`, `PublicationCacheEviction`).
+- `CACHE_TTL` (60 s; Helm: `redis.timeToLive`) limits how long an entry can be stale: if a read that started before a change
+  stores the old state after the eviction, or if the eviction fails because Redis is down.
+- Redis is not required: a failed access is logged (WARN) and the database answers. The timeouts are 500 ms, so an outage can slow
+  these reads down. It isn't part of the health check.
+- Hits and misses are the metric `cache.gets` (tag `result`).
+
+**How to evaluate it:** run the same load on the single reads twice, with `CACHE_TYPE=none` and with `CACHE_TYPE=redis`, on realistic data
+(the demo data is too small), and compare in Grafana:
+
+| Compare | Speaks for the cache |
+|---|---|
+| response times (p95) of the single reads | clearly lower with the cache |
+| `hikaricp_connections_active` / `_pending`, PostgreSQL's CPU | the database is the bottleneck without it |
+| share of hits in `cache.gets` | high: the same entries are read again within `CACHE_TTL` |
+
+If the database copes without it, switch the cache off by default or remove it: it costs a container, and entries can be stale for up to `CACHE_TTL`.
+
 ### Dead-letter topic
 
 A received Kafka record whose processing keeps failing is not skipped. It is retried 2 times, 1 s apart
@@ -177,7 +228,7 @@ H2 is a test-scope dependency, the images' AOT training run gets a PostgreSQL UR
 | trace sampling (`TRACING_SAMPLING_PROBABILITY`) | 1.0 | 1.0 | 0.1 |
 
 **Threads and shutdown** (both services, `application.properties`): HTTP requests, the Kafka listeners and the scheduled
-relay run on virtual threads (`spring.threads.virtual.enabled=true`); the Hikari pool (10 connections by default)
+relay run on virtual threads (`spring.threads.virtual.enabled=true`); the [connection pool](#database-connection-pool)
 limits concurrent database work. On SIGTERM a service refuses new requests and gives running ones up to 20 s per
 shutdown phase (`SHUTDOWN_TIMEOUT`). The runtime waits longer before it kills the JVM: `stop_grace_period: 30s` in
 compose, `terminationGracePeriodSeconds: 45` (after a 5 s `preStop` sleep) in the Helm chart.

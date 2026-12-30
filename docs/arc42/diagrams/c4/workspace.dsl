@@ -24,6 +24,7 @@ workspace "Books Manager" "Manages authors, publications and their n:m relation"
             debezium = container "Debezium Connect" "Streams both services' bm.outbox INSERTs from the WAL" "Kafka Connect, Outbox Event Router"
             kafka = container "Kafka" "author.events, publication.events (Debezium); author.replies, publication.replies (relays); *.DLT" "Apache Kafka 4 (KRaft), 3 nodes" "Queue"
 
+            redis = container "Redis" "Cache of the catalog's single reads" "Redis 8" "Database"
             kafkaUi = container "Kafka UI" "Topics, messages, consumer groups, connectors (optional development tool)" "Kafbat UI"
             fluentBit = container "Fluent Bit" "Telemetry agent: OTLP traces/metrics, tails the services' JSON logs" "Fluent Bit"
             lgtm = container "lgtm" "Tempo, Prometheus, Loki, Grafana (development backend)" "grafana/otel-lgtm"
@@ -46,7 +47,7 @@ workspace "Books Manager" "Manages authors, publications and their n:m relation"
                     authorPublisher = component "AuthorOutboxEventPublisher" "AuthorEventPublisherPort (MANDATORY tx); changes: insert + delete bm.outbox; replies: insert bm.reply_outbox" "JPA"
                     authorRelay = component "OutboxRelay (author)" "Sends bm.reply_outbox in seq order to author.replies (key = ISBN), deletes acknowledged rows; stops at the first failure" "scheduled, KafkaTemplate"
                 }
-                authorConfig = component "config (author)" "SecurityConfig, KafkaErrorHandlingConfig (DLT), OutboxRelayConfig, OpenAPI" "Spring @Configuration"
+                authorConfig = component "config (author)" "SecurityConfig, KafkaErrorHandlingConfig (DLT), OutboxRelayConfig, CacheConfig, OpenAPI" "Spring @Configuration"
             }
 
             publicationService = container "publication-service" "Publications, publication side of the saga" "Kotlin, Spring Boot 4" {
@@ -67,7 +68,7 @@ workspace "Books Manager" "Manages authors, publications and their n:m relation"
                     publicationPublisher = component "PublicationOutboxEventPublisher" "PublicationEventPublisherPort (MANDATORY tx); changes: insert + delete bm.outbox; replies: insert bm.reply_outbox" "JPA"
                     publicationRelay = component "OutboxRelay (publication)" "Sends bm.reply_outbox in seq order to publication.replies (key = ISNI), deletes acknowledged rows; stops at the first failure" "scheduled, KafkaTemplate"
                 }
-                publicationConfig = component "config (publication)" "SecurityConfig, KafkaErrorHandlingConfig (DLT), OutboxRelayConfig, OpenAPI" "Spring @Configuration"
+                publicationConfig = component "config (publication)" "SecurityConfig, KafkaErrorHandlingConfig (DLT), OutboxRelayConfig, CacheConfig, OpenAPI" "Spring @Configuration"
             }
         }
 
@@ -98,6 +99,8 @@ workspace "Books Manager" "Manages authors, publications and their n:m relation"
         debezium -> kafka "Publishes author.events, publication.events" "Kafka"
         authorService -> kafka "Consumes publication.events/.replies; sends author.replies (key ISBN)" "Kafka"
         publicationService -> kafka "Consumes author.events/.replies; sends publication.replies (key ISNI)" "Kafka"
+        authorService -> redis "Caches authors" "RESP"
+        publicationService -> redis "Caches publications" "RESP"
         kafkaUi -> kafka "Reads and manages topics, consumer groups" "Kafka"
         kafkaUi -> debezium "Manages connectors" "HTTP"
         authorService -> keycloak "Fetches the token keys" "JWKS"

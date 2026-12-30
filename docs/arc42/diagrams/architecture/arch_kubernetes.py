@@ -48,6 +48,7 @@ with picture("arch_kubernetes", "Deployment: kind cluster (Helm)", direction="LR
                 kafka_ui = Deploy("kafka-ui (optional)\nkafka-ui.localhost")
             with Cluster(DATA):
                 postgres = STS("postgres\nauthor_db\npublication_db\nkeycloak")
+                redis = Deploy("redis")
 
     # The order of the two ends decides the columns: "a << b" is an arrow from b to a with a on the left
     user >> flow(color=HTTP) >> headlamp
@@ -59,6 +60,7 @@ with picture("arch_kubernetes", "Deployment: kind cluster (Helm)", direction="LR
     fluent_bit >> flow(color=TELEMETRY, style="dashed") >> lgtm
     services - flow("consume, replies", EVENTS, both=True) - kafka
     services >> flow("JDBC") >> postgres
+    services >> flow("cache") >> redis
     services >> flow("JWKS", HTTP, constraint="false") >> keycloak
     keycloak >> flow("JDBC") >> postgres
     keycloak >> flow("SMTP") >> mailpit

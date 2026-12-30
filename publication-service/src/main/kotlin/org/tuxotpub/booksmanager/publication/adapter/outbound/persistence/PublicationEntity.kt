@@ -20,6 +20,7 @@ import jakarta.validation.constraints.Size
 import java.time.LocalDate
 import org.hibernate.annotations.NaturalId
 import org.hibernate.envers.Audited
+import org.springframework.data.domain.DomainEvents
 import org.tuxotpub.booksmanager.common.entities.BaseEntity
 import org.tuxotpub.booksmanager.publication.domain.AuthorReference
 import org.tuxotpub.booksmanager.publication.domain.ReferenceStatus
@@ -62,6 +63,10 @@ class PublicationEntity : BaseEntity<Long>() {
     @OneToMany(mappedBy = "publication", cascade = [CascadeType.ALL], orphanRemoval = true)
     @OrderBy("authorIsni")
     var authors: MutableSet<PublicationAuthorEntity> = LinkedHashSet()
+
+    /** Published by Spring Data when the repository saves or deletes this entity. */
+    @DomainEvents
+    fun changed() = PublicationChanged(checkNotNull(isbn))
 }
 
 /**

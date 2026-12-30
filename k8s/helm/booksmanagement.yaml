@@ -487,6 +487,37 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
+  name: redis-ingress
+  labels:
+    app.kubernetes.io/name: redis-ingress
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: redis
+      app.kubernetes.io/part-of: booksmanagement
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: author-service
+              app.kubernetes.io/part-of: booksmanagement
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: publication-service
+              app.kubernetes.io/part-of: booksmanagement
+      ports:
+        - port: 6379
+
+---
+# Source: booksmanagement/templates/networkpolicies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
   name: shell-ingress
   labels:
     app.kubernetes.io/name: shell-ingress
@@ -2394,6 +2425,27 @@ spec:
       targetPort: postgres
 
 ---
+# Source: booksmanagement/templates/redis.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  labels:
+    app.kubernetes.io/name: redis
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  selector:
+    app.kubernetes.io/name: redis
+    app.kubernetes.io/part-of: booksmanagement
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: redis
+
+---
 # Source: booksmanagement/templates/services.yaml
 apiVersion: v1
 kind: Service
@@ -3073,6 +3125,61 @@ spec:
               memory: 512Mi
 
 ---
+# Source: booksmanagement/templates/redis.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  labels:
+    app.kubernetes.io/name: redis
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: redis
+      app.kubernetes.io/part-of: booksmanagement
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: redis
+        app.kubernetes.io/part-of: booksmanagement
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999    # redis (alpine)
+        runAsGroup: 1000
+      containers:
+        - name: redis
+          image: redis:8.4-alpine
+          imagePullPolicy: IfNotPresent
+          args: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
+          ports:
+            - name: redis
+              containerPort: 6379
+          readinessProbe:
+            exec: {command: ["sh", "-c", "redis-cli ping | grep -q PONG"]}
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: {port: redis}
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            limits:
+              memory: 128Mi
+            requests:
+              cpu: 10m
+              memory: 32Mi
+
+---
 # Source: booksmanagement/templates/services.yaml
 apiVersion: apps/v1
 kind: Deployment
@@ -3135,6 +3242,16 @@ spec:
             - name: DATASOURCE_PASSWORD
               valueFrom:
                 secretKeyRef: {name: postgres, key: password}
+            - name: DB_POOL_SIZE
+              value: "10"
+            - name: DB_POOL_TIMEOUT_MS
+              value: "3000"
+            - name: CACHE_TYPE
+              value: redis
+            - name: CACHE_TTL
+              value: "60s"
+            - name: REDIS_HOST
+              value: redis
             - name: KAFKA_BOOTSTRAP_SERVERS
               value: "kafka-broker-0.kafka-headless:9092,kafka-broker-1.kafka-headless:9092,kafka-broker-2.kafka-headless:9092"
             # behind the gateway: honour X-Forwarded-* (generated links, Swagger UI server URL)
@@ -3252,6 +3369,16 @@ spec:
             - name: DATASOURCE_PASSWORD
               valueFrom:
                 secretKeyRef: {name: postgres, key: password}
+            - name: DB_POOL_SIZE
+              value: "10"
+            - name: DB_POOL_TIMEOUT_MS
+              value: "3000"
+            - name: CACHE_TYPE
+              value: redis
+            - name: CACHE_TTL
+              value: "60s"
+            - name: REDIS_HOST
+              value: redis
             - name: KAFKA_BOOTSTRAP_SERVERS
               value: "kafka-broker-0.kafka-headless:9092,kafka-broker-1.kafka-headless:9092,kafka-broker-2.kafka-headless:9092"
             # behind the gateway: honour X-Forwarded-* (generated links, Swagger UI server URL)

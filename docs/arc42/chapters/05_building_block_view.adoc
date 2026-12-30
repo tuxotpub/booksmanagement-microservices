@@ -28,6 +28,7 @@ Contained building blocks::
 | Debezium Connect | Kafka Connect + Outbox Event Router | Streams both services' `bm.outbox` INSERTs from the WAL to `author.events` and `publication.events` (one connector per service).
 | Kafka | Apache Kafka 4 (KRaft), 3 nodes | Topics `author.events`, `publication.events` (changes), `author.replies`, `publication.replies` (saga replies) and a `.DLT` for each; 3 replicas, 2 in sync for a write.
 | Kafka UI (optional) | Kafbat UI | Development tool: topics, messages, consumer groups, Debezium connectors. Off by default, no login.
+| Redis | Redis 8 | Cache of the catalog's single reads, for both services. Can be switched off; without it they read the database.
 | Keycloak (+ database `keycloak`) | Keycloak 26, PostgreSQL | Realm `booksmanagement`: users, the role `librarian`, clients, tokens.
 | Mailpit | Mailpit | SMTP sink + web inbox for development.
 | Fluent Bit | Fluent Bit | The services' only telemetry endpoint: receives traces and metrics (OTLP), tails their JSON logs, forwards all three to lgtm.
@@ -66,7 +67,7 @@ other. Wiring is plain component scanning.
 | `AuthorPersistenceAdapter` (`AuthorRepositoryPort`) | Reads through derived queries returning projections (`AuthorRow`) plus one query for the references; writes merge onto the managed entity (stable Envers trail); `AuthorEntityMapper` (MapStruct).
 | `AuthorOutboxEventPublisher` (`AuthorEventPublisherPort`) | Inside the business transaction: inserts (and deletes) the `bm.outbox` row of a change for Debezium, inserts the `bm.reply_outbox` row of a saga reply.
 | `OutboxRelay` | Scheduled: sends the `bm.reply_outbox` rows in `seq` order to `author.replies` (Kafka producer, key = ISBN), deletes acknowledged rows; stops at the first row it can't deliver.
-| `config/*` | Security rules, Kafka error handling (DLT), relay schedule, OpenAPI.
+| `config/*` | Security rules, Kafka error handling (DLT), relay schedule, cache, OpenAPI.
 |===
 
 == Level 2 – publication-service (C4 Level 3: Components)

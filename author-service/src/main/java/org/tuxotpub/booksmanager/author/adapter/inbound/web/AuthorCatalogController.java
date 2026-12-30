@@ -1,6 +1,7 @@
 package org.tuxotpub.booksmanager.author.adapter.inbound.web;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.web.bind.annotation.RestController;
 import org.tuxotpub.booksmanager.author.application.port.inbound.AuthorQueryUseCase;
 import org.tuxotpub.booksmanager.author.domain.Isni;
@@ -17,6 +18,11 @@ import org.tuxotpub.booksmanager.common.web.SortParameter;
 @RequiredArgsConstructor
 public class AuthorCatalogController implements AuthorCatalogApi {
 
+  /**
+   * Cache of {@link #findByIsni}, key = the ISNI. The persistence adapter evicts by the same name.
+   */
+  public static final String CACHE = "authors";
+
   private final AuthorQueryUseCase authorQueries;
   private final AuthorDtoMapper mapper;
 
@@ -27,6 +33,7 @@ public class AuthorCatalogController implements AuthorCatalogApi {
   }
 
   @Override
+  @Cacheable(cacheNames = CACHE, key = "#isni.trim()")
   public AuthorDto findByIsni(String isni) {
     return mapper.toDto(authorQueries.findByIsni(new Isni(isni.trim())));
   }

@@ -8,9 +8,9 @@ import org.springframework.data.jpa.repository.JpaRepository;
 /**
  * Spring Data repository of the authors. Queries are derived from the method names and read
  * projections ({@link AuthorRow}: only the mapped columns, nothing managed); entities are loaded by
- * id only, to be changed. A projection can't hold the reference collection (the join would repeat
- * the row per reference), so the references of all rows read are fetched with one more query
- * ({@link AuthorPublicationJpaRepository}). That also keeps paging in the database.
+ * id only, to be changed or deleted. A projection can't hold the reference collection (the join
+ * would repeat the row per reference), so the references of all rows read are fetched with one more
+ * query ({@link AuthorPublicationJpaRepository}). That also keeps paging in the database.
  */
 public interface AuthorJpaRepository extends JpaRepository<AuthorEntity, Long> {
 
@@ -19,11 +19,6 @@ public interface AuthorJpaRepository extends JpaRepository<AuthorEntity, Long> {
 
   /** The author with the given ISNI, without its references. */
   Optional<AuthorRow> findByIsni(String isni);
-
-  /**
-   * Derived delete: loads the entity and removes it (cascade to the references, audited by Envers).
-   */
-  void deleteByIsni(String isni);
 
   /** The author with the given email, without its references. */
   Optional<AuthorRow> findByEmail(String email);

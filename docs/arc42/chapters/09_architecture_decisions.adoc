@@ -179,3 +179,21 @@ Consequences:: A container or relation of the C4 views is changed in one place. 
 step with compose, the chart and the C4 model by hand. Products without an icon (Keycloak, Debezium, Mailpit, Portainer)
 appear as plain containers. Rendering needs Docker. Markdown can't render the sources, so the pictures it shows are
 committed in `docs/images/`; the pipelines check that they are up to date.
+
+[[adr-15]]
+== ADR-15: Redis cache for the catalog's single reads (under evaluation)
+
+Context:: Reading is public, so most requests are probably reads, and a cache could relieve the database. Whether it is needed is
+not known: there are no load measurements yet.
+Decision:: The cache is added to be evaluated. It is on by default, and `CACHE_TYPE=none` switches it off. Spring Cache annotations with Redis,
+which all replicas share:
+
+* Only the single reads by ISNI / ISBN, in the catalog controllers. The use cases and repository ports are not cached:
+  the saga compares the state before and after a change, and a stale one would give wrong events.
+* A changed aggregate is evicted after the commit, and every entry expires after a short time.
+* Redis may fail: the database answers then.
+
+Alternatives:: Hibernate's second-level cache (the reads use projections, which bypass it); a cache in each instance's memory
+(the replicas would answer differently after a change); caching the lists (many combinations of page, size and sort, hard to evict).
+Consequences:: An entry can be stale for up to its time to live, and there is one more container to run. A load
+test with and without it decides whether it stays or is removed; a new ADR records the result.

@@ -9,7 +9,7 @@ import org.tuxotpub.booksmanager.publication.domain.ReferenceStatus
 
 /**
  * Spring Data repository of the publications. Queries are derived from the method names and read projections
- * ([PublicationRow]: only the mapped columns, nothing managed); entities are loaded by id only, to be changed.
+ * ([PublicationRow]: only the mapped columns, nothing managed); entities are loaded by id only, to be changed or deleted.
  * A projection can't hold the reference collection (the join would repeat the row per reference), so the references
  * of all rows read are fetched with one more query ([PublicationAuthorJpaRepository]). That also keeps paging in the database.
  */
@@ -18,9 +18,6 @@ interface PublicationJpaRepository : JpaRepository<PublicationEntity, Long> {
     fun findAllBy(pageable: Pageable): Page<PublicationRow>
 
     fun findByIsbn(isbn: String): PublicationRow?
-
-    /** Derived delete: loads the entity and removes it (cascade to the references, audited by Envers). */
-    fun deleteByIsbn(isbn: String)
 
     /** Joins the references; a publication has at most one per ISNI (unique constraint), so none is repeated. */
     fun findByAuthorsAuthorIsni(isni: String, pageable: Pageable): Page<PublicationRow>

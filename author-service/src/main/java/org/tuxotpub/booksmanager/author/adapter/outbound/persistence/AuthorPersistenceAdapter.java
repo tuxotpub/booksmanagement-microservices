@@ -66,7 +66,11 @@ public class AuthorPersistenceAdapter implements AuthorRepositoryPort {
 
   @Override
   public void deleteByIsni(Isni isni) {
-    jpaRepository.deleteByIsni(isni.value());
+    // the entity itself, not a derived deleteByIsni: only then Spring Data publishes its events
+    jpaRepository
+        .findByIsni(isni.value())
+        .flatMap(row -> jpaRepository.findById(row.id()))
+        .ifPresent(jpaRepository::delete);
   }
 
   /**

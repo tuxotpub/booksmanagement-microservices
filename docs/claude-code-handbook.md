@@ -205,9 +205,9 @@ Today it is the constant `BATCH_SIZE` in `OutboxRelay`. You: "make the relay bat
 4. No environment variable in compose or the chart: the default is right for every environment.
 5. Tests in both services, then `sync-docs` finds "Reply relay settings" in the technical reference.
 
-### Add a Redis container
+### Add a MinIO container
 
-You: `/add-container redis redis:<version> cache for the catalog`
+You: `/add-container minio minio/minio:<version> storage for cover images`
 
 1. The skill first asks who talks to it. That decides the compose networks and the chart's network policy.
 2. Compose: pinned version, limits, healthcheck. Chart: the same version and memory limit, a template, an allow rule.

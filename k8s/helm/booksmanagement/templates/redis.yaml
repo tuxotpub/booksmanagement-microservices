@@ -1,0 +1,57 @@
+{{- /*
+Redis (redis.*), the counterpart of compose's redis container: cache of both services, nothing on disk. If it is
+down, the services read from the database.
+*/}}
+{{- if .Values.redis.enabled }}
+{{- $r := .Values.redis }}
+apiVersion: v1
+kind: Service
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "redis") | nindent 2 }}
+spec:
+  selector:
+    {{- include "bm.selector" "redis" | nindent 4 }}
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: redis
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "redis") | nindent 2 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "bm.selector" "redis" | nindent 6 }}
+  template:
+    metadata:
+      {{- include "bm.podMetadata" (dict "ctx" $ "name" "redis" "image" $r.image) | nindent 6 }}
+    spec:
+      {{- include "bm.podDefaults" $ | nindent 6 }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999    # redis (alpine)
+        runAsGroup: 1000
+      containers:
+        - name: redis
+          image: {{ $r.image }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          args: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", {{ $r.maxMemory | quote }}, "--maxmemory-policy", "allkeys-lru"]
+          ports:
+            - name: redis
+              containerPort: 6379
+          readinessProbe:
+            exec: {command: ["sh", "-c", "redis-cli ping | grep -q PONG"]}
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: {port: redis}
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            {{- toYaml $r.resources | nindent 12 }}
+{{- end }}

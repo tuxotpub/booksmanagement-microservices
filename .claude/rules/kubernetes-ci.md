@@ -37,6 +37,7 @@ CORS headers, the realm's origins). Agent `deployment-parity-checker`.
   `kafka-broker-<n>.kafka-headless` (helper `bm.kafkaBootstrap`), node id from the pod ordinal, static controller quorum.
 - Kafka UI: `templates/kafka-ui.yaml` (`kafkaUi.*`, off by default, no login), HTTPRoute `kafka-ui.localhost`; its NetworkPolicy
   rules (gateway → `kafka-ui` → `kafka`, `connect`) exist only when enabled.
+- Redis: `templates/redis.yaml` (`redis.*`, on by default); disabling it also sets the services' `CACHE_TYPE=none`.
 - Fixed resource names (one release per namespace): `debezium/*.json` and the realm refer to `postgres`, `mailpit`, ….
   `files/` holds symlinks to `keycloak/realm-booksmanagement.json` and `debezium/*.json` (no copies). The chart
   substitutes the connectors' DB credentials.

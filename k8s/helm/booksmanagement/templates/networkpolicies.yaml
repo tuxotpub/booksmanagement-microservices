@@ -12,6 +12,7 @@ Who may connect to whom, the counterpart of compose's tier networks (ingress sid
   keycloak           -> postgres, mailpit (SMTP)
   anyone             -> keycloak:8080, mailpit:8025 (the browser, via their node ports)
   with tls.enabled: anyone -> the UIs on 443 and keycloak:8443; keycloak:8080 only from the services
+  both services      -> redis, if redis.enabled
   both services      -> fluent-bit (OTLP 4318), if observability.enabled
   gateway (Traefik), fluent-bit -> lgtm (OTLP 4318, Loki 3100; Grafana 3000 via the gateway), if observability.enabled
 Probes come from the kubelet on the node and are not subject to these policies.
@@ -48,6 +49,9 @@ Probes come from a link-local address there, which is allowed too.
 {{- end }}
 {{- if .Values.kafkaUi.enabled }}
 {{- $_ := set $rules "kafka-ui" (dict "ports" (list 8080) "from" (list "gateway")) }}
+{{- end }}
+{{- if .Values.redis.enabled }}
+{{- $_ := set $rules "redis" (dict "ports" (list 6379) "from" (keys .Values.services.instances | sortAlpha)) }}
 {{- end }}
 {{- if .Values.observability.enabled }}
 {{- $_ := set $rules "fluent-bit" (dict "ports" (list 4318) "from" (keys .Values.services.instances | sortAlpha)) }}

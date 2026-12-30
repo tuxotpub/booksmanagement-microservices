@@ -2,6 +2,7 @@
 from diagrams import Cluster
 from diagrams.onprem.client import User
 from diagrams.onprem.database import Postgresql
+from diagrams.onprem.inmemory import Redis
 from diagrams.onprem.logging import Fluentbit
 from diagrams.onprem.monitoring import Grafana
 from diagrams.onprem.network import Nginx, Traefik
@@ -36,6 +37,8 @@ with picture("arch_compose", "Deployment: Docker compose host (local / staging)"
             kafka_ui = Kafka("kafka-ui (optional)\n127.0.0.1:8090")
         with Cluster("bm-author-data, bm-publication-data,\nbm-keycloak-data (internal)"):
             postgres = Postgresql("postgres\nauthor_db, publication_db, keycloak")
+        with Cluster("bm-cache"):
+            redis = Redis("redis\n127.0.0.1:6379")
         with Cluster("bm-observability"):
             fluent_bit = Fluentbit("fluent-bit\nOTLP 127.0.0.1:4318")
             lgtm = Grafana("lgtm\n127.0.0.1:3000")
@@ -51,6 +54,7 @@ with picture("arch_compose", "Deployment: Docker compose host (local / staging)"
     traefik >> flow("/api/books", HTTP) >> publications
     for service in (authors, publications):
         service >> flow("JDBC") >> postgres
+        service >> flow("cache") >> redis
         service - flow("consume, replies", EVENTS, both=True) - kafka
         service >> flow("JWKS", HTTP) >> keycloak
         service >> flow("OTLP, logs", TELEMETRY, style="dashed") >> fluent_bit

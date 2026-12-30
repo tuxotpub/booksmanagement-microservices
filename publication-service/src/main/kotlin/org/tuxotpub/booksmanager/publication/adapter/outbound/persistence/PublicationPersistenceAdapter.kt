@@ -3,6 +3,7 @@ package org.tuxotpub.booksmanager.publication.adapter.outbound.persistence
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Sort
+import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
@@ -43,7 +44,12 @@ class PublicationPersistenceAdapter(
     override fun findByAuthorIsni(isni: Isni, query: PageQuery): PageResult<Publication> =
         page(jpaRepository.findByAuthorsAuthorIsni(isni.value, query.toPageable()))
 
-    override fun deleteByIsbn(isbn: Isbn) = jpaRepository.deleteByIsbn(isbn.value)
+    override fun deleteByIsbn(isbn: Isbn) {
+        // the entity itself, not a derived deleteByIsbn: only then Spring Data publishes its events
+        jpaRepository.findByIsbn(isbn.value)
+            ?.let { jpaRepository.findByIdOrNull(it.id) }
+            ?.let(jpaRepository::delete)
+    }
 
     private fun page(rows: Page<PublicationRow>) = PageResult(
         withReferences(rows.content),

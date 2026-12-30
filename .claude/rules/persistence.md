@@ -60,3 +60,13 @@ have the ISNIs `00000001210000{16,24,32,40,59}`. Tested by `config/SeedDataScrip
   surname, email, status). Rows stored before the copy existed have null details. There are no cross-service foreign keys.
 - Entity constraints mirror the DTO's (`@NotBlank`/`@Size`) where every stored row satisfies them. Hibernate validates
   before each insert/update (`jakarta.validation.ConstraintViolationException`).
+
+## Cache (Spring Cache, Redis)
+
+- `@Cacheable` only on the catalog controllers' single reads. **Never cache a repository port or a use case**: `update` and the
+  saga compare the state before and after, a stale one gives wrong events.
+- `@DomainEvents` on the root entity: Spring Data publishes `AuthorChanged`/`PublicationChanged` on the repository's `save*` and
+  `delete(entity)`; `*CacheEviction` evicts after the commit. **A derived `deleteBy…` or a bulk query publishes nothing: don't
+  write with them.** No `@CacheEvict` inside the transaction.
+- The cache name stands in the controller and in `*CacheEviction` (adapters don't depend on each other): keep them equal.
+- Values are the DTOs as JSON. An entry that can't be read (changed DTO) counts as a miss.

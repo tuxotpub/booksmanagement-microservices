@@ -13,6 +13,7 @@ import lombok.Getter;
 import lombok.Setter;
 import org.hibernate.annotations.NaturalId;
 import org.hibernate.envers.Audited;
+import org.springframework.data.domain.DomainEvents;
 import org.tuxotpub.booksmanager.common.entities.BaseEntity;
 
 /**
@@ -59,4 +60,10 @@ public class AuthorEntity extends BaseEntity<Long> {
   @OneToMany(mappedBy = "author", cascade = CascadeType.ALL, orphanRemoval = true)
   @OrderBy("publicationIsbn")
   private Set<AuthorPublicationEntity> publications = new LinkedHashSet<>();
+
+  /** Published by Spring Data when the repository saves or deletes this entity. */
+  @DomainEvents
+  AuthorChanged changed() {
+    return new AuthorChanged(isni);
+  }
 }
