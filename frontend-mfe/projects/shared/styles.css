@@ -15,3 +15,4 @@ body { margin: 0; font-family: Roboto, "Helvetica Neue", sans-serif; background:
 .status { display: inline-block; padding: 0 8px; border-radius: 10px; font-size: 12px; line-height: 20px; }
 .status-confirmed { background: var(--mat-sys-secondary-container); color: var(--mat-sys-on-secondary-container); }
 .status-pending { background: var(--mat-sys-tertiary-container); color: var(--mat-sys-on-tertiary-container); }
+.status-rejected { background: var(--mat-sys-error-container); color: var(--mat-sys-on-error-container); }

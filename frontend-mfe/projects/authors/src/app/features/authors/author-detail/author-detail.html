@@ -45,19 +45,24 @@
 
     @if (hasPending()) {
       <p class="pending-note muted">
-        Pending links are confirmed asynchronously by the publication service (or removed if the publication does not exist).
+        Pending links are confirmed asynchronously by the publication service (or rejected if the publication does not exist).
       </p>
     }
 
     <ul class="references">
       @for (item of publicationItems(); track item.isbn) {
         <li>
-          <a [routerLink]="item.link">{{ item.label }}</a>
+          @if (item.status === 'REJECTED') {
+            <span>{{ item.label }}</span>
+          } @else {
+            <a [routerLink]="item.link">{{ item.label }}</a>
+          }
           @if (item.releaseDate) {
             <span class="muted release-date">{{ item.releaseDate }}</span>
           }
           <span class="status" [class.status-pending]="item.status === 'PENDING'"
-                [class.status-confirmed]="item.status === 'CONFIRMED'" [title]="item.hint">{{ item.status | lowercase }}</span>
+                [class.status-confirmed]="item.status === 'CONFIRMED'"
+                [class.status-rejected]="item.status === 'REJECTED'" [title]="item.hint">{{ item.status | lowercase }}</span>
         </li>
       } @empty {
         <li class="muted">No publications.</li>

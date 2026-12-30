@@ -29,7 +29,8 @@ class AuthorReferenceTest {
             authorOf("a", "x", "s", "e"),
             authorOf("a", "n", "x", "e"),
             authorOf("a", "n", "s", "x"),
-            reference.pending()
+            reference.pending(),
+            reference.rejected()
         )
         assertThat(different.filter { reference.hasSameStateAs(it) }).isEmpty()
     }

@@ -48,6 +48,9 @@
         @if (row.pendingCount) {
           <span class="status status-pending">{{ row.pendingCount }} pending</span>
         }
+        @if (row.rejectedCount) {
+          <span class="status status-rejected">{{ row.rejectedCount }} rejected</span>
+        }
       </td>
     </ng-container>
 

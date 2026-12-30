@@ -34,6 +34,22 @@ public final class TestAuthors {
         .build();
   }
 
+  /** A copy of {@code author} in which the given references are rejected, the others unchanged. */
+  public static Author withRejected(Author author, String... isbns) {
+    Set<Isbn> rejected = TestPublications.isbns(isbns);
+    return Author.builder()
+        .id(author.id())
+        .isni(author.isni())
+        .name(author.name())
+        .surname(author.surname())
+        .email(author.email())
+        .publications(
+            author.publications().stream()
+                .map(it -> rejected.contains(it.isbn()) ? it.rejected() : it)
+                .collect(Collectors.toCollection(LinkedHashSet::new)))
+        .build();
+  }
+
   /** The ISBNs of the pending references, in order. */
   public static List<String> pendingIsbns(Author author) {
     return author.publications().stream()

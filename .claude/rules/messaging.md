@@ -80,7 +80,10 @@ config/                          OutboxRelayConfig (relay bean + nested Scheduli
   references are pending, kept ones keep their status, and the stored key is kept.
 - The receiver of a `*Changed` links the added keys that exist (as CONFIRMED, also confirming its own pending
   reference). It replies `*Confirmed` for them and `*Rejected` for unknown ones. Unknown removals get no reply. The
-  originator: `*Confirmed` → `confirm…`; `*Rejected` → `reject…` (removes only still-PENDING references).
+  originator: `*Confirmed` → `confirm…`; `*Rejected` → `reject…` (only still-PENDING references become `REJECTED`).
+- A `REJECTED` reference stays until a client removes it or the other side links it (→ CONFIRMED). It links nothing: it
+  doesn't keep an aggregate that loses its last linked reference (`hasLinkedPublications`/`hasLinkedAuthors`), and
+  publication-service's `findByAuthorIsni` leaves it out.
 - Pairs, each reply written to the receiver's `bm.reply_outbox` in the transaction that applies the change, so the
   two halves mirror each other:
   - `AuthorPublicationsChanged` (`author.events`, key ISNI; payload `{isni, name, surname, email, addedIsbns,

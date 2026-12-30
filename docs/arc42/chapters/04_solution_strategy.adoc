@@ -7,7 +7,7 @@
 | Two microservices along the two aggregates (*Author*, *Publication*), each owning its database | Services are deployable and restartable on their own; each keeps only the other side's *public keys* (ISNI, ISBN) plus a read-only copy of its details; database ids never leave a service. | Maintainability, reliability
 | Hexagonal architecture (ports & adapters) in each service | Framework-free domain, use-case ports, adapters for web, persistence, messaging. Services are structural mirrors. | Maintainability, testability
 | Eventual consistency of the n:m relation via *transactional outboxes* + Kafka in both directions: changes via Debezium CDC, saga replies via an outbox relay (Kafka producer) | Row written in the business transaction, streamed from the WAL (changes) or relayed by the service (replies). No dual write, at-least-once delivery, idempotent consumers. | Reliability
-| *Choreographed saga* with pending state and compensation | New references are `PENDING` until the other side confirms; unknown keys are rejected and removed. | Reliability, data integrity
+| *Choreographed saga* with pending state and compensation | New references are `PENDING` until the other side confirms; unknown keys are marked `REJECTED`. | Reliability, data integrity
 | Retries + *dead-letter topics* | Poison messages are parked, never skipped silently. | Reliability, operability
 | *OIDC with Keycloak*, stateless JWT resource servers, one role | URL rules: reads public, changes for `librarian`. | Security
 | API gateway (*Traefik*) as the only way in to the backend, the UIs hosted outside it; networks split by tier | Least-privilege network topology. | Security

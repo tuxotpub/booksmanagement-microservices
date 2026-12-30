@@ -39,9 +39,9 @@ note over R : Kafka unavailable / no ack:\nthe row stays, the next run (1 s late
 KR -> LSN : AuthorPublicationsConfirmed, AuthorPublicationsRejected
 group tx 3 (author-service, publishes nothing)
   LSN -> ADB : ref A -> CONFIRMED (details copied from the reply)
-  LSN -> ADB : ref X removed (compensation, only if still PENDING)
+  LSN -> ADB : ref X -> REJECTED (compensation, only if still PENDING)
 end
 
 L -> AS : GET /api/authors/I
-AS --> L : {publications:[A CONFIRMED]}
+AS --> L : {publications:[A CONFIRMED, X REJECTED]}
 @enduml

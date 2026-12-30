@@ -33,8 +33,8 @@ create table bm.publication_author
     name           varchar(255),
     surname        varchar(255),
     email          varchar(255),
-    -- saga state: PENDING until author-service confirmed the link
-    status         varchar(16) default 'CONFIRMED' not null check (status in ('PENDING', 'CONFIRMED')),
+    -- saga state: PENDING until author-service confirmed or rejected the link
+    status         varchar(16) default 'CONFIRMED' not null check (status in ('PENDING', 'CONFIRMED', 'REJECTED')),
     primary key (id),
     constraint uk_publication_author unique (publication_id, author_isni),
     foreign key (publication_id) references bm.publication (id) on delete cascade

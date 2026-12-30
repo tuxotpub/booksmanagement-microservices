@@ -18,7 +18,7 @@ package "author_db, schema bm" {
     --
     * author_id : bigint <<FK>>
     * publication_isbn : varchar
-    * status : PENDING | CONFIRMED
+    * status : PENDING | CONFIRMED | REJECTED
     title, description, type : varchar
     release_date : date
     ..
@@ -39,7 +39,7 @@ package "publication_db, schema bm" {
     --
     * publication_id : bigint <<FK>>
     * author_isni : varchar
-    * status : PENDING | CONFIRMED
+    * status : PENDING | CONFIRMED | REJECTED
     name, surname, email : varchar
     ..
     unique (publication_id, author_isni)

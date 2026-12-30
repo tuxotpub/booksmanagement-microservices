@@ -19,6 +19,7 @@ export interface PublicationRow {
   readonly type: string;
   readonly authorCount: number;
   readonly pendingCount: number;
+  readonly rejectedCount: number;
   readonly link: string[];
   readonly editLink: string[];
 }
@@ -108,6 +109,7 @@ function toRow(publication: Publication): PublicationRow {
     type: publication.type ?? '',
     authorCount: authors.length,
     pendingCount: authors.filter(ref => ref.status === 'PENDING').length,
+    rejectedCount: authors.filter(ref => ref.status === 'REJECTED').length,
     link: publicationLink(isbn),
     editLink: publicationLink(isbn, 'edit')
   };

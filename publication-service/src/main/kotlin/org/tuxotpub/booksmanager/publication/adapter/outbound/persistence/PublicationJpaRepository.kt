@@ -19,8 +19,15 @@ interface PublicationJpaRepository : JpaRepository<PublicationEntity, Long> {
 
     fun findByIsbn(isbn: String): PublicationRow?
 
-    /** Joins the references; a publication has at most one per ISNI (unique constraint), so none is repeated. */
-    fun findByAuthorsAuthorIsni(isni: String, pageable: Pageable): Page<PublicationRow>
+    /**
+     * The publications with a reference to the author [isni] in another state than [status] (both conditions apply to
+     * the same reference). A publication has at most one per ISNI (unique constraint), so none is repeated.
+     */
+    fun findByAuthorsAuthorIsniAndAuthorsStatusNot(
+        isni: String,
+        status: ReferenceStatus,
+        pageable: Pageable
+    ): Page<PublicationRow>
 }
 
 /** Spring Data repository of the author references of the publications; read-only, they are written through [PublicationEntity]. */

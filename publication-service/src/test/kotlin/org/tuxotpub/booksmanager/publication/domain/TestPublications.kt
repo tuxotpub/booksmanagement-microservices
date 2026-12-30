@@ -42,6 +42,17 @@ fun Publication.copy(
     authors = authors.withPending(pendingAuthorIsnis)
 )
 
+/** Test data: a copy in which the references [isnis] are rejected, the others unchanged. */
+fun Publication.withRejected(isnis: Set<Isni>): Publication = Publication(
+    id = id,
+    isbn = isbn,
+    title = title,
+    description = description,
+    releaseDate = releaseDate,
+    type = type,
+    authors = authors.mapTo(LinkedHashSet()) { if (it.isni in isnis) it.rejected() else it }
+)
+
 /** The ISNIs of the pending references, in order. */
 val Publication.pendingAuthorIsnis: List<String>
     get() = authors.filter { it.isPending }.map { it.isni.value }

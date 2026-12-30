@@ -38,7 +38,7 @@ public interface AuthorAdminApi {
       summary = "Create an author",
       description =
           "The ISNI is required and must not be used yet. New publication references are PENDING"
-              + " until the publication service confirms them.")
+              + " until the publication service confirms or rejects them.")
   @PostMapping
   AuthorDto save(@Valid @RequestBody AuthorDto author);
 

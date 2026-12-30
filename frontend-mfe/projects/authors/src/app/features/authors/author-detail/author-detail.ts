@@ -21,7 +21,7 @@ export interface PublicationItem {
   readonly releaseDate: string | null;
   readonly status: ReferenceStatus;
   readonly hint: string;
-  /** The publication's page in the publications micro-frontend. */
+  /** The publication's page in the publications micro-frontend. Not shown for a rejected reference (no such page). */
   readonly link: string[];
 }
 

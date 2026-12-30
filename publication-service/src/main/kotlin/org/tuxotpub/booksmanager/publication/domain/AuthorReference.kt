@@ -16,17 +16,23 @@ class AuthorReference(
     val name: String? = null,
     val surname: String? = null,
     val email: String? = null,
-    /** Whether author-service confirmed the link; pending until it says so. */
+    /** Whether author-service confirmed or rejected the link; pending until it says so. */
     val status: ReferenceStatus = ReferenceStatus.PENDING
 ) {
-    /** Whether author-service hasn't confirmed the link yet. */
+    /** Whether author-service has neither confirmed nor rejected the link yet. */
     val isPending: Boolean get() = status == ReferenceStatus.PENDING
+
+    /** Whether author-service rejected the link (it doesn't know the author). */
+    val isRejected: Boolean get() = status == ReferenceStatus.REJECTED
 
     /** A copy that awaits author-service's confirmation. */
     fun pending(): AuthorReference = withStatus(ReferenceStatus.PENDING)
 
     /** A copy that author-service confirmed. */
     fun confirmed(): AuthorReference = withStatus(ReferenceStatus.CONFIRMED)
+
+    /** A copy that author-service rejected. */
+    fun rejected(): AuthorReference = withStatus(ReferenceStatus.REJECTED)
 
     /**
      * A copy with the details of [update] (same ISNI) and this status. An update without details (only its ISNI, e.g.

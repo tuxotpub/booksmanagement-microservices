@@ -133,7 +133,7 @@ contracts (topic names, headers, column lengths) stay constants. Details: `.clau
   saga over Kafka in both directions: each service's changes go through `bm.outbox` + Debezium (`<service>.events`), its
   saga replies through `bm.reply_outbox` + its own `OutboxRelay` (Kafka producer, `<service>.replies`, keyed by the other
   side's key).
-  References added by a client are `PENDING` until the other side confirms. Details: `.claude/rules/messaging.md`.
+  References added by a client are `PENDING` until the other side confirms (`CONFIRMED`) or rejects (`REJECTED`). Details: `.claude/rules/messaging.md`.
 - **The REST API is stable** (paths, JSON shape, `releaseDate` as `dd.MM.yyyy`), defined by the DTOs. Lists are
   paged (`page`/`size`/`sort` → `PageDto`). Unknown JSON fields → 400 (`fail-on-unknown-properties=true`).
   Details: `.claude/rules/web-api.md`.

@@ -9,8 +9,9 @@ import java.time.LocalDate
  * by its [isbn] (set on creation, immutable).
  *
  * Authors are owned by author-service; a publication holds an [AuthorReference] (ISNI, copy of the details, status) to
- * each. A reference added by a client stays [ReferenceStatus.PENDING] until author-service confirms it (saga, which also replaces the client's copy of the details by author-service's); if author-service
- * rejects it, it is removed again.
+ * each. A reference added by a client stays [ReferenceStatus.PENDING] until author-service confirms it (saga, which
+ * also replaces the client's copy of the details by author-service's); if author-service rejects it, it stays as
+ * [ReferenceStatus.REJECTED] until a client removes it or author-service links it after all.
  *
  * An entity, not a value: two publications are equal if they have the same ISBN, whatever their other state. Compare
  * the state with [hasSameStateAs]. Every change returns a new instance.
@@ -22,15 +23,18 @@ class Publication(
     val description: String? = null,
     val releaseDate: LocalDate? = null,
     val type: String? = null,
-    /** All references, pending or confirmed, one per ISNI; none by default. */
+    /** All references, whatever their status, one per ISNI; none by default. */
     val authors: Set<AuthorReference> = emptySet()
 ) {
-    /** The ISNIs of the referenced authors, pending or confirmed (order kept). */
+    /** The ISNIs of the referenced authors, whatever their status (order kept). */
     val authorIsnis: Set<Isni> get() = authors.mapTo(LinkedHashSet()) { it.isni }
 
+    /** Whether there is a pending or confirmed reference; a rejected one links nothing. */
+    val hasLinkedAuthors: Boolean get() = authors.any { !it.isRejected }
+
     /**
-     * Adds a confirmed reference, or confirms a pending one (author-service linked it); a known author gets the
-     * details of [author]. Idempotent.
+     * Adds a confirmed reference, or confirms a pending or rejected one (author-service linked it); a known author
+     * gets the details of [author]. Idempotent.
      */
     fun addAuthor(author: AuthorReference): Publication {
         val byIsni = authors.associateByTo(LinkedHashMap()) { it.isni }
@@ -58,9 +62,9 @@ class Publication(
         )
     }
 
-    /** Saga compensation: removes those of [isnis] that are still pending; confirmed ones are kept. */
+    /** Saga compensation: those of [isnis] that are still pending become rejected; confirmed ones stay confirmed. */
     fun rejectAuthors(isnis: Set<Isni>): Publication =
-        withAuthors(authors.filterNot { it.isPending && it.isni in isnis })
+        withAuthors(authors.map { if (it.isPending && it.isni in isnis) it.rejected() else it })
 
     /**
      * This publication as requested by a client, applied over the stored publication [current]: references

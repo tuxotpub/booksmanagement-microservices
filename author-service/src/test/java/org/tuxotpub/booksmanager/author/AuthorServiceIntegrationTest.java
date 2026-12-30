@@ -439,8 +439,7 @@ class AuthorServiceIntegrationTest {
     assertThat(outboxRows(isni)).hasSize(1);
 
     // publication-service linked 140 (confirmed, with its details) and doesn't know 141 and 142:
-    // the compensation
-    // removes them; redeliveries change nothing
+    // the compensation marks them as rejected; redeliveries change nothing
     String confirmed =
         "{\"isni\":\"%s\",\"confirmedIsbns\":[\"isbn140\"],\"publications\":[{\"isbn\":\"isbn140\",\"title\":\"Confirmed isbn140\"}]}"
             .formatted(isni);
@@ -454,20 +453,23 @@ class AuthorServiceIntegrationTest {
 
     mockMvc
         .perform(get("/api/authors/" + isni))
-        .andExpect(jsonPath("$.publications[*].isbn", contains("isbn140")))
         .andExpect(
             jsonPath(
-                "$.publications[*].title",
-                contains("Confirmed isbn140"))) // publication-service's details
-        .andExpect(jsonPath("$.publications[*].status", contains("CONFIRMED")));
+                "$.publications[*].isbn",
+                contains("isbn140", "unknown-isbn141", "unknown-isbn142")))
+        // publication-service's details of the confirmed one, the client's of the others
+        .andExpect(jsonPath("$.publications[*].title", contains("Confirmed isbn140", "T", "T")))
+        .andExpect(
+            jsonPath(
+                "$.publications[*].status", contains("CONFIRMED", "REJECTED", "REJECTED")));
     assertThat(outboxPayloads(isni)).hasSize(1); // only the create: the reply publishes nothing
     assertThat(replyRows(isni)).isEmpty(); // and isn't answered
     assertThat(
             rows(
-                "select count(*) from bm_aud.author_publication_aud where revtype = 2 and id in "
-                    + "(select id from bm_aud.author_publication_aud where author_id = ?)",
+                "select count(*) from bm_aud.author_publication_aud where revtype = 1 and status ="
+                    + " 'REJECTED' and author_id = ?",
                 idOf(isni)))
-        .isEqualTo(2L);
+        .isEqualTo(2L); // the status changes are audited
   }
 
   @Test

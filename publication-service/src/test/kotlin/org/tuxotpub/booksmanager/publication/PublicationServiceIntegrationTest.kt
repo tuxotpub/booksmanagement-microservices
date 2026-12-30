@@ -15,6 +15,7 @@ import org.hamcrest.Matchers.containsString
 import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.everyItem
 import org.hamcrest.Matchers.greaterThanOrEqualTo
+import org.hamcrest.Matchers.hasItem
 import org.hamcrest.Matchers.hasSize
 import org.hamcrest.Matchers.not
 import org.junit.jupiter.api.BeforeEach
@@ -473,23 +474,29 @@ class PublicationServiceIntegrationTest {
     fun rejectedAuthorsAreCompensated() {
         val isbn = createPublication("saga-isbn", isni(7), isni(8), isni(9))
 
-        // author-service doesn't know 8 and 9: compensating transaction removes them (redelivery is a no-op)
+        // author-service doesn't know 8 and 9: the compensation marks them as rejected (redelivery is a no-op)
         val rejection = """{"isbn":"$isbn","rejectedIsnis":["${isni(8)}","${isni(9)}"]}"""
         authorReply("PublicationAuthorsRejected", isbn, rejection)
         authorReply("PublicationAuthorsRejected", isbn, rejection)
 
         mockMvc.perform(get("/api/books/$isbn"))
-            .andExpect(jsonPath("$.authors[*].isni", contains(isni(7))))
+            .andExpect(jsonPath("$.authors[*].isni", contains(isni(7), isni(8), isni(9))))
+            .andExpect(jsonPath("$.authors[*].status", contains("PENDING", "REJECTED", "REJECTED")))
+        // not a publication of the unknown author, but still of the others
+        mockMvc.perform(get("/api/books/author/${isni(8)}"))
+            .andExpect(jsonPath("$.content[*].isbn", not(hasItem(isbn))))
+        mockMvc.perform(get("/api/books/author/${isni(7)}"))
+            .andExpect(jsonPath("$.content[*].isbn", hasItem(isbn)))
         // only the create: compensation publishes nothing
         assertThat(outboxPayloads(isbn)).hasSize(1)
         assertThat(replyRows(isbn)).isEmpty()
         assertThat(
             rows(
-                "select count(*) from bm_aud.publication_author_aud where revtype = 2 and id in " +
-                    "(select id from bm_aud.publication_author_aud where publication_id = ?)",
+                "select count(*) from bm_aud.publication_author_aud " +
+                    "where revtype = 1 and status = 'REJECTED' and publication_id = ?",
                 idOf(isbn)
             )
-        ).isEqualTo(2L)
+        ).isEqualTo(2L) // the status changes are audited
     }
 
     @Test

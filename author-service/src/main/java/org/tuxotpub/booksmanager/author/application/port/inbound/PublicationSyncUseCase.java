@@ -22,9 +22,9 @@ public interface PublicationSyncUseCase {
    * authors (added ones as confirmed) and refresh its details on the authors {@code
    * keptAuthorIsnis}. Replies with {@code PublicationAuthorsConfirmed} (with their details) for the
    * added authors that exist and {@code PublicationAuthorsRejected} for those that don't; removed
-   * or kept authors that don't exist are skipped. An author whose last publication is removed (e.g.
-   * it was deleted) is deleted. Idempotent. Publishes no {@code AuthorPublicationsChanged} (that
-   * would echo the change back).
+   * or kept authors that don't exist are skipped. An author whose last linked publication is
+   * removed (e.g. it was deleted) is deleted, even if rejected references remain. Idempotent.
+   * Publishes no {@code AuthorPublicationsChanged} (that would echo the change back).
    */
   void onPublicationAuthorsChanged(
       PublicationReference publication,
@@ -40,8 +40,8 @@ public interface PublicationSyncUseCase {
 
   /**
    * Saga compensation: publication-service rejected {@code rejectedIsbns} (they don't exist there),
-   * so remove them from author {@code authorIsni} if still pending. Idempotent; publishes nothing
-   * (the other side never linked them).
+   * so mark them as rejected on author {@code authorIsni} if still pending. Idempotent; publishes
+   * nothing (the other side never linked them).
    */
   void onAuthorPublicationsRejected(Isni authorIsni, Set<Isbn> rejectedIsbns);
 }

@@ -40,13 +40,18 @@ public final class PublicationReference {
   private final LocalDate releaseDate;
   private final String type;
 
-  /** Whether publication-service confirmed the link; pending until it says so. */
+  /** Whether publication-service confirmed or rejected the link; pending until it says so. */
   @Builder.Default
   private final ReferenceStatus status = ReferenceStatus.PENDING;
 
-  /** Whether publication-service hasn't confirmed the link yet. */
+  /** Whether publication-service has neither confirmed nor rejected the link yet. */
   public boolean isPending() {
     return status == ReferenceStatus.PENDING;
+  }
+
+  /** Whether publication-service rejected the link (it doesn't know the publication). */
+  public boolean isRejected() {
+    return status == ReferenceStatus.REJECTED;
   }
 
   /** A copy that awaits publication-service's confirmation. */
@@ -57,6 +62,11 @@ public final class PublicationReference {
   /** A copy that publication-service confirmed. */
   public PublicationReference confirmed() {
     return withStatus(ReferenceStatus.CONFIRMED);
+  }
+
+  /** A copy that publication-service rejected. */
+  public PublicationReference rejected() {
+    return withStatus(ReferenceStatus.REJECTED);
   }
 
   /**

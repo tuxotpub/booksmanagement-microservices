@@ -29,6 +29,17 @@ describe('AuthorDetail', () => {
     expect(calls).toHaveLength(2);
   });
 
+  it('shows a rejected publication without a link to its page', async () => {
+    const rejected = { ...ADA, publications: [{ ...ADA.publications[0]!, status: 'REJECTED' }] };
+    mockFetch({ 'GET /api/authors/0001': { body: rejected } });
+    renderApp('/authors/0001');
+
+    expect(await screen.findByText('rejected')).toHaveClass('status-rejected');
+    expect(screen.getByText('Notes')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Notes' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Refresh' })).not.toBeInTheDocument();
+  });
+
   it('says that an unknown author does not exist', async () => {
     mockFetch({});
     renderApp('/authors/nobody');

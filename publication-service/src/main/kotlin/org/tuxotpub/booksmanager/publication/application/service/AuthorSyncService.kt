@@ -16,9 +16,9 @@ import org.tuxotpub.booksmanager.publication.domain.Publication
 /**
  * Publication side of the reference saga: applies author-service's reference changes and its authors' details
  * (replying with a confirmation, with the publications' details, for the linked publications and a rejection for
- * unknown ones), confirms this service's pending references that author-service linked and compensates those it
- * rejected. A publication that loses its last author (pending or confirmed) is deleted: no publication remains without
- * authors. Never publishes a `PublicationAuthorsChanged`, so nothing echoes back.
+ * unknown ones), confirms this service's pending references that author-service linked and marks those it
+ * rejected. A publication that loses its last linked author (pending or confirmed, rejected ones don't count) is
+ * deleted. Never publishes a `PublicationAuthorsChanged`, so nothing echoes back.
  */
 @Service
 @Transactional
@@ -52,8 +52,8 @@ class AuthorSyncService(
             when {
                 synced.hasSameStateAs(publication) -> Unit
 
-                synced.authors.isEmpty() -> {
-                    // no publication without authors: it was the last one
+                publication.hasLinkedAuthors && !synced.hasLinkedAuthors -> {
+                    // no publication without linked authors: it was the last one
                     publicationRepository.deleteByIsbn(isbn)
                     log.info("Deleted publication {}: its last author {} was removed", isbn, isni)
                 }
@@ -85,7 +85,7 @@ class AuthorSyncService(
         val compensated = publication.rejectAuthors(rejectedIsnis)
         if (!compensated.hasSameStateAs(publication)) {
             log.info(
-                "Compensating publication {}: removing rejected pending references {}",
+                "Compensating publication {}: marking pending references {} as rejected",
                 isbn,
                 rejectedIsnis
             )

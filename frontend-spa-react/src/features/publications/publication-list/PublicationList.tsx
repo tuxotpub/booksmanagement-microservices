@@ -16,7 +16,7 @@ import TableRow from '@mui/material/TableRow';
 import { useState } from 'react';
 import { Link } from 'react-router';
 
-import { DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS, PendingBadge, useCanEdit, type PageRequest } from '../../../shared';
+import { DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS, StatusCountBadge, useCanEdit, type PageRequest } from '../../../shared';
 import { publicationLink, type Publication } from '../data/publication';
 import { usePublicationPage, useDeletePublication } from '../data/publication-queries';
 
@@ -28,6 +28,7 @@ export interface PublicationRow {
   readonly type: string;
   readonly authorCount: number;
   readonly pendingCount: number;
+  readonly rejectedCount: number;
   readonly link: string;
   readonly editLink: string;
 }
@@ -104,7 +105,8 @@ export default function PublicationList() {
                 <TableCell>{row.type}</TableCell>
                 <TableCell>
                   {row.authorCount}
-                  <PendingBadge count={row.pendingCount} />
+                  <StatusCountBadge status="PENDING" count={row.pendingCount} />
+                  <StatusCountBadge status="REJECTED" count={row.rejectedCount} />
                 </TableCell>
                 <TableCell className="row-actions">
                   <IconButton aria-label="View" component={Link} to={row.link}>
@@ -165,6 +167,7 @@ function toRow(publication: Publication): PublicationRow {
     type: publication.type ?? '',
     authorCount: authors.length,
     pendingCount: authors.filter((ref) => ref.status === 'PENDING').length,
+    rejectedCount: authors.filter((ref) => ref.status === 'REJECTED').length,
     link: publicationLink(isbn),
     editLink: publicationLink(isbn, 'edit'),
   };

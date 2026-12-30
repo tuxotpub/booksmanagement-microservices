@@ -52,6 +52,14 @@ describe('PublicationDetail', () => {
     user = LIBRARIAN;
   });
 
+  it('should show a rejected author without a link to its page', async () => {
+    await setup(req => req.flush({ ...publication, authors: [{ isni: SECOND, name: 'Second', surname: 'S', email: 's@test.com', status: 'REJECTED' }] }));
+    expect(element().querySelector('.references .status-rejected')?.textContent).toBe('rejected');
+    expect(element().querySelector('.references')?.textContent).toContain('Second S');
+    expect(element().querySelector('.references a')).toBeNull();
+    expect(text()).not.toContain('Pending links');
+  });
+
   describe('with a publication', () => {
     beforeEach(() => setup(req => req.flush(publication)));
 

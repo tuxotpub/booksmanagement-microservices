@@ -8,7 +8,7 @@ import java.util.Set;
 /**
  * Saga reply (compensation request) to publication-service: publication {@code publicationIsbn}
  * added references to {@code authorIsnis}, but these authors don't exist here, so the links were
- * not made. publication-service compensates by removing them from the publication.
+ * not made. publication-service compensates by marking its references as rejected.
  */
 public record PublicationAuthorsRejected(Isbn publicationIsbn, Set<Isni> authorIsnis) {
 

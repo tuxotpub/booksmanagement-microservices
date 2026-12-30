@@ -66,7 +66,7 @@ round. This keeps the services independent: you can change or restart one withou
 The downside: when you link an author to a book, **both** services must learn about it. Both tell each other through
 Kafka messages (if Kafka or the other service is down, the messages wait in the *outbox* and are sent later). That's why a new link first shows the
 status **PENDING** (waiting) and, a moment later, **CONFIRMED**. If the other side says "this book doesn't exist",
-the link is removed again.
+the link becomes **REJECTED**; edit the author to remove it.
 
 ---
 

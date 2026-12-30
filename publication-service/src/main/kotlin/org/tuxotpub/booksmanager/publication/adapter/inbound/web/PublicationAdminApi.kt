@@ -36,7 +36,7 @@ interface PublicationAdminApi {
     @Operation(
         summary = "Create a publication",
         description = "The ISBN is required and must not be used yet. " +
-            "New author references are PENDING until the author service confirms them."
+            "New author references are PENDING until the author service confirms or rejects them."
     )
     @PostMapping
     fun save(@Valid @RequestBody publication: PublicationDto): PublicationDto

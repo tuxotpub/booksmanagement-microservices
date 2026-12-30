@@ -11,6 +11,7 @@ const ADA = {
   publications: [
     { isbn: '1', title: 'Notes', status: 'CONFIRMED' },
     { isbn: '2', title: 'Other', status: 'PENDING' },
+    { isbn: '3', title: 'Unknown', status: 'REJECTED' },
   ],
 };
 
@@ -22,6 +23,7 @@ describe('AuthorList', () => {
     const row = (await screen.findByRole('link', { name: 'Ada' })).closest('tr')!;
     expect(within(row).getByText('0001')).toBeInTheDocument();
     expect(within(row).getByText('1 pending')).toBeInTheDocument();
+    expect(within(row).getByText('1 rejected')).toBeInTheDocument();
     expect(within(row).getByRole('link', { name: 'View' })).toHaveAttribute('href', '/authors/0001');
     expect(screen.queryByRole('link', { name: 'New author' })).not.toBeInTheDocument();
     expect(within(row).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();

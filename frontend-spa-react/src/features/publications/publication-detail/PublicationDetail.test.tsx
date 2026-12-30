@@ -28,6 +28,17 @@ describe('PublicationDetail', () => {
     expect(screen.getByRole('link', { name: 'Edit' })).toHaveAttribute('href', '/publications/1/edit');
   });
 
+  it('shows a rejected author without a link to its page', async () => {
+    const rejected = { ...BOOK, authors: [{ ...BOOK.authors[0]!, status: 'REJECTED' }] };
+    mockFetch({ 'GET /api/books/1': { body: rejected } });
+    renderApp('/publications/1');
+
+    expect(await screen.findByText('rejected')).toHaveAttribute('title', expect.stringContaining('Rejected'));
+    expect(screen.getByText('Ada Lovelace')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Ada Lovelace' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Refresh' })).not.toBeInTheDocument();
+  });
+
   it('distinguishes an unknown publication from a failed load', async () => {
     mockFetch({ 'GET /api/books/2': { status: 500 } });
     const { unmount } = renderApp('/publications/1');

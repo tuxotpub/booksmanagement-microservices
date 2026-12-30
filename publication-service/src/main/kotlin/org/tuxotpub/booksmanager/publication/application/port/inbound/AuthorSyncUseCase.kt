@@ -20,7 +20,8 @@ interface AuthorSyncUseCase {
      * on the publications [keptIsbns]. Replies with `AuthorPublicationsConfirmed` (with their details) for the added
      * publications that exist and `AuthorPublicationsRejected` for those that don't; removed or kept publications
      * that don't exist are skipped.
-     * A publication whose last author is removed (e.g. its only author was deleted) is deleted.
+     * A publication whose last linked author is removed (e.g. its only author was deleted) is deleted, even if
+     * rejected references remain.
      * Idempotent (a repeated call publishes the same replies). Publishes no `PublicationAuthorsChanged` (that would
      * echo the change back).
      */
@@ -38,8 +39,8 @@ interface AuthorSyncUseCase {
     fun onPublicationAuthorsConfirmed(isbn: Isbn, confirmed: Set<AuthorReference>)
 
     /**
-     * Saga compensation: author-service rejected [rejectedIsnis] (they don't exist there), so remove them from
-     * publication [isbn] if still pending. Idempotent; publishes nothing (the other side never linked them).
+     * Saga compensation: author-service rejected [rejectedIsnis] (they don't exist there), so mark them as
+     * rejected on publication [isbn] if still pending. Idempotent; publishes nothing (the other side never linked them).
      */
     fun onPublicationAuthorsRejected(isbn: Isbn, rejectedIsnis: Set<Isni>)
 }

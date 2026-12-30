@@ -19,7 +19,7 @@ export interface AuthorItem {
   readonly label: string;
   readonly status: ReferenceStatus;
   readonly hint: string;
-  /** The author's page in the authors micro-frontend. */
+  /** The author's page in the authors micro-frontend. Not shown for a rejected reference (no such page). */
   readonly link: string[];
 }
 

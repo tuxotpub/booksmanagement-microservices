@@ -26,7 +26,7 @@ export interface AuthorItem {
   readonly isni: string;
   readonly label: string;
   readonly status: ReferenceStatus;
-  /** The author's page in the authors feature. */
+  /** The author's page in the authors feature. Not shown for a rejected reference (no such page). */
   readonly link: string;
 }
 
@@ -117,7 +117,7 @@ export default function PublicationDetail() {
 
           {hasPending && (
             <p className="pending-note muted">
-              Pending links are confirmed asynchronously by the author service (or removed if the author does not
+              Pending links are confirmed asynchronously by the author service (or rejected if the author does not
               exist).
             </p>
           )}
@@ -125,7 +125,7 @@ export default function PublicationDetail() {
           <ul className="references">
             {items.map((item) => (
               <li key={item.isni}>
-                <Link to={item.link}>{item.label}</Link>
+                {item.status === 'REJECTED' ? <span>{item.label}</span> : <Link to={item.link}>{item.label}</Link>}
                 <ReferenceStatusBadge status={item.status} />
               </li>
             ))}

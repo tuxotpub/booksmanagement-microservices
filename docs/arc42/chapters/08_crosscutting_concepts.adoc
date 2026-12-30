@@ -6,7 +6,7 @@
 * Two aggregates, *Author* and *Publication*, each owned by one service. The n:m relation is stored twice: each
   service keeps the other side's *public key* (`publication_isbn`, `author_isni`) and a read-only copy of its
   details in its own child table (`author_publication`, `publication_author`) with a `status`
-  (`PENDING`/`CONFIRMED`).
+  (`PENDING`/`CONFIRMED`/`REJECTED`).
 * Public keys only: DTOs, URLs, Kafka messages and outbox rows carry the ISNI / ISBN, never the database id. Both
   keys are required and immutable.
 * The aggregates `Author` and `Publication`, and the reference entities inside them (`PublicationReference`,
@@ -40,7 +40,7 @@ author-service, publication-service mirrors them:
 | Entity
 | `PublicationReference` (`AuthorReference`)
 | Lives only inside its aggregate root. Has an identity (the ISBN) and a state that changes: `PENDING` →
-  `CONFIRMED`, new details. Equal by its key, so an aggregate holds each only once.
+  `CONFIRMED` or `REJECTED`, new details. Equal by its key, so an aggregate holds each only once.
 
 | Value object
 | `Isni`, `Isbn`

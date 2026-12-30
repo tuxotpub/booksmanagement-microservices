@@ -37,7 +37,8 @@ class PublicationReferenceTest {
                 publication("a", "t", "x", DATE, "book"),
                 publication("a", "t", "d", null, "book"),
                 publication("a", "t", "d", DATE, "x"),
-                reference.pending()))
+                reference.pending(),
+                reference.rejected()))
         .noneMatch(reference::hasSameStateAs);
   }
 

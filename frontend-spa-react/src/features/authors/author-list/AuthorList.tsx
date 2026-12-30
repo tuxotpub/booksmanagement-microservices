@@ -16,7 +16,7 @@ import TableRow from '@mui/material/TableRow';
 import { useState } from 'react';
 import { Link } from 'react-router';
 
-import { DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS, PendingBadge, useCanEdit, type PageRequest } from '../../../shared';
+import { DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS, StatusCountBadge, useCanEdit, type PageRequest } from '../../../shared';
 import { authorLink, type Author } from '../data/author';
 import { useAuthorPage, useDeleteAuthor } from '../data/author-queries';
 
@@ -28,6 +28,7 @@ export interface AuthorRow {
   readonly email: string;
   readonly publicationCount: number;
   readonly pendingCount: number;
+  readonly rejectedCount: number;
   readonly link: string;
   readonly editLink: string;
 }
@@ -104,7 +105,8 @@ export default function AuthorList() {
                 <TableCell>{row.email}</TableCell>
                 <TableCell>
                   {row.publicationCount}
-                  <PendingBadge count={row.pendingCount} />
+                  <StatusCountBadge status="PENDING" count={row.pendingCount} />
+                  <StatusCountBadge status="REJECTED" count={row.rejectedCount} />
                 </TableCell>
                 <TableCell className="row-actions">
                   <IconButton aria-label="View" component={Link} to={row.link}>
@@ -165,6 +167,7 @@ function toRow(author: Author): AuthorRow {
     email: author.email ?? '',
     publicationCount: publications.length,
     pendingCount: publications.filter((ref) => ref.status === 'PENDING').length,
+    rejectedCount: publications.filter((ref) => ref.status === 'REJECTED').length,
     link: authorLink(isni),
     editLink: authorLink(isni, 'edit'),
   };

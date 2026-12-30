@@ -24,6 +24,7 @@ import org.tuxotpub.booksmanager.publication.domain.authors
 import org.tuxotpub.booksmanager.publication.domain.copy
 import org.tuxotpub.booksmanager.publication.domain.publicationOf
 import org.tuxotpub.booksmanager.publication.domain.sameState
+import org.tuxotpub.booksmanager.publication.domain.withRejected
 
 @ExtendWith(MockitoExtension::class)
 class AuthorSyncServiceTest {
@@ -231,7 +232,29 @@ class AuthorSyncServiceTest {
 
         syncService.onPublicationAuthorsRejected(Isbn("p1"), isnis(7, 8, 99))
 
-        verify(publicationRepository).save(sameState(publication(1, 3)))
+        val compensated = publication(1, 3, 7, 8).withRejected(isnis(7, 8))
+        verify(publicationRepository).save(sameState(compensated))
+    }
+
+    @Test
+    fun rejectedAuthorsDontKeepAPublicationThatLosesItsLastLinkedOne() {
+        whenever(publicationRepository.findByIsbn(Isbn("p1")))
+            .thenReturn(publication(1, 3, 9).withRejected(isnis(3)))
+
+        syncService.onAuthorPublicationsChanged(i9, emptySet(), removedIsbns = isbns(1))
+
+        verify(publicationRepository).deleteByIsbn(Isbn("p1"))
+        verify(publicationRepository, never()).save(any())
+    }
+
+    @Test
+    fun ownRejectedReferenceIsConfirmedByTheOtherSidesLink() {
+        whenever(publicationRepository.findByIsbn(Isbn("p1")))
+            .thenReturn(publication(1, 9).withRejected(isnis(9)))
+
+        syncService.onAuthorPublicationsChanged(i9, isbns(1), emptySet())
+
+        verify(publicationRepository).save(sameState(publication(1, 9)))
     }
 
     @Test

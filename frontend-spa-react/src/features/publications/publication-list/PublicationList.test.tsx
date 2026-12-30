@@ -9,7 +9,10 @@ const BOOK = {
   description: null,
   releaseDate: '01.02.1843',
   type: 'Paper',
-  authors: [{ isni: 'A', name: 'Ada', surname: 'L', email: 'a@b', status: 'PENDING' }],
+  authors: [
+    { isni: 'A', name: 'Ada', surname: 'L', email: 'a@b', status: 'PENDING' },
+    { isni: 'B', name: 'Bob', surname: 'M', email: 'b@b', status: 'REJECTED' },
+  ],
 };
 
 describe('PublicationList', () => {
@@ -33,6 +36,7 @@ describe('PublicationList', () => {
     const row = (await screen.findByRole('link', { name: 'Book 0' })).closest('tr')!;
     expect(within(row).getByText('01.02.1843')).toBeInTheDocument();
     expect(within(row).getByText('1 pending')).toBeInTheDocument();
+    expect(within(row).getByText('1 rejected')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'New publication' })).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Go to next page' }));

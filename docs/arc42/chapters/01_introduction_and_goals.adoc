@@ -26,7 +26,7 @@ small so that the architecture, the patterns and their trade-offs are the subjec
 | ID | Requirement
 | F-1 | Browse authors and publications without signing in.
 | F-2 | Librarians create, change and delete authors and publications.
-| F-3 | Link authors and publications (n:m). The link is visible on both sides and its state (`PENDING`/`CONFIRMED`) is shown.
+| F-3 | Link authors and publications (n:m). The link is visible on both sides and its state (`PENDING`/`CONFIRMED`/`REJECTED`) is shown.
 | F-4 | Only one role: `librarian`. Signing in is only needed to change data; authors are data, not users.
 | F-5 | Every change is audited (who/when/what, via revision tables).
 |===

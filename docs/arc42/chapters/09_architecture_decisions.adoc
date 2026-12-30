@@ -22,6 +22,8 @@ Since ADR-12 this applies to the changes of both services; saga replies use a se
 
 == ADR-3: Choreographed saga with pending state instead of synchronous validation
 
+NOTE: What a rejection does is superseded by <<adr-17>>: the reference is marked, not removed.
+
 Context:: A client may reference keys the other service does not know (or not yet).
 Decision:: References added by clients start `PENDING`; the other side confirms or rejects; rejections remove only
 still-pending references. No orchestrator, no correlation id, no timeout.
@@ -215,3 +217,14 @@ Alternatives:: A proxy such as Pgpool-II (one more component, and it doesn't kno
 use cases would have to know about the replica); synchronous replication (no lag, but every write waits for the replica).
 Consequences:: Anonymous lists can be slightly outdated. Requests using the replica at the moment it fails can fail. After a long outage it has to copy
 the primary again. It isn't a standby: a failed primary is not replaced.
+
+[[adr-17]]
+== ADR-17: Rejected references stay visible as `REJECTED`
+
+Context:: A rejected reference was removed (<<adr-3>>), so the user saw a pending link disappear without a reason.
+Decision:: The compensation marks a still-pending reference as `REJECTED`. It stays until a client removes it or the other side
+links it after all. It links nothing: it doesn't keep an author or publication that loses its last linked reference, and the
+publications of an author leave it out.
+Alternatives:: Comparing the lists before and after a refresh in the UI (the information is lost when the page is left, and a removal by
+somebody else looks the same).
+Consequences:: The API has a third `status` value. Rejected references have to be removed by hand.

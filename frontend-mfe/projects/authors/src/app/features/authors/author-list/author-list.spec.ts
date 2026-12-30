@@ -25,7 +25,7 @@ describe('AuthorList', () => {
 
   const authors: Author[] = [
     { isni: ANN, name: 'Ann', surname: 'A', email: 'ann@test.com', publications: null },
-    { isni: BOB, name: 'Bob', surname: 'B', email: null, publications: [{ isbn: 'isbn-1', title: 'T1', status: 'PENDING' }, { isbn: 'isbn-2', title: 'T2', status: 'CONFIRMED' }] },
+    { isni: BOB, name: 'Bob', surname: 'B', email: null, publications: [{ isbn: 'isbn-1', title: 'T1', status: 'PENDING' }, { isbn: 'isbn-2', title: 'T2', status: 'CONFIRMED' }, { isbn: 'isbn-3', title: 'T3', status: 'REJECTED' }] },
     { isni: NAMELESS, name: null, surname: null, email: null, publications: [] }
   ];
 
@@ -68,9 +68,11 @@ describe('AuthorList', () => {
     expect(rows()[2].querySelector('a')?.textContent).toBe(`Author ${NAMELESS}`);
   });
 
-  it('should show how many publication links are pending', () => {
+  it('should show how many publication links are pending or rejected', () => {
     expect(rows()[1].textContent).toContain('1 pending');
+    expect(rows()[1].textContent).toContain('1 rejected');
     expect(rows()[0].textContent).not.toContain('pending');
+    expect(rows()[0].textContent).not.toContain('rejected');
   });
 
   it('should link to the creation page', () => {

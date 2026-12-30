@@ -14,6 +14,7 @@ import org.tuxotpub.booksmanager.publication.application.port.outbound.Publicati
 import org.tuxotpub.booksmanager.publication.domain.Isbn
 import org.tuxotpub.booksmanager.publication.domain.Isni
 import org.tuxotpub.booksmanager.publication.domain.Publication
+import org.tuxotpub.booksmanager.publication.domain.ReferenceStatus
 
 /** Outbound adapter: implements [PublicationRepositoryPort] with JPA. */
 @Component
@@ -41,8 +42,13 @@ class PublicationPersistenceAdapter(
         withReferences(listOf(it)).single()
     }
 
-    override fun findByAuthorIsni(isni: Isni, query: PageQuery): PageResult<Publication> =
-        page(jpaRepository.findByAuthorsAuthorIsni(isni.value, query.toPageable()))
+    override fun findByAuthorIsni(isni: Isni, query: PageQuery): PageResult<Publication> = page(
+        jpaRepository.findByAuthorsAuthorIsniAndAuthorsStatusNot(
+            isni.value,
+            ReferenceStatus.REJECTED,
+            query.toPageable()
+        )
+    )
 
     override fun deleteByIsbn(isbn: Isbn) {
         // the entity itself, not a derived deleteByIsbn: only then Spring Data publishes its events

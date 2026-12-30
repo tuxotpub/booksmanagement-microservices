@@ -13,7 +13,7 @@ import org.tuxotpub.booksmanager.author.domain.ReferenceStatus;
  * confirms it; for a kept reference they are ignored.
  *
  * @param status response only (accepted but ignored on input): PENDING until publication-service
- *     confirmed the reference
+ *     confirmed (CONFIRMED) or rejected (REJECTED, unknown there) the reference
  */
 public record PublicationRefDto(
     @NotBlank @Size(max = AuthorDto.MAX_LENGTH) String isbn,

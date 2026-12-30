@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 import static org.tuxotpub.booksmanager.author.domain.TestAuthors.sameState;
 import static org.tuxotpub.booksmanager.author.domain.TestAuthors.withPending;
+import static org.tuxotpub.booksmanager.author.domain.TestAuthors.withRejected;
 import static org.tuxotpub.booksmanager.author.domain.TestPublications.publication;
 
 import java.util.Arrays;
@@ -230,8 +231,29 @@ class PublicationSyncServiceTest {
 
     syncService.onAuthorPublicationsRejected(new Isni("i1"), isbns(7, 8, 99));
 
-    verify(authorRepository).save(sameState(author(1, 3)));
+    verify(authorRepository).save(sameState(withRejected(author(1, 3, 7, 8), "p7", "p8")));
     verifyNoInteractions(eventPublisher);
+  }
+
+  @Test
+  void rejectedPublicationsDontKeepAnAuthorWhoLosesTheirLastLinkedOne() {
+    when(authorRepository.findByIsni(new Isni("i1")))
+        .thenReturn(stored(withRejected(author(1, 3, 9), "p3")));
+
+    syncService.onPublicationAuthorsChanged(P9, Set.of(), isnis(1), Set.of());
+
+    verify(authorRepository).deleteByIsni(new Isni("i1"));
+    verify(authorRepository, never()).save(any());
+  }
+
+  @Test
+  void ownRejectedReferenceIsConfirmedByTheOtherSidesLink() {
+    when(authorRepository.findByIsni(new Isni("i1")))
+        .thenReturn(stored(withRejected(author(1, 9), "p9")));
+
+    syncService.onPublicationAuthorsChanged(P9, isnis(1), Set.of(), Set.of());
+
+    verify(authorRepository).save(sameState(author(1, 9)));
   }
 
   @Test

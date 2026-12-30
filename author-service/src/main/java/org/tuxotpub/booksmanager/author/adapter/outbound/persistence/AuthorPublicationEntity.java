@@ -85,7 +85,7 @@ public class AuthorPublicationEntity {
   @Size(max = AuthorEntity.MAX_LENGTH)
   private String type;
 
-  /** Saga state: PENDING until publication-service confirmed the link. */
+  /** Saga state: PENDING until publication-service confirmed or rejected the link. */
   @Enumerated(EnumType.STRING)
   @Column(name = "status", nullable = false, length = 16)
   private ReferenceStatus status = ReferenceStatus.CONFIRMED;

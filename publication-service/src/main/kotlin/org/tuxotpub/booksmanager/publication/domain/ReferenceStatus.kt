@@ -6,5 +6,8 @@ enum class ReferenceStatus {
     PENDING,
 
     /** The other service confirmed (or itself created) the link. */
-    CONFIRMED
+    CONFIRMED,
+
+    /** The other service doesn't know the referenced aggregate: no link was made. */
+    REJECTED
 }

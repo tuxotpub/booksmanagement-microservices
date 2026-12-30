@@ -28,7 +28,7 @@ export interface PublicationItem {
   /** `dd.MM.yyyy`, if known. */
   readonly releaseDate: string | null;
   readonly status: ReferenceStatus;
-  /** The publication's page in the publications feature. */
+  /** The publication's page in the publications feature. Not shown for a rejected reference (no such page). */
   readonly link: string;
 }
 
@@ -118,7 +118,7 @@ export default function AuthorDetail() {
 
           {hasPending && (
             <p className="pending-note muted">
-              Pending links are confirmed asynchronously by the publication service (or removed if the publication does
+              Pending links are confirmed asynchronously by the publication service (or rejected if the publication does
               not exist).
             </p>
           )}
@@ -126,7 +126,7 @@ export default function AuthorDetail() {
           <ul className="references">
             {items.map((item) => (
               <li key={item.isbn}>
-                <Link to={item.link}>{item.label}</Link>
+                {item.status === 'REJECTED' ? <span>{item.label}</span> : <Link to={item.link}>{item.label}</Link>}
                 {item.releaseDate && <span className="muted release-date">{item.releaseDate}</span>}
                 <ReferenceStatusBadge status={item.status} />
               </li>

@@ -8,4 +8,4 @@ export * from './reference-status';
 export * from './save-errors';
 export * from './validation';
 export { LibrarianOnly } from './LibrarianOnly';
-export { ReferenceStatusBadge, PendingBadge } from './StatusBadge';
+export { ReferenceStatusBadge, StatusCountBadge } from './StatusBadge';

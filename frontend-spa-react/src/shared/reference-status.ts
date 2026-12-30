@@ -1,12 +1,16 @@
 /**
  * State of a reference to an aggregate of the other service (saga): PENDING until the other service
- * confirmed that the referenced aggregate exists; unknown references are removed by the backend.
+ * answers, then CONFIRMED, or REJECTED if it does not know the referenced aggregate.
  */
-export type ReferenceStatus = 'PENDING' | 'CONFIRMED';
+export type ReferenceStatus = 'PENDING' | 'CONFIRMED' | 'REJECTED';
+
+const HINTS: Record<ReferenceStatus, string> = {
+  PENDING: 'Waiting for the other service to confirm the link; it is rejected if the target does not exist.',
+  CONFIRMED: 'Confirmed by the other service.',
+  REJECTED: 'Rejected by the other service: it does not know the target.',
+};
 
 /** Tooltip explaining a reference status. */
 export function referenceStatusHint(status: ReferenceStatus | null | undefined): string {
-  return status === 'PENDING'
-    ? 'Waiting for the other service to confirm the link; it is removed if the target does not exist.'
-    : 'Confirmed by the other service.';
+  return HINTS[status ?? 'CONFIRMED'];
 }

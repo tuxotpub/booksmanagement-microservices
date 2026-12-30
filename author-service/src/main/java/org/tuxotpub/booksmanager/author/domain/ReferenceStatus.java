@@ -8,4 +8,7 @@ public enum ReferenceStatus {
 
   /** The other service confirmed (or itself created) the link. */
   CONFIRMED,
+
+  /** The other service doesn't know the referenced aggregate: no link was made. */
+  REJECTED,
 }

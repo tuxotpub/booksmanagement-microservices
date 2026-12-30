@@ -24,7 +24,7 @@ describe('PublicationList', () => {
 
   const publications: Publication[] = [
     { isbn: 'i1', title: 'Ann', description: null, releaseDate: '01.07.2016', type: 'Book', authors: null },
-    { isbn: 'i2', title: 'Bob', description: null, releaseDate: null, type: null, authors: [{ isni: ANN, name: 'Ann', surname: 'A', email: 'a@test.com', status: 'PENDING' }, { isni: BOB, name: 'Bob', surname: 'B', email: 'b@test.com', status: 'CONFIRMED' }] },
+    { isbn: 'i2', title: 'Bob', description: null, releaseDate: null, type: null, authors: [{ isni: ANN, name: 'Ann', surname: 'A', email: 'a@test.com', status: 'PENDING' }, { isni: BOB, name: 'Bob', surname: 'B', email: 'b@test.com', status: 'CONFIRMED' }, { isni: '0000000121000032', name: 'Cid', surname: 'C', email: 'c@test.com', status: 'REJECTED' }] },
     { isbn: 'i3', title: null, description: null, releaseDate: null, type: null, authors: [] }
   ];
 
@@ -66,9 +66,11 @@ describe('PublicationList', () => {
     expect(rows()[2].querySelector('a')?.textContent).toBe('Publication i3');
   });
 
-  it('should show how many author links are pending', () => {
+  it('should show how many author links are pending or rejected', () => {
     expect(rows()[1].textContent).toContain('1 pending');
+    expect(rows()[1].textContent).toContain('1 rejected');
     expect(rows()[0].textContent).not.toContain('pending');
+    expect(rows()[0].textContent).not.toContain('rejected');
   });
 
   it('should link to the creation page', () => {

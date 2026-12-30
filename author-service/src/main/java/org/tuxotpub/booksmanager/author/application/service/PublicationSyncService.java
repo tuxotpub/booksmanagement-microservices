@@ -21,9 +21,9 @@ import org.tuxotpub.booksmanager.author.domain.PublicationReference;
  * Author side of the reference saga: applies publication-service's reference changes and its
  * publications' details (replying with a confirmation, with the authors' details, for the linked
  * authors and a rejection for unknown ones), confirms this service's pending references that
- * publication-service linked and compensates those it rejected. An author who loses their last
- * publication (pending or confirmed) is deleted: no author remains without publications. Never
- * publishes an {@code AuthorPublicationsChanged}, so nothing echoes back.
+ * publication-service linked and marks those it rejected. An author who loses their last linked
+ * publication (pending or confirmed, rejected ones don't count) is deleted. Never publishes an
+ * {@code AuthorPublicationsChanged}, so nothing echoes back.
  */
 @Slf4j
 @Service
@@ -67,8 +67,8 @@ public class PublicationSyncService implements PublicationSyncUseCase {
       if (synced.hasSameStateAs(author)) {
         continue;
       }
-      if (synced.publications().isEmpty()) {
-        // no author without publications: it was the last one
+      if (author.hasLinkedPublications() && !synced.hasLinkedPublications()) {
+        // no author without linked publications: it was the last one
         authorRepository.deleteByIsni(isni);
         log.info("Deleted author {}: its last publication {} was removed", isni, isbn);
       } else {
@@ -105,7 +105,7 @@ public class PublicationSyncService implements PublicationSyncUseCase {
           Author compensated = author.rejectPublications(rejectedIsbns);
           if (!compensated.hasSameStateAs(author)) {
             log.info(
-                "Compensating author {}: removing rejected pending references {}",
+                "Compensating author {}: marking pending references {} as rejected",
                 authorIsni,
                 rejectedIsbns);
             authorRepository.save(compensated);

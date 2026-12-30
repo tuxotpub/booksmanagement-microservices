@@ -108,10 +108,32 @@ class AuthorTest {
             ReferenceStatus.CONFIRMED, ReferenceStatus.PENDING, ReferenceStatus.PENDING);
     assertThat(pendingIsbns(x.confirmPublications(publications("b", "z"))))
         .containsExactly("c");
-    // only pending references are compensated: a is confirmed and stays
-    assertThat(x.rejectPublications(isbns("a", "c")))
+    // only pending references are compensated: a stays confirmed
+    Author rejected = x.rejectPublications(isbns("a", "c"));
+    assertThat(rejected.publications())
+        .extracting(PublicationReference::status)
+        .containsExactly(
+            ReferenceStatus.CONFIRMED, ReferenceStatus.PENDING, ReferenceStatus.REJECTED);
+    assertThat(rejected.rejectPublications(isbns("a", "c")).hasSameStateAs(rejected)).isTrue();
+  }
+
+  @Test
+  void rejectedPublication_isKeptByAnUpdateAndConfirmedByLaterLink() {
+    Author rejected = author(publications("a", "b"), "b").rejectPublications(isbns("b"));
+    assertThat(author(publications("a", "b")).requestedOver(rejected).hasSameStateAs(rejected))
+        .isTrue();
+    assertThat(rejected.addPublication(publication("b")))
         .usingRecursiveComparison()
-        .isEqualTo(author(publications("a", "b"), "b"));
+        .isEqualTo(author(publications("a", "b")));
+  }
+
+  @Test
+  void hasLinkedPublications_ignoresRejectedOnes() {
+    Author pending = author(publications("a"), "a");
+    assertThat(pending.hasLinkedPublications()).isTrue();
+    assertThat(author(publications("a")).hasLinkedPublications()).isTrue();
+    assertThat(pending.rejectPublications(isbns("a")).hasLinkedPublications()).isFalse();
+    assertThat(author(publications()).hasLinkedPublications()).isFalse();
   }
 
   @Test

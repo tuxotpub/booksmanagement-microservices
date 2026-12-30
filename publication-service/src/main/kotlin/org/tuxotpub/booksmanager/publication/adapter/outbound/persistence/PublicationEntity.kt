@@ -121,7 +121,7 @@ class PublicationAuthorEntity() {
     @field:Size(max = MAX_LENGTH)
     var email: String? = null
 
-    /** Saga state: PENDING until author-service confirmed the link. */
+    /** Saga state: PENDING until author-service confirmed or rejected the link. */
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 16)
     var status: ReferenceStatus = ReferenceStatus.CONFIRMED

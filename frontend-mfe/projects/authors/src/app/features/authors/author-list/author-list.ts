@@ -20,6 +20,7 @@ export interface AuthorRow {
   readonly email: string;
   readonly publicationCount: number;
   readonly pendingCount: number;
+  readonly rejectedCount: number;
   readonly link: string[];
   readonly editLink: string[];
 }
@@ -109,6 +110,7 @@ function toRow(author: Author): AuthorRow {
     email: author.email ?? '',
     publicationCount: publications.length,
     pendingCount: publications.filter(ref => ref.status === 'PENDING').length,
+    rejectedCount: publications.filter(ref => ref.status === 'REJECTED').length,
     link: authorLink(isni),
     editLink: authorLink(isni, 'edit')
   };

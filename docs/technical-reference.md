@@ -82,11 +82,11 @@ Every reference a client adds (on create or update) starts as `PENDING` and is s
 
 The other direction is the mirror image: `POST /api/admin/books {authors:[I, Z]}` adds I and Z as `PENDING`
 (`publication.events`), author-service links the publication on I and doesn't know Z, and its replies (`author.replies`)
-confirm I and remove Z.
+confirm I and reject Z.
 
 The life of one reference:
 
-![States of a reference: PENDING, CONFIRMED, removed](images/state-reference-status.svg)
+![States of a reference: PENDING, CONFIRMED, REJECTED, removed](images/state-reference-status.svg)
 
 | Step | author change (`AuthorAdminController`) | publication change (`PublicationAdminController`) |
 |---|---|---|
@@ -99,8 +99,12 @@ The life of one reference:
 - References kept by an update keep their status; only new ones become `PENDING`. Removals take effect immediately
   and need no reply.
 - A reference created on the receiving side (because the other side linked it) is `CONFIRMED` right away.
-- A rejection only removes a reference that is still `PENDING`. Confirmation, rejection and redelivered messages are
-  idempotent, and replies are never answered.
+- A rejection only marks a reference that is still `PENDING` as `REJECTED`. It stays visible (API and UIs) until a client
+  removes it or the other side links it after all (then `CONFIRMED`). To try again, remove it, save, and add it again: an
+  update keeps the status of kept references.
+- A rejected reference links nothing: `GET /api/books/author/{isni}` leaves it out, and an author or publication that loses
+  its last pending or confirmed reference to a removal on the other side is deleted even if rejected ones remain.
+- Confirmation, rejection and redelivered messages are idempotent, and replies are never answered.
 - Status changes are audited by Envers (`status` column in `*_aud`).
 - There is no timeout: a reference stays `PENDING` until its reply arrives (Kafka, the outboxes and the relays deliver
   it once the other service is up again).

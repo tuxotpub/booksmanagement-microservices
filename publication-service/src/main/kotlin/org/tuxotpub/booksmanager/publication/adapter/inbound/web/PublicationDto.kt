@@ -52,6 +52,9 @@ data class AuthorRefDto(
     @field:NotBlank
     @field:Size(max = MAX_LENGTH)
     val email: String? = null,
-    /** Response only (accepted but ignored on input): PENDING until author-service confirmed the reference. */
+    /**
+     * Response only (accepted but ignored on input): PENDING until author-service confirmed (CONFIRMED) or rejected
+     * (REJECTED, unknown there) the reference.
+     */
     val status: ReferenceStatus? = null
 )

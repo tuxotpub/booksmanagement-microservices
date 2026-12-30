@@ -9,7 +9,12 @@ export function ReferenceStatusBadge({ status }: { status: ReferenceStatus }) {
   );
 }
 
-/** "n pending" in a list row. */
-export function PendingBadge({ count }: { count: number }) {
-  return count ? <span className="status status-pending">{count} pending</span> : null;
+/** The number of references in a saga state in a list row ("n pending", "n rejected"); nothing for 0. */
+export function StatusCountBadge({ status, count }: { status: ReferenceStatus; count: number }) {
+  const name = status.toLowerCase();
+  return count ? (
+    <span className={`status status-${name}`}>
+      {count} {name}
+    </span>
+  ) : null;
 }

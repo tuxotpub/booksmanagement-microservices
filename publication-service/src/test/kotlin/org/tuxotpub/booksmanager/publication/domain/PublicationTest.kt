@@ -103,14 +103,31 @@ class PublicationTest {
             ReferenceStatus.PENDING
         )
         assertThat(x.confirmAuthors(authors("b", "z")).pendingAuthorIsnis).containsExactly("c")
-        // only pending references are compensated: a is confirmed and stays
-        assertThat(x.rejectAuthors(isnis("a", "c"))).usingRecursiveComparison().isEqualTo(
-            publicationOf(
-                isbn = "i",
-                authors = authors("a", "b"),
-                pendingAuthorIsnis = isnis("b")
-            )
+        // only pending references are compensated: a stays confirmed
+        val rejected = x.rejectAuthors(isnis("a", "c"))
+        assertThat(rejected.authors.map { it.status }).containsExactly(
+            ReferenceStatus.CONFIRMED,
+            ReferenceStatus.PENDING,
+            ReferenceStatus.REJECTED
         )
+        assertThat(rejected.rejectAuthors(isnis("a", "c")).hasSameStateAs(rejected)).isTrue()
+    }
+
+    @Test
+    fun rejectedAuthor_isKeptByAnUpdateAndConfirmedByLaterLink() {
+        val linked = publicationOf(isbn = "i", authors = authors("a", "b"))
+        val rejected = linked.withRejected(isnis("b"))
+        assertThat(linked.requestedOver(rejected).hasSameStateAs(rejected)).isTrue()
+        assertThat(rejected.addAuthor(author("b")).hasSameStateAs(linked)).isTrue()
+    }
+
+    @Test
+    fun hasLinkedAuthors_ignoresRejectedOnes() {
+        val linked = publicationOf(isbn = "i", authors = authors("a"))
+        assertThat(linked.hasLinkedAuthors).isTrue()
+        assertThat(linked.copy(pendingAuthorIsnis = isnis("a")).hasLinkedAuthors).isTrue()
+        assertThat(linked.withRejected(isnis("a")).hasLinkedAuthors).isFalse()
+        assertThat(publicationOf(isbn = "i").hasLinkedAuthors).isFalse()
     }
 
     @Test

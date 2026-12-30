@@ -18,6 +18,7 @@ package "author-service :: domain (Java; aggregate, entity = class, others = rec
     confirmPublications(publications) : Author
     rejectPublications(isbns) : Author
     requestedOver(current : Author) : Author
+    hasLinkedPublications() : boolean
     hasSameStateAs(other : Author) : boolean
   }
   class "PublicationReference" as APub <<entity>> {
@@ -67,6 +68,7 @@ package "publication-service :: domain (Kotlin; aggregate, entity = class, other
     confirmAuthors(authors) : Publication
     rejectAuthors(isnis) : Publication
     requestedOver(current : Publication) : Publication
+    hasLinkedAuthors : Boolean
     hasSameStateAs(other : Publication) : Boolean
   }
   class "AuthorReference" as PAuth <<entity>> {
@@ -102,6 +104,7 @@ package "publication-service :: domain (Kotlin; aggregate, entity = class, other
 enum ReferenceStatus {
   PENDING
   CONFIRMED
+  REJECTED
 }
 
 Author *-- "*" APub

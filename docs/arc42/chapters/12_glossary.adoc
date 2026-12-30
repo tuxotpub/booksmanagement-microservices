@@ -12,10 +12,10 @@
 | Author | Person who wrote publications (ISNI, name, surname, email); aggregate of author-service. Data only, no login.
 | ISNI / ISBN | Public keys of authors / publications; the only identifiers outside a service (database ids stay inside).
 | Publication | Book (ISBN, title, description, release date, type); aggregate of publication-service. REST paths `/api/books` (catalog), `/api/admin/books` (administration).
-| Reference | Entity inside an aggregate (`PublicationReference`, `AuthorReference`): public key of the other side's aggregate, a read-only copy of its details and a status (`PENDING` / `CONFIRMED`), stored in one's own child table (`author_publication`, `publication_author`).
-| PENDING / CONFIRMED | Status of a reference: added by a client and not yet confirmed by the other service / confirmed.
+| Reference | Entity inside an aggregate (`PublicationReference`, `AuthorReference`): public key of the other side's aggregate, a read-only copy of its details and a status (`PENDING` / `CONFIRMED` / `REJECTED`), stored in one's own child table (`author_publication`, `publication_author`).
+| PENDING / CONFIRMED / REJECTED | Status of a reference: added by a client and not yet answered by the other service / confirmed / rejected (unknown there).
 | Saga | Sequence of local transactions in both services that settles a reference (confirm) or undoes it (compensation).
-| Compensation | Removal of a still-pending reference after the other service rejected it.
+| Compensation | Marking a still-pending reference as `REJECTED` after the other service rejected it.
 | Outbox | Tables `bm.outbox` (changes, written and deleted in the business transaction, published by Debezium) and `bm.reply_outbox` (saga replies, sent to Kafka by the service's `OutboxRelay`).
 | CDC | Change data capture: Debezium reads the PostgreSQL WAL.
 | DLT | Dead-letter topic `<topic>.DLT` for events that failed after retries.
