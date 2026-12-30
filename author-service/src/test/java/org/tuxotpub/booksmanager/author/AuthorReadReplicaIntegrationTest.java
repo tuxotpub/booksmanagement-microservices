@@ -25,11 +25,8 @@ import org.tuxotpub.booksmanager.author.domain.Isni;
  * Which database answers with a read replica. The "replica" is a second H2 database that never gets
  * the primary's changes (an endless lag) and holds one author the primary doesn't have.
  */
-@SpringBootTest(
-    properties = {
-      "booksmanager.datasource.replica.enabled=true",
-      "booksmanager.datasource.replica.url=" + AuthorReadReplicaIntegrationTest.REPLICA_URL
-    })
+@SpringBootTest(properties = {"booksmanager.datasource.replica.enabled=true",
+    "booksmanager.datasource.replica.url=" + AuthorReadReplicaIntegrationTest.REPLICA_URL})
 @AutoConfigureMockMvc
 class AuthorReadReplicaIntegrationTest {
 
@@ -47,29 +44,22 @@ class AuthorReadReplicaIntegrationTest {
   static void createTheReplica() {
     DriverManagerDataSource replica = new DriverManagerDataSource(REPLICA_URL, "sa", "");
     Flyway.configure().dataSource(replica).schemas("bm", "bm_aud").load().migrate();
-    new JdbcTemplate(replica)
-        .update(
-            "insert into bm.author (isni, name, surname, email) values (?, 'n', 's', 'replica@x')",
-            ON_REPLICA);
+    new JdbcTemplate(replica).update(
+        "insert into bm.author (isni, name, surname, email) values (?, 'n', 's', 'replica@x')",
+        ON_REPLICA);
   }
 
   @Test
   void anonymousListsAndLookupsReadFromTheReplica() throws Exception {
-    mockMvc
-        .perform(get("/api/authors"))
-        .andExpect(status().isOk())
+    mockMvc.perform(get("/api/authors")).andExpect(status().isOk())
         .andExpect(jsonPath("$.content[*].isni", contains(ON_REPLICA)));
-    mockMvc
-        .perform(get("/api/authors/email/replica@x"))
-        .andExpect(status().isOk())
+    mockMvc.perform(get("/api/authors/email/replica@x")).andExpect(status().isOk())
         .andExpect(jsonPath("$.isni").value(ON_REPLICA));
   }
 
   @Test
   void signedInUsersReadFromThePrimary() throws Exception {
-    mockMvc
-        .perform(get("/api/authors").with(jwt()))
-        .andExpect(status().isOk())
+    mockMvc.perform(get("/api/authors").with(jwt())).andExpect(status().isOk())
         .andExpect(jsonPath("$.content[*].isni", hasItem(SEED_1)))
         .andExpect(jsonPath("$.content[*].isni", not(hasItem(ON_REPLICA))));
   }
@@ -86,8 +76,7 @@ class AuthorReadReplicaIntegrationTest {
     authors.save(Author.builder().isni(isni).name("n").surname("s").email("write@x").build());
 
     mockMvc.perform(get("/api/authors/" + isni.value())).andExpect(status().isOk());
-    mockMvc
-        .perform(get("/api/authors"))
+    mockMvc.perform(get("/api/authors"))
         .andExpect(jsonPath("$.content[*].isni", not(hasItem(isni.value()))));
     authors.deleteByIsni(isni);
   }

@@ -48,9 +48,8 @@ class PublicationService(
     @Transactional
     override fun update(publication: Publication): Publication {
         val isbn = publication.isbn
-        val existing =
-            publicationRepository.findByIsbn(isbn)
-                ?: throw PublicationNotFoundException.byIsbn(isbn)
+        val existing = publicationRepository.findByIsbn(isbn)
+            ?: throw PublicationNotFoundException.byIsbn(isbn)
         val saved = publicationRepository.save(publication.requestedOver(existing))
         publishChanges(before = existing, after = saved)
         log.info("Updated publication {}", isbn)
@@ -73,9 +72,8 @@ class PublicationService(
 
     @Transactional
     override fun deleteByIsbn(isbn: Isbn) {
-        val existing =
-            publicationRepository.findByIsbn(isbn)
-                ?: throw PublicationNotFoundException.byIsbn(isbn)
+        val existing = publicationRepository.findByIsbn(isbn)
+            ?: throw PublicationNotFoundException.byIsbn(isbn)
         publicationRepository.deleteByIsbn(existing.isbn)
         publishChanges(before = existing, after = null)
         log.info("Deleted publication {}", existing.isbn)

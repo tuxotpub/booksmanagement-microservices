@@ -58,15 +58,13 @@ class PublicationReadReplicaIntegrationTest {
 
     @Test
     fun anonymousListsReadFromTheReplica() {
-        mockMvc.perform(get("/api/books"))
-            .andExpect(status().isOk)
+        mockMvc.perform(get("/api/books")).andExpect(status().isOk)
             .andExpect(jsonPath("$.content[*].isbn", contains(ON_REPLICA)))
     }
 
     @Test
     fun signedInUsersReadFromThePrimary() {
-        mockMvc.perform(get("/api/books").with(jwt()))
-            .andExpect(status().isOk)
+        mockMvc.perform(get("/api/books").with(jwt())).andExpect(status().isOk)
             .andExpect(jsonPath("$.content[*].isbn", hasItem(SEED_1)))
             .andExpect(jsonPath("$.content[*].isbn", not(hasItem(ON_REPLICA))))
     }

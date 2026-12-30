@@ -11,27 +11,20 @@ import org.tuxotpub.booksmanager.common.datasource.ReadReplicaProperties;
 /** The routing itself is tested in both services ({@code *ReadReplicaIntegrationTest}). */
 class ReadReplicaAutoConfigurationTest {
 
-  private final ApplicationContextRunner context =
-      new ApplicationContextRunner()
-          .withConfiguration(AutoConfigurations.of(ReadReplicaAutoConfiguration.class));
+  private final ApplicationContextRunner context = new ApplicationContextRunner()
+      .withConfiguration(AutoConfigurations.of(ReadReplicaAutoConfiguration.class));
 
   @Test
   void isOffByDefault() {
-    context.run(
-        started -> assertThat(started).doesNotHaveBean(ReadReplicaAutoConfiguration.class));
+    context.run(started -> assertThat(started).doesNotHaveBean(ReadReplicaAutoConfiguration.class));
   }
 
   @Test
   void rejectsMissingUrl() {
-    new ApplicationContextRunner()
-        .withUserConfiguration(PropertiesOnly.class)
+    new ApplicationContextRunner().withUserConfiguration(PropertiesOnly.class)
         .withPropertyValues("booksmanager.datasource.replica.url=")
-        .run(
-            started ->
-                assertThat(started)
-                    .getFailure()
-                    .rootCause()
-                    .hasMessageContaining("booksmanager.datasource.replica"));
+        .run(started -> assertThat(started).getFailure().rootCause()
+            .hasMessageContaining("booksmanager.datasource.replica"));
   }
 
   @EnableConfigurationProperties(ReadReplicaProperties.class)

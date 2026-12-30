@@ -52,6 +52,11 @@ build proves nothing here, because Checkstyle and ktlint only report:
 
 Don't silence a finding (suppression, `@Suppress`, `eslint-disable`, config change) without asking.
 
+**Rule: no avoidable line breaks in Java and Kotlin code** (main and test). Keep a statement, signature, call or
+expression on one line as long as it fits the maximum line length, 100 characters including indentation (Checkstyle's
+`LineLength`; the same limit in ktlint's `android_studio` style). Break only when the line would be longer, or when
+Checkstyle or ktlint requires the break. If you must break, use as few lines as the style allows.
+
 ## Repository map
 
 | Path | What | Details |

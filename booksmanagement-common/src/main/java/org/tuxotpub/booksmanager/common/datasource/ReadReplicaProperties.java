@@ -21,6 +21,5 @@ import org.springframework.validation.annotation.Validated;
 @Validated
 @ConfigurationProperties("booksmanager.datasource.replica")
 public record ReadReplicaProperties(
-    @NotBlank String url,
-    @Positive @DefaultValue("10") int maximumPoolSize,
+    @NotBlank String url, @Positive @DefaultValue("10") int maximumPoolSize,
     @DurationMin(seconds = 30) @DefaultValue("5m") Duration maxLifetime) {}

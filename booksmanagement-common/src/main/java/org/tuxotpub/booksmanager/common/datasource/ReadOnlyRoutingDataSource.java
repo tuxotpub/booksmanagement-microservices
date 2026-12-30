@@ -14,10 +14,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
  */
 public class ReadOnlyRoutingDataSource extends AbstractRoutingDataSource {
 
-  private enum Target {
-    PRIMARY,
-    REPLICA
-  }
+  private enum Target { PRIMARY, REPLICA }
 
   private final AuthenticationTrustResolver trustResolver = new AuthenticationTrustResolverImpl();
 
