@@ -36,26 +36,14 @@ as BOMs:
 
 JaCoCo checks 80% instruction coverage on `*.application.*` and `*.adapter.inbound.*` classes
 (per class, Kotlin's `DefaultImpls` excluded; `haltOnFailure=false`, report only).
-Style, also report only (warnings in the build log, the build doesn't fail): Checkstyle with Google Java Style
-(`google_checks.xml`, `validate` phase, every Java module, generated sources excluded) and ktlint for
-publication-service (`verify` phase, `ktlint_code_style = android_studio` in the root `.editorconfig`, i.e. Google's
-Android Kotlin style). `./mvnw -pl publication-service ktlint:format` fixes the Kotlin formatting. Frontends: ESLint
-(angular-eslint, `npm run lint`, fails on errors; also run by CI).
+Style: Checkstyle (Google Java Style) and ktlint (publication-service) also only report, ESLint (frontends) fails on errors.
 
-**Rule: always check the style of new or changed code** (main and test) before calling a change done. Write it in the
-module's style from the start, then run the matching check and fix every finding in the files you touched. A green
-build proves nothing here, because Checkstyle and ktlint only report:
-- Java: `./mvnw -pl <module> validate` → no Checkstyle `[WARN]` lines.
-- Kotlin: `./mvnw -pl publication-service ktlint:format`, then `./mvnw -pl publication-service ktlint:check@ktlint-check`
-  → no `[ERROR]` lines (`format` can't break long strings and comments: do that by hand, and tidy awkward breaks).
-- Frontends: `npm run lint` in each frontend you changed.
+**Rule: always check the style of new or changed code** (main and test) before calling a change done: run the matching
+check and fix every finding in the files you touched, even if the build is green. Don't silence a finding (suppression,
+`@Suppress`, `eslint-disable`, config change) without asking. Commands: `.claude/rules/code-style.md`.
 
-Don't silence a finding (suppression, `@Suppress`, `eslint-disable`, config change) without asking.
-
-**Rule: no avoidable line breaks in Java and Kotlin code** (main and test). Keep a statement, signature, call or
-expression on one line as long as it fits the maximum line length, 100 characters including indentation (Checkstyle's
-`LineLength`; the same limit in ktlint's `android_studio` style). Break only when the line would be longer, or when
-Checkstyle or ktlint requires the break. If you must break, use as few lines as the style allows.
+**Rule: no avoidable line breaks in Java and Kotlin code** (main and test). Whatever fits in 100 characters including
+indentation stays on one line, unless Checkstyle or ktlint requires the break. Details: `.claude/rules/code-style.md`.
 
 ## Repository map
 
@@ -207,6 +195,7 @@ matching their `paths:` is read.
 | `publication-service/CLAUDE.md` | publication-service | Kotlin idioms: compiler plugins, extension functions, mockito-kotlin |
 | `booksmanagement-common/CLAUDE.md` | common | auto-configuration, shared beans |
 | `.claude/rules/annotations.md` | all Java and Kotlin files | annotation-first examples, priorities, exceptions, proxy pitfall |
+| `.claude/rules/code-style.md` | all Java and Kotlin files, frontend sources | Checkstyle, ktlint, ESLint: commands, what fails, line breaks |
 | `.claude/rules/configuration.md` | `application*.properties`, `config` packages | what to externalize, `@ConfigurationProperties`, profiles, secrets |
 | `.claude/rules/web-api.md` | web adapters, common, security config | controllers, validation, errors, paging, security, OpenAPI |
 | `.claude/rules/persistence.md` | persistence adapters, migrations, `data.sql`, application properties | Flyway, seed data, Envers, projections, merge-on-update |

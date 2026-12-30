@@ -83,6 +83,7 @@ All of them have a `paths:` header, so none loads at session start. A rule witho
 | Rule | Loaded for (short) |
 |---|---|
 | [annotations](../.claude/rules/annotations.md) | all Java and Kotlin files |
+| [code-style](../.claude/rules/code-style.md) | all Java and Kotlin files, frontend sources |
 | [configuration](../.claude/rules/configuration.md) | `application*.properties`, `config` packages |
 | [web-api](../.claude/rules/web-api.md) | web adapters, common, security and OpenAPI config, Keycloak |
 | [persistence](../.claude/rules/persistence.md) | persistence adapters, migrations, `data.sql`, application properties |
@@ -91,14 +92,14 @@ All of them have a `paths:` header, so none loads at session start. A rule witho
 | [deployment](../.claude/rules/deployment.md) | Dockerfiles, compose, Traefik, Keycloak, Debezium, observability, Jenkinsfile |
 | [kubernetes-ci](../.claude/rules/kubernetes-ci.md) | `k8s/`, `ci/`, the pipelines, `docker-compose.ci.yaml`, `certs/` |
 
-**Applied here:** the rules follow the layers of the hexagonal architecture and the deployment, so a file usually loads two or
-three of them:
+**Applied here:** the rules follow the layers of the hexagonal architecture and the deployment, and `annotations` and
+`code-style` apply to all Java and Kotlin code. So a file usually loads two to four of them:
 
 | Claude reads | Rules that load |
 |---|---|
-| `author-service/…/persistence/AuthorEntity.java` | annotations, persistence |
-| `author-service/…/inbound/web/AuthorDto.java` | annotations, web-api |
-| `author-service/…/config/OutboxRelayConfig.java` | annotations, configuration, messaging |
+| `author-service/…/persistence/AuthorEntity.java` | annotations, code-style, persistence |
+| `author-service/…/inbound/web/AuthorDto.java` | annotations, code-style, web-api |
+| `author-service/…/config/OutboxRelayConfig.java` | annotations, code-style, configuration, messaging |
 | `author-service/src/main/resources/application.properties` | configuration, persistence |
 | `docker-compose.yaml` | deployment |
 | `k8s/helm/booksmanagement/values.yaml` | kubernetes-ci |
@@ -187,8 +188,8 @@ The two edit hooks react to Claude's edit tools only, not to files changed by a 
 You: `/add-field author-service Author.birthDate: LocalDate`
 
 1. The skill loads and gives the order: domain, DTO, mapping, entity, schema, tests, frontends, docs.
-2. Reading the files loads `author-service/CLAUDE.md`, `web-api.md`, `persistence.md`, `messaging.md` and `annotations.md`. From them
-   Claude knows, for example, that the domain class stays free of framework annotations.
+2. Reading the files loads `author-service/CLAUDE.md`, `web-api.md`, `persistence.md`, `messaging.md`, `annotations.md` and
+   `code-style.md`. From them Claude knows, for example, that the domain class stays free of framework annotations.
 3. For the schema it follows `flyway-migration`: `bm.author` **and** `bm_aud.author_aud`, both in `V1`.
 4. After the DTO edit, the hook reminds it of the three frontends.
 5. The skill asks whether publication-service copies this field. If so, the Kafka messages and its copy change too.
@@ -257,7 +258,7 @@ the task, much like a skill.
 | "I personally prefer …" | Claude's memory ("remember this") |
 
 A longer rule can be split: the rule itself in the root `CLAUDE.md`, examples and exceptions in a rule file. "Annotation-driven
-first" and "Externalized configuration first" work this way.
+first", "Externalized configuration first" and the two style rules in "Build & test" work this way.
 
 This handbook changes together with the files it describes: whoever adds, renames, removes or repurposes one of them, or changes
 code that an example here names, updates it in the same change. The root `CLAUDE.md` holds this as a rule for Claude, and
