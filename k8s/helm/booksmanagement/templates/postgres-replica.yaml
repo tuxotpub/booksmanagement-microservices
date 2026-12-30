@@ -1,0 +1,117 @@
+{{- /*
+Read replica of postgres (postgres.replica.*), the counterpart of compose's postgres-replica: streaming replication of all
+databases. The start script copies the primary on the first start (empty volume). If the replica was down for too long
+("requested WAL segment ... has already been removed" in its log), delete its volume claim and pod: it copies again.
+*/}}
+{{- if .Values.postgres.replica.enabled }}
+{{- $pg := .Values.postgres }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "postgres-replica-start") | nindent 2 }}
+data:
+  start-replica.sh: |
+    set -eu
+    if [ ! -s "$PGDATA/PG_VERSION" ]; then
+      mkdir -p "$(dirname "$PGDATA")"
+      chown postgres "$(dirname "$PGDATA")"
+      # copied next to it and renamed when complete: an interrupted copy is started again
+      rm -rf "$PGDATA.new"
+      until gosu postgres pg_basebackup --dbname "host=postgres user=$REPLICATION_USER application_name=postgres-replica" \
+          --pgdata "$PGDATA.new" --wal-method stream --checkpoint fast --write-recovery-conf --no-password; do
+        echo "waiting for the primary"
+        rm -rf "$PGDATA.new"
+        sleep 2
+      done
+      mv "$PGDATA.new" "$PGDATA"
+    fi
+    exec docker-entrypoint.sh postgres "$@"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "postgres-replica") | nindent 2 }}
+spec:
+  selector:
+    {{- include "bm.selector" "postgres-replica" | nindent 4 }}
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "postgres-replica") | nindent 2 }}
+spec:
+  serviceName: postgres-replica
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "bm.selector" "postgres-replica" | nindent 6 }}
+  template:
+    metadata:
+      {{- include "bm.podMetadata" (dict "ctx" $ "name" "postgres-replica" "image" $pg.image) | nindent 6 }}
+    spec:
+      {{- include "bm.podDefaults" $ | nindent 6 }}
+      initContainers:
+        {{- include "bm.waitForDb" $ | nindent 8 }}
+      containers:
+        - name: postgres
+          image: {{ $pg.image }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          command: ["sh", "/scripts/start-replica.sh"]
+          # max_connections: at least the primary's value, else it doesn't start
+          args: ["-c", "max_connections={{ int $pg.maxConnections }}"]
+          env:
+            - name: REPLICATION_USER
+              valueFrom:
+                secretKeyRef: {name: postgres-replication, key: username}
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef: {name: postgres-replication, key: password}
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          ports:
+            - name: postgres
+              containerPort: 5432
+          # the first copy may take a while
+          startupProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", {{ $pg.username | quote }}]
+            periodSeconds: 5
+            failureThreshold: 120
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", {{ $pg.username | quote }}]
+            periodSeconds: 5
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", {{ $pg.username | quote }}]
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+          resources:
+            {{- toYaml $pg.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: start
+              mountPath: /scripts
+              readOnly: true
+      volumes:
+        - name: start
+          configMap:
+            name: postgres-replica-start
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- with .Values.persistence.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $pg.size }}
+{{- end }}

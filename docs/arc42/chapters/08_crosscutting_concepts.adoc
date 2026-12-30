@@ -186,6 +186,8 @@ include::../diagrams/er-data-model.puml[]
   loaded only to write.
 * Lists are paged (`page`, `size` ≤ 100, one `sort` criterion from a whitelist); the public key and id are always
   appended to the order, so pages never overlap.
+* Read replica (`DB_REPLICA_ENABLED=true` switches it on, <<adr-16>>): a read-only transaction of a reader who isn't signed in reads
+  from it, everything else uses the primary. A use case whose answer is cached or compared must not be read-only.
 * Cache (Spring Cache, Redis; `CACHE_TYPE=none` switches it off), under evaluation (<<adr-15>>): `@Cacheable` on the catalog controllers' single reads, eviction by a
   `@TransactionalEventListener` after the commit, a short time to live. Domain and application don't know it, and the
   use cases always read the database, because the saga compares the state before and after a change.

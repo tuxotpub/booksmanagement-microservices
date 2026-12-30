@@ -51,16 +51,26 @@ public class AuthorService implements AuthorCommandUseCase, AuthorQueryUseCase {
   @Transactional
   public Author update(Author author) {
     Isni isni = author.isni();
-    Author existing = authorRepository.findByIsni(isni).orElseThrow(() -> AuthorNotFoundException.byIsni(isni));
+    Author existing =
+        authorRepository
+            .findByIsni(isni)
+            .orElseThrow(() -> AuthorNotFoundException.byIsni(isni));
     Author saved = authorRepository.save(author.requestedOver(existing));
     publishChanges(existing, saved);
     log.info("Updated author {}", isni);
     return saved;
   }
 
+  /**
+   * Not read-only, so it reads from the primary database: the answer is cached, and a read replica
+   * that lags behind would put an outdated state into the cache.
+   */
   @Override
+  @Transactional
   public Author findByIsni(Isni isni) {
-    return authorRepository.findByIsni(isni).orElseThrow(() -> AuthorNotFoundException.byIsni(isni));
+    return authorRepository
+        .findByIsni(isni)
+        .orElseThrow(() -> AuthorNotFoundException.byIsni(isni));
   }
 
   @Override
@@ -70,13 +80,18 @@ public class AuthorService implements AuthorCommandUseCase, AuthorQueryUseCase {
 
   @Override
   public Author findByEmail(String email) {
-    return authorRepository.findByEmail(email).orElseThrow(() -> AuthorNotFoundException.byEmail(email));
+    return authorRepository
+        .findByEmail(email)
+        .orElseThrow(() -> AuthorNotFoundException.byEmail(email));
   }
 
   @Override
   @Transactional
   public void deleteByIsni(Isni isni) {
-    Author existing = authorRepository.findByIsni(isni).orElseThrow(() -> AuthorNotFoundException.byIsni(isni));
+    Author existing =
+        authorRepository
+            .findByIsni(isni)
+            .orElseThrow(() -> AuthorNotFoundException.byIsni(isni));
     authorRepository.deleteByIsni(existing.isni());
     publishChanges(existing, null);
     log.info("Deleted author {}", existing.isni());

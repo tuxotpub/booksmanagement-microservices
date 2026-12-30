@@ -721,6 +721,23 @@ stringData:
   password: "keycloak"
 
 ---
+# Source: booksmanagement/templates/postgres.yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: postgres-replication
+  labels:
+    app.kubernetes.io/name: postgres-replication
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+type: Opaque
+stringData:
+  username: "replicator"
+  password: "replicator"
+
+---
 # Source: booksmanagement/templates/keycloak.yaml
 apiVersion: v1
 kind: ConfigMap
@@ -2119,6 +2136,11 @@ data:
     create database "publication_db";
     revoke connect on database "publication_db" from public;
     SQL
+    # login of the read replica; the image's pg_hba.conf allows no replication from other hosts
+    psql -v ON_ERROR_STOP=1 -v password="$REPLICATION_PASSWORD" -U "$POSTGRES_USER" -d postgres <<'SQL'
+    create role "replicator" replication login password :'password';
+    SQL
+    echo 'host replication "replicator" all scram-sha-256' >> "$PGDATA/pg_hba.conf"
 
 ---
 # Source: booksmanagement/templates/frontends.yaml
@@ -3246,6 +3268,8 @@ spec:
               value: "10"
             - name: DB_POOL_TIMEOUT_MS
               value: "3000"
+            - name: DB_REPLICA_ENABLED
+              value: "false"
             - name: CACHE_TYPE
               value: redis
             - name: CACHE_TTL
@@ -3373,6 +3397,8 @@ spec:
               value: "10"
             - name: DB_POOL_TIMEOUT_MS
               value: "3000"
+            - name: DB_REPLICA_ENABLED
+              value: "false"
             - name: CACHE_TYPE
               value: redis
             - name: CACHE_TTL
@@ -3676,8 +3702,8 @@ spec:
         - name: postgres
           image: postgres:17-alpine
           imagePullPolicy: IfNotPresent
-          # wal_level: logical decoding for Debezium
-          args: ["postgres", "-c", "wal_level=logical", "-c", "max_connections=200"]
+          # wal_level: logical decoding for Debezium; wal_keep_size: for the read replica
+          args: ["postgres", "-c", "wal_level=logical", "-c", "max_connections=300", "-c", "wal_keep_size=512MB"]
           env:
             - name: POSTGRES_USER
               valueFrom:
@@ -3688,6 +3714,9 @@ spec:
             - name: KEYCLOAK_DB_PASSWORD
               valueFrom:
                 secretKeyRef: {name: postgres-keycloak, key: password}
+            - name: REPLICATION_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: postgres-replication, key: password}
             # a sub-directory: the volume's root may hold lost+found
             - name: PGDATA
               value: /var/lib/postgresql/data/pgdata

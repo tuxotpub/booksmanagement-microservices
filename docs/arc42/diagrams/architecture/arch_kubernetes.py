@@ -1,7 +1,8 @@
 """The local kind cluster: the workloads of the Helm chart (k8s/helm/booksmanagement), grouped by role.
 
 Left out on purpose, to keep the picture readable: Traefik's routes to Grafana and kafka-ui (their labels
-show the host names), its telemetry (arch_observability) and kafka-ui -> connect.
+show the host names), its telemetry (arch_observability) kafka-ui -> connect
+and postgres-replica -> postgres.
 """
 from diagrams import Cluster
 from diagrams.k8s.compute import DS, Deploy, Job, STS
@@ -48,6 +49,7 @@ with picture("arch_kubernetes", "Deployment: kind cluster (Helm)", direction="LR
                 kafka_ui = Deploy("kafka-ui (optional)\nkafka-ui.localhost")
             with Cluster(DATA):
                 postgres = STS("postgres\nauthor_db\npublication_db\nkeycloak")
+                replica = STS("postgres-replica\n(optional)")
                 redis = Deploy("redis")
 
     # The order of the two ends decides the columns: "a << b" is an arrow from b to a with a on the left
@@ -60,6 +62,7 @@ with picture("arch_kubernetes", "Deployment: kind cluster (Helm)", direction="LR
     fluent_bit >> flow(color=TELEMETRY, style="dashed") >> lgtm
     services - flow("consume, replies", EVENTS, both=True) - kafka
     services >> flow("JDBC") >> postgres
+    services >> flow("anonymous lists") >> replica
     services >> flow("cache") >> redis
     services >> flow("JWKS", HTTP, constraint="false") >> keycloak
     keycloak >> flow("JDBC") >> postgres

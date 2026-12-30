@@ -144,10 +144,54 @@ first; records not yet consumed are not carried over. In compose start once with
 | `DB_POOL_SIZE` (`services.dbPool.size`) | 10 | connections, i.e. concurrent transactions |
 | `DB_POOL_TIMEOUT_MS` (`services.dbPool.timeoutMs`) | 3000 | how long a transaction waits for a connection before it fails, in milliseconds (a plain number) |
 
-All instances together (6 × 10) share PostgreSQL's `max_connections` (200) with Keycloak and Debezium. Raise the pool only if
+All instances together (6 × 10) share PostgreSQL's `max_connections` (300) with Keycloak, Debezium and, while the
+[read replica](#read-replica) is down, its readers. Raise the pool only if
 `hikaricp_connections_pending` (Grafana) stays above 0 while PostgreSQL has CPU to spare. A Kafka record whose transaction
 gets no connection counts as failed: with the defaults it goes to the dead-letter topic after about 11 s
 (3 attempts of 3 s, 1 s apart), so a longer database outage needs a replay, or a higher `booksmanager.messaging.max-retries`.
+
+### Read replica
+
+Optional and off by default: a second PostgreSQL server, `postgres-replica`, that follows `postgres` by streaming replication (all databases) and answers part
+of the reads. Why it is built this way: [ADR-16](arc42/chapters/09_architecture_decisions.adoc).
+
+```bash
+DB_REPLICA_ENABLED=true docker compose --profile replica up -d              # compose: needs both the switch and the profile
+HELM_ARGS="--set postgres.replica.enabled=true" k8s/kind/up.py              # kind
+docker compose exec postgres psql -U postgres -c "select application_name, state, replay_lag from pg_stat_replication"
+```
+
+| Read or write | Database |
+|---|---|
+| lists, and authors by email, without signing in | replica |
+| the same for signed-in users | primary: they would miss their own change, because the replica lags behind a little |
+| single reads (`GET /api/authors/{isni}`, `GET /api/books/{isbn}`) | primary: the answer is [cached](#redis-cache) |
+| writes, the saga, the reply relay, Flyway, seed data | primary |
+
+The code chooses with `@Transactional(readOnly = true)`: `ReadReplicaAutoConfiguration` (common) sends such a transaction through
+`ReadOnlyRoutingDataSource`, every other one to the primary.
+
+| Variable (Helm value) | Default | Meaning |
+|---|---|---|
+| `DB_REPLICA_ENABLED` (`postgres.replica.enabled`) | `false` | use the replica |
+| `DATASOURCE_REPLICA_URL` (set by the chart) | none, except in `dev` | JDBC URL: the replica, then the primary as fallback, with `targetServerType=preferSecondary` |
+| `DB_REPLICA_POOL_SIZE` (`postgres.replica.poolSize`) | 10 | connections per instance, on top of `DB_POOL_SIZE` |
+
+`booksmanager.datasource.replica.max-lifetime` (5 min) is how long a connection is kept. Login and the other pool settings are those of the primary.
+
+- **Replica down:** requests using a connection to it at that moment can fail (500); the following ones read from the primary. Once it is back,
+  the reads return to it within about `max-lifetime`.
+- **Replica down for too long:** the primary keeps 512 MB of WAL for it (`wal_keep_size`; Helm: `postgres.replication.walKeepSize`). If its log says
+  `requested WAL segment ... has already been removed`, delete its volume (kind: volume claim and pod), and it copies the primary again.
+- **It is no standby:** nothing promotes it if the primary fails.
+- **An existing `postgres-data` volume** lacks the replica's login, which is created with an empty volume only. Add it by hand once (or start over with
+  `docker compose down -v`, which deletes all data):
+
+```bash
+docker compose exec postgres psql -U postgres -c "create role replicator replication login password 'replicator'"
+docker compose exec postgres sh -c 'echo "host replication replicator all scram-sha-256" >> "$PGDATA/pg_hba.conf"'
+docker compose exec postgres psql -U postgres -c "select pg_reload_conf()"
+```
 
 ### Redis cache
 
@@ -159,7 +203,7 @@ An environment without Redis should switch it off, the others set `REDIS_HOST`. 
 A cache keeps the answer to a read in memory. The first read of an author (a *miss*) loads it from the database and stores it in
 Redis; the next ones (*hits*) get it from there, until it changes or expires. Spring Cache annotations do this for the catalog's single reads
 (`GET /api/authors/{isni}`, `GET /api/books/{isbn}`) in Redis, as JSON, shared by all instances. Lists and the lookup by email
-always read the database.
+always read the database (or its [replica](#read-replica)).
 
 ```bash
 CACHE_TYPE=none docker compose up -d                           # compose: cache off (the redis container stays, idle)

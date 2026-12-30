@@ -91,8 +91,21 @@ postgres:
   # superuser; the services and Debezium use it
   username: postgres
   password: postgres
-  # 6 service pods with 10 connections each, Keycloak's pool (up to 100) and Debezium
-  maxConnections: 200
+  # 6 service pods with 10 connections each, the same again if they fall back from the read replica, Keycloak's pool (up to
+  # 100) and Debezium
+  maxConnections: 300
+  # login of the read replica; created on the first start only, like the databases below
+  replication:
+    username: replicator
+    password: replicator
+    # how far the replica may fall behind (no replication slot: one of a stopped replica would fill the volume)
+    walKeepSize: 512MB
+  # Read replica (compose: postgres-replica, profile replica): copies the server on its first start, then follows it, a little
+  # behind. Anonymous lists read from it, and from the primary while it is down. Not a standby for failover.
+  replica:
+    enabled: false
+    # connections per service pod, on top of services.dbPool.size
+    poolSize: 10
   resources:
     requests: {cpu: 100m, memory: 256Mi}
     limits: {memory: 1Gi}

@@ -46,6 +46,20 @@ data:
     SQL
     {{- end }}
     {{- end }}
+    # login of the read replica; the image's pg_hba.conf allows no replication from other hosts
+    psql -v ON_ERROR_STOP=1 -v password="$REPLICATION_PASSWORD" -U "$POSTGRES_USER" -d postgres <<'SQL'
+    create role "{{ $pg.replication.username }}" replication login password :'password';
+    SQL
+    echo 'host replication "{{ $pg.replication.username }}" all scram-sha-256' >> "$PGDATA/pg_hba.conf"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "postgres-replication") | nindent 2 }}
+type: Opaque
+stringData:
+  username: {{ $pg.replication.username | quote }}
+  password: {{ $pg.replication.password | quote }}
 ---
 apiVersion: v1
 kind: Service
@@ -78,8 +92,8 @@ spec:
         - name: postgres
           image: {{ $pg.image }}
           imagePullPolicy: {{ .Values.imagePullPolicy }}
-          # wal_level: logical decoding for Debezium
-          args: ["postgres", "-c", "wal_level=logical", "-c", "max_connections={{ int $pg.maxConnections }}"]
+          # wal_level: logical decoding for Debezium; wal_keep_size: for the read replica
+          args: ["postgres", "-c", "wal_level=logical", "-c", "max_connections={{ int $pg.maxConnections }}", "-c", "wal_keep_size={{ $pg.replication.walKeepSize }}"]
           env:
             - name: POSTGRES_USER
               valueFrom:
@@ -94,6 +108,9 @@ spec:
                 secretKeyRef: {name: {{ include "bm.dbSecret" (dict "ctx" $ "database" $name) }}, key: password}
             {{- end }}
             {{- end }}
+            - name: REPLICATION_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: postgres-replication, key: password}
             # a sub-directory: the volume's root may hold lost+found
             - name: PGDATA
               value: /var/lib/postgresql/data/pgdata

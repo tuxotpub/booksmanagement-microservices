@@ -96,7 +96,7 @@ mounted over the empty `traefik/dynamic`). Check: `docker compose -f docker-comp
 ## Networks (split by tier; a container joins only the networks it talks on)
 
 `bm-edge` (traefik only: publishes its host ports), `bm-ui` (the five UI containers), `bm-backend` (traefik + both services, `internal`), `bm-author-data`/`bm-publication-data` (service + `postgres` +
-`connect`, which reads both WALs), `bm-messaging` (kafka-1..3, connect, connect-init, kafka-ui, both services), `bm-identity` (keycloak, mailpit,
+`postgres-replica` + `connect`, which reads both WALs), `bm-messaging` (kafka-1..3, connect, connect-init, kafka-ui, both services), `bm-identity` (keycloak, mailpit,
 both services), `bm-keycloak-data` (keycloak + `postgres`, internal), `bm-cache` (redis, both services), `bm-tools` (portainer) and `socket-proxy`. Traefik is the only way in to the
 services: no UI container can reach Traefik, the services, DBs, Kafka or Connect (the browser calls the APIs). The data and messaging networks aren't
 `internal` because PostgreSQL, Kafka and Connect publish loopback ports for local tooling (Docker ignores published ports
@@ -113,6 +113,10 @@ Flyway migration), `keycloak` (own login, no access to the other two). Never let
 - The chart does the same (`templates/postgres.yaml`, `postgres.databases`): a new database goes into both.
 - The connectors' heartbeat (`pg_logical_emit_message`) is needed: replication slots are per database but the WAL is per
   server, so the slot of an idle database would hold back the WAL the others write.
+
+- `postgres-replica` (profile `replica`, loopback 5433) is an optional read replica; the services use it with `DB_REPLICA_ENABLED=true`. Chart:
+  `postgres.replica.enabled`. Its start script is in compose (`postgres-replica-start`) and in `templates/postgres-replica.yaml`: keep both equal, and its
+  `max_connections` at least the primary's. Its login comes from `postgres-init` (empty volume only). Never add a replication slot for it.
 
 ## Keycloak, Kafka, Debezium
 

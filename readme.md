@@ -119,6 +119,7 @@ The first time takes several minutes (it downloads and builds a lot). When it's 
 | Grafana: logs, metrics and traces of both services (user `admin`, password `admin`) | http://localhost:3000 |
 | Kafka UI: topics, messages, consumer groups, connectors (optional: `docker compose --profile kafka-ui up -d kafka-ui`) | http://localhost:8090 |
 | Redis cache (being evaluated; start with `CACHE_TYPE=none docker compose up -d` to do without it; [details](docs/technical-reference.md#redis-cache)) | no web page |
+| Read replica: a second database server for reading (optional: `DB_REPLICA_ENABLED=true docker compose --profile replica up -d`; [details](docs/technical-reference.md#read-replica)) | no web page |
 
 The API documentation shows the reading part ("Catalog", open to everyone). The description of the changing part is
 for librarians only, so the API documentation page cannot load it ("Administration" in the list at the top right

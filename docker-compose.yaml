@@ -28,17 +28,23 @@
 # Redis (cache of the catalog's single reads): on by default, to be evaluated. Off:
 #   CACHE_TYPE=none docker compose up -d
 # The services then don't use it (the container stays, idle). If it is down, they read from the database.
+# PostgreSQL read replica (anonymous lists read from it): optional, needs both the profile and the switch:
+#   DB_REPLICA_ENABLED=true docker compose --profile replica up -d
+# While it is down, these reads go to postgres. A postgres-data volume from before the replica existed lacks its login: see
+# docs/technical-reference.md#read-replica.
 # Portainer (web UI for the local Docker engine): optional, docker compose --profile tools up -d portainer, then
 # https://localhost:9443.
 # Networks are split by tier (see networks: at the end).
 # Every container has a CPU and memory limit (deploy.resources.limits), so the stack can't take over the machine: about
 # 17.5 CPUs and 12.8 GB if all of them hit their limit at once. The memory limits are those of the Helm chart (values.yaml).
-# The optional kafka-ui adds up to 1 CPU and 512 MB, portainer 0.5 CPU and 256 MB.
+# The optional kafka-ui adds up to 1 CPU and 512 MB, portainer 0.5 CPU and 256 MB, postgres-replica 1.5 CPUs and 1 GB.
 
 # Database pool and cache of the two services (application.properties: spring.datasource.hikari.*, spring.cache.*)
 x-service-data-environment: &service-data-environment
   DB_POOL_SIZE: ${DB_POOL_SIZE:-10}   # per replica; all six must fit into postgres' max_connections
   DB_POOL_TIMEOUT_MS: ${DB_POOL_TIMEOUT_MS:-3000}
+  DB_REPLICA_ENABLED: ${DB_REPLICA_ENABLED:-false}   # true: read replica, start it with --profile replica
+  DB_REPLICA_POOL_SIZE: ${DB_REPLICA_POOL_SIZE:-10}   # per replica, on top of DB_POOL_SIZE
   CACHE_TYPE: ${CACHE_TYPE:-redis}   # redis, or none = no cache
   CACHE_TTL: ${CACHE_TTL:-60s}
   REDIS_HOST: redis
@@ -326,9 +332,11 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak}
-    # wal_level: logical decoding for Debezium. max_connections: 6 service replicas with 10 each, Keycloak's pool (up to
-    # 100) and Debezium
-    command: ["postgres", "-c", "wal_level=logical", "-c", "max_connections=200"]
+      REPLICATION_PASSWORD: &replication-password "${REPLICATION_PASSWORD:-replicator}"
+    # wal_level: logical decoding for Debezium. max_connections: 6 service replicas with 10 each, the same again if they
+    # fall back from the read replica, Keycloak's pool (up to 100) and Debezium. wal_keep_size: how far the read replica may
+    # fall behind (no replication slot: one of a stopped replica would fill the disk)
+    command: ["postgres", "-c", "wal_level=logical", "-c", "max_connections=300", "-c", "wal_keep_size=512MB"]
     configs:
       - source: postgres-init
         target: /docker-entrypoint-initdb.d/init-databases.sh
@@ -489,6 +497,46 @@ services:
     networks:
       - messaging
 
+  # Read replica of postgres (streaming replication, all databases), used by both services with DB_REPLICA_ENABLED=true.
+  # Copies postgres on the first start (configs: postgres-replica-start), then follows it, a little behind. Not a standby
+  # for failover. If it was stopped for too long ("requested WAL segment ... has already been removed" in its log), delete its
+  # volume: it copies again.
+  postgres-replica:
+    container_name: postgres-replica
+    image: postgres:17-alpine
+    profiles: [replica]
+    restart: always
+    deploy:
+      resources:
+        limits: {cpus: "1.5", memory: 1G}
+    # as for postgres: a service run locally uses the configured address
+    labels:
+      org.springframework.boot.ignore: "true"
+    environment:
+      PGDATA: /var/lib/postgresql/data/pgdata
+      PGPASSWORD: *replication-password
+    entrypoint: ["sh", "/usr/local/bin/start-replica.sh"]
+    # max_connections: at least postgres' value, else it doesn't start
+    command: ["-c", "max_connections=300"]
+    configs:
+      - source: postgres-replica-start
+        target: /usr/local/bin/start-replica.sh
+    ports:
+      - ${DOCKER_IP:-127.0.0.1}:5433:5432
+    volumes:
+      - postgres-replica-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"]
+      interval: 5s
+      retries: 20
+    depends_on:
+      postgres:
+        condition: service_healthy
+    logging: *logging
+    networks:
+      - author-data
+      - publication-data
+
   # Cache of both services (keys: <service>:<cache>::<key>), unless CACHE_TYPE=none. Only a cache: nothing is written to
   # disk, and the least recently used entries go when the memory is full. No login, so loopback only, whatever DOCKER_IP says.
   redis:
@@ -529,6 +577,7 @@ services:
       <<: *service-data-environment
       SPRING_PROFILES_ACTIVE: dev   # environment: dev (demo data), stage or prod
       DATASOURCE_URL: jdbc:postgresql://postgres:5432/author_db
+      DATASOURCE_REPLICA_URL: jdbc:postgresql://postgres-replica:5432,postgres:5432/author_db?targetServerType=preferSecondary&connectTimeout=2
       DATASOURCE_USERNAME: postgres
       DATASOURCE_PASSWORD: postgres
       KAFKA_BOOTSTRAP_SERVERS: kafka-1:9092,kafka-2:9092,kafka-3:9092
@@ -555,6 +604,10 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      # only with the profile replica
+      postgres-replica:
+        condition: service_healthy
+        required: false
       kafka-1:
         condition: service_healthy
       kafka-2:
@@ -584,6 +637,7 @@ services:
       <<: *service-data-environment
       SPRING_PROFILES_ACTIVE: dev
       DATASOURCE_URL: jdbc:postgresql://postgres:5432/publication_db
+      DATASOURCE_REPLICA_URL: jdbc:postgresql://postgres-replica:5432,postgres:5432/publication_db?targetServerType=preferSecondary&connectTimeout=2
       DATASOURCE_USERNAME: postgres
       DATASOURCE_PASSWORD: postgres
       KAFKA_BOOTSTRAP_SERVERS: kafka-1:9092,kafka-2:9092,kafka-3:9092
@@ -606,6 +660,10 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      # only with the profile replica
+      postgres-replica:
+        condition: service_healthy
+        required: false
       kafka-1:
         condition: service_healthy
       kafka-2:
@@ -745,8 +803,8 @@ networks:
   #   edge:             traefik (publishes its host ports)
   #   ui:               frontend-spa, frontend-spa-react, shell, authors-mfe, publications-mfe
   #   backend:          traefik + author-service, publication-service
-  #   author-data:      author-service, postgres, connect (Debezium reads the WAL)
-  #   publication-data: publication-service, postgres, connect (Debezium reads the WAL)
+  #   author-data:      author-service, postgres, postgres-replica, connect (Debezium reads the WAL)
+  #   publication-data: publication-service, postgres, postgres-replica, connect (Debezium reads the WAL)
   #   messaging:        kafka-1..3, connect, connect-init, kafka-ui, author-service, publication-service
   #   identity:         keycloak, mailpit, both services (token keys)
   #   keycloak-data:    keycloak, postgres
@@ -809,9 +867,32 @@ configs:
       -- Keycloak's login can't connect to the services' databases (they use the superuser)
       revoke connect on database author_db, publication_db from public;
       SQL
+      # login of postgres-replica; the image's pg_hba.conf allows no replication from other hosts
+      psql -v ON_ERROR_STOP=1 -v password="$$REPLICATION_PASSWORD" -U postgres <<'SQL'
+      create role replicator replication login password :'password';
+      SQL
+      echo "host replication replicator all scram-sha-256" >> "$$PGDATA/pg_hba.conf"
+  postgres-replica-start:
+    content: |
+      set -eu
+      if [ ! -s "$$PGDATA/PG_VERSION" ]; then
+        mkdir -p "$$(dirname "$$PGDATA")"
+        chown postgres "$$(dirname "$$PGDATA")"
+        # copied next to it and renamed when complete: an interrupted copy is started again
+        rm -rf "$$PGDATA.new"
+        until gosu postgres pg_basebackup --dbname "host=postgres user=replicator application_name=postgres-replica" \
+            --pgdata "$$PGDATA.new" --wal-method stream --checkpoint fast --write-recovery-conf --no-password; do
+          echo "waiting for the primary"
+          rm -rf "$$PGDATA.new"
+          sleep 2
+        done
+        mv "$$PGDATA.new" "$$PGDATA"
+      fi
+      exec docker-entrypoint.sh postgres "$$@"
 
 volumes:
   postgres-data:   # all three databases
+  postgres-replica-data:   # their copy (profile replica)
   # topics (events not yet consumed, Debezium's connector offsets/configs, consumer offsets) survive restarts
   kafka-1-data:
   kafka-2-data:

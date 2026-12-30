@@ -197,3 +197,21 @@ Alternatives:: Hibernate's second-level cache (the reads use projections, which 
 (the replicas would answer differently after a change); caching the lists (many combinations of page, size and sort, hard to evict).
 Consequences:: An entry can be stale for up to its time to live, and there is one more container to run. A load
 test with and without it decides whether it stays or is removed; a new ADR records the result.
+
+[[adr-16]]
+== ADR-16: Optional PostgreSQL read replica for anonymous lists
+
+Context:: Reading is public and lists are not cached (<<adr-15>>), so they are the reads that could load the database most. A
+replica takes them over, but it lags behind the primary a little.
+Decision:: A streaming replica of the whole server, off by default. `@Transactional(readOnly = true)` marks what may read from it, and
+common's data source routes by it:
+
+* Only readers who aren't signed in get the replica. Only signed-in users change data, and they would miss their own change.
+* The cached single reads use the primary: an outdated state would stay in the cache after its eviction.
+* The JDBC URL names the primary as second host, so the reads fall back to it while the replica is down.
+* No replication slot: one of a stopped replica would fill the primary's disk. The primary keeps a fixed amount of WAL instead.
+
+Alternatives:: A proxy such as Pgpool-II (one more component, and it doesn't know who is signed in); a second repository for reads (the
+use cases would have to know about the replica); synchronous replication (no lag, but every write waits for the replica).
+Consequences:: Anonymous lists can be slightly outdated. Requests using the replica at the moment it fails can fail. After a long outage it has to copy
+the primary again. It isn't a standby: a failed primary is not replaced.

@@ -57,6 +57,11 @@ class PublicationService(
         return saved
     }
 
+    /**
+     * Not read-only, so it reads from the primary database: the answer is cached, and a read replica
+     * that lags behind would put an outdated state into the cache.
+     */
+    @Transactional
     override fun findByIsbn(isbn: Isbn): Publication =
         publicationRepository.findByIsbn(isbn) ?: throw PublicationNotFoundException.byIsbn(isbn)
 

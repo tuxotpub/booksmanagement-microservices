@@ -1,1 +1,2 @@
 org.tuxotpub.booksmanager.common.autoconfigure.BooksManagementAutoConfiguration
+org.tuxotpub.booksmanager.common.autoconfigure.ReadReplicaAutoConfiguration

@@ -32,6 +32,8 @@ CORS headers, the realm's origins). Agent `deployment-parity-checker`.
   Kafka), `env` (extra variables). `database` = its key in `postgres.databases`.
 - PostgreSQL: one StatefulSet `postgres` with a volume, one database per service (`postgres.databases`, created by the
   ConfigMap `postgres-init` on an empty volume only; compose: the inline config `postgres-init`).
+- Read replica: `templates/postgres-replica.yaml` (`postgres.replica.*`, off by default); enabling it also sets the services' `DB_REPLICA_*` and
+  its NetworkPolicy rules (services → `postgres-replica` → `postgres`).
 - The `connect-init` Job registers the connectors of `files/debezium` (symlinks to `debezium/`).
 - Kafka: StatefulSet `kafka-broker` (`kafka.replicas`, at least 3, else the chart fails), pods addressed as
   `kafka-broker-<n>.kafka-headless` (helper `bm.kafkaBootstrap`), node id from the pod ordinal, static controller quorum.

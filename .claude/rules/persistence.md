@@ -70,3 +70,9 @@ have the ISNIs `00000001210000{16,24,32,40,59}`. Tested by `config/SeedDataScrip
   write with them.** No `@CacheEvict` inside the transaction.
 - The cache name stands in the controller and in `*CacheEviction` (adapters don't depend on each other): keep them equal.
 - Values are the DTOs as JSON. An entry that can't be read (changed DTO) counts as a miss.
+
+## Read replica (optional, `booksmanager.datasource.replica.*`)
+
+- `@Transactional(readOnly = true)` = may read from the replica, which lags behind (`ReadOnlyRoutingDataSource` in common: anonymous
+  readers only). **A use case whose answer is cached or compared with a later state gets a plain `@Transactional`**, like `findByIsni`/`findByIsbn`.
+- Tested by `*ReadReplicaIntegrationTest` with a second H2 database as the replica.

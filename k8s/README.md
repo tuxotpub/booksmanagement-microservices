@@ -197,6 +197,7 @@ http://argocd.localhost:14200 (through Traefik), user `admin`, password
 | compose | chart |
 |---|---|
 | `postgres` | StatefulSet `postgres` with a volume; one database per service (`postgres.databases`: `author_db`, `publication_db`, `keycloak`), created by the ConfigMap `postgres-init` on the first start |
+| `postgres-replica` (profile `replica`) | StatefulSet `postgres-replica` with its own volume, off by default: `HELM_ARGS="--set postgres.replica.enabled=true" k8s/kind/up.py`, which also sets the services' `DB_REPLICA_ENABLED`. An existing `postgres` volume lacks its login ([read replica](../docs/technical-reference.md#read-replica)) |
 | `kafka-1`, `kafka-2`, `kafka-3` | StatefulSet `kafka-broker` (KRaft, `kafka.replicas: 3`, the minimum; each pod broker and controller with its own volume, fixed `CLUSTER_ID`), headless Service `kafka-headless`, PodDisruptionBudget (one node at a time) |
 | `connect` | Deployment (offsets/configs in Kafka topics) |
 | `connect-init` | Job `connect-init-<revision>`. It waits for Connect and both services' readiness, then `PUT`s both outbox connectors (`author`, `publication`) |

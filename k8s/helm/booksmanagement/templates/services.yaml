@@ -71,6 +71,15 @@ spec:
               value: {{ $.Values.services.dbPool.size | quote }}
             - name: DB_POOL_TIMEOUT_MS
               value: {{ $.Values.services.dbPool.timeoutMs | quote }}
+            - name: DB_REPLICA_ENABLED
+              value: {{ $.Values.postgres.replica.enabled | quote }}
+            {{- if $.Values.postgres.replica.enabled }}
+            # the primary as second host: the fallback while the replica is down
+            - name: DATASOURCE_REPLICA_URL
+              value: jdbc:postgresql://postgres-replica:5432,postgres:5432/{{ $svc.database }}?targetServerType=preferSecondary&connectTimeout=2
+            - name: DB_REPLICA_POOL_SIZE
+              value: {{ $.Values.postgres.replica.poolSize | quote }}
+            {{- end }}
             {{- if $.Values.redis.enabled }}
             - name: CACHE_TYPE
               value: redis

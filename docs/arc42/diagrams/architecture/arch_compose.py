@@ -37,6 +37,7 @@ with picture("arch_compose", "Deployment: Docker compose host (local / staging)"
             kafka_ui = Kafka("kafka-ui (optional)\n127.0.0.1:8090")
         with Cluster("bm-author-data, bm-publication-data,\nbm-keycloak-data (internal)"):
             postgres = Postgresql("postgres\nauthor_db, publication_db, keycloak")
+            replica = Postgresql("postgres-replica (optional)\n127.0.0.1:5433")
         with Cluster("bm-cache"):
             redis = Redis("redis\n127.0.0.1:6379")
         with Cluster("bm-observability"):
@@ -54,11 +55,13 @@ with picture("arch_compose", "Deployment: Docker compose host (local / staging)"
     traefik >> flow("/api/books", HTTP) >> publications
     for service in (authors, publications):
         service >> flow("JDBC") >> postgres
+        service >> flow("anonymous lists") >> replica
         service >> flow("cache") >> redis
         service - flow("consume, replies", EVENTS, both=True) - kafka
         service >> flow("JWKS", HTTP) >> keycloak
         service >> flow("OTLP, logs", TELEMETRY, style="dashed") >> fluent_bit
     connect >> flow("WAL", EVENTS) >> postgres
+    replica >> flow("replication") >> postgres
     connect >> flow("events", EVENTS) >> kafka
     init >> flow() >> connect
     kafka_ui >> flow() >> [kafka, connect]

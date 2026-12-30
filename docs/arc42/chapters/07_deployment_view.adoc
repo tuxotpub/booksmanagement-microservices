@@ -21,7 +21,7 @@ Docker API through a read-only socket proxy.
 | `bm-edge` | traefik (publishes its ports)
 | `bm-ui` | frontend-spa, frontend-spa-react, MFE shell + remotes (no route to the other containers)
 | `bm-backend` (internal) | traefik, author-service, publication-service
-| `bm-author-data` / `bm-publication-data` | the service, postgres, Debezium Connect
+| `bm-author-data` / `bm-publication-data` | the service, postgres, postgres-replica (optional), Debezium Connect
 | `bm-messaging` | kafka-1, kafka-2, kafka-3, connect, connect-init, kafka-ui (optional), author-service, publication-service
 | `bm-identity` | keycloak, mailpit, both services
 | `bm-keycloak-data` (internal) | keycloak, postgres
@@ -43,6 +43,7 @@ Docker API through a read-only socket proxy.
 | `127.0.0.1:8080` | Traefik dashboard
 | `127.0.0.1:3000` | lgtm: Grafana (`GRAFANA_HTTP_PORT`)
 | `127.0.0.1:8090` | kafka-ui: Kafbat UI (`KAFKA_UI_HTTP_PORT`, only with `--profile kafka-ui`)
+| `127.0.0.1:5433` | postgres-replica (only with `--profile replica`)
 | `127.0.0.1:6379` | redis (`REDIS_PORT`)
 | `127.0.0.1:9443` | Portainer (`PORTAINER_HTTPS_PORT`, only with `--profile tools`)
 | `127.0.0.1:4318` | fluent-bit: OTLP/HTTP for services run locally (`OTLP_HTTP_PORT`)
