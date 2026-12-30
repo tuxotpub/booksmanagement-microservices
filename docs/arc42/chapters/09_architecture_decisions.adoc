@@ -54,7 +54,8 @@ Decision:: Traefik routes `/api/*`, adds CORS (for the UIs) and security headers
 only via a read-only socket proxy.
 Consequences:: Single entry point for the APIs (the UIs are hosted outside it, ADR-7),
 services without host ports, small blast radius. New containers need labels and
-the right networks.
+the right networks. On Kubernetes the routes are `HTTPRoute`s of the Gateway API, the successor of the frozen Ingress API; its CRDs
+are installed separately, and CORS, headers and compression stay Traefik `Middleware`s.
 
 == ADR-7: Two UI variants (SPA and micro-frontends) side by side
 

@@ -1,11 +1,14 @@
-# On top of traefik-values.yaml (TLS=1 k8s/kind/up.py): the entry point "web" speaks HTTPS on its usual node port, for every
-# Ingress. up.py creates the Secret bm-tls in Traefik's namespace.
-ports:
-  web:
-    http:
-      tls:
-        enabled: true
+# On top of traefik-values.yaml (TLS=1 k8s/kind/up.py): the Gateway's listener "web" speaks HTTPS on its usual node port, for
+# every HTTPRoute. up.py creates the Secret bm-tls in Traefik's namespace.
+gateway:
+  listeners:
+    web:
+      protocol: HTTPS
+      mode: Terminate
+      certificateRefs:
+        - {group: "", kind: Secret, name: bm-tls}
 
+# for clients that send no host name (https://127.0.0.1:14200)
 tlsStore:
   default:
     defaultCertificate:

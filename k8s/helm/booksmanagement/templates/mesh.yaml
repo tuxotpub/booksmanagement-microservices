@@ -1,7 +1,7 @@
 {{- /*
 Istio ambient mesh (mesh.enabled): only mutual TLS may reach the pods, i.e. Kafka, PostgreSQL, OTLP, Loki, Kafka Connect and
 the services' and Keycloak's HTTP. The ztunnel on the node encrypts; the applications don't notice.
-Exceptions: the ports the browser reaches through a node port, without the ingress controller. That client isn't in the
+Exceptions: the ports the browser reaches through a node port, without the gateway. That client isn't in the
 mesh (its own encryption: tls.enabled). Probes come from the kubelet and bypass the mesh.
 */}}
 {{- if .Values.mesh.enabled }}

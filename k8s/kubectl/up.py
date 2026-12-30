@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs the books management stack on a local kind cluster without Helm (idempotent: re-run it after a code change).
 The same cluster, ports and resources as k8s/kind/up.py, but applied with kubectl from manifests rendered beforehand:
-  k8s/kubectl/traefik.yaml, headlamp.yaml   the ingress controller and the Kubernetes dashboard
+  k8s/kubectl/traefik.yaml, headlamp.yaml   the API gateway and the Kubernetes dashboard
   k8s/helm/booksmanagement.yaml             the application, rendered from the chart with its default values
 Change the chart, never these files, then regenerate them (command in each header; only that needs Helm).
 HTTPS (TLS=1), the mesh (MESH=1), Argo CD (GITOPS) and other values (HELM_ARGS, BM_NAMESPACE) need k8s/kind/up.py. A cluster
@@ -32,6 +32,10 @@ UNSUPPORTED = ("TLS", "MESH", "GITOPS", "HELM_ARGS", "BM_NAMESPACE")  # settings
 TRAEFIK_VERSION = "v3.8.0"  # the image's version in traefik.yaml
 TRAEFIK_CRDS = (f"https://raw.githubusercontent.com/traefik/traefik/{TRAEFIK_VERSION}/docs/content/reference/"
                 "dynamic-configuration/kubernetes-crd-definition-v1.yml")
+
+GATEWAY_API_VERSION = "v1.7.0"  # the one Traefik's version supports; also in k8s/kind/up.py
+GATEWAY_API_CRDS = ("https://github.com/kubernetes-sigs/gateway-api/releases/download/"
+                    f"{GATEWAY_API_VERSION}/standard-install.yaml")
 
 
 def step(message: str) -> None:
@@ -101,10 +105,13 @@ def main() -> None:
     if output("kubectl", "--context", CONTEXT, "get", "secrets", "-A", "-l", "owner=helm", "-o", "name"):
         sys.exit("The cluster runs the Helm releases of k8s/kind/up.py: run down.py first (deletes the data).")
 
-    step("Traefik (ingress controller)")
+    step("Traefik (API gateway)")
     create_namespace("traefik")
+    apply("traefik", GATEWAY_API_CRDS)
     apply("traefik", TRAEFIK_CRDS)
-    k("wait", "--for=condition=Established", "--timeout=60s", "crd/middlewares.traefik.io", "crd/ingressroutes.traefik.io")
+    k("wait", "--for=condition=Established", "--timeout=60s", "crd/middlewares.traefik.io", "crd/ingressroutes.traefik.io",
+      "crd/gatewayclasses.gateway.networking.k8s.io", "crd/gateways.gateway.networking.k8s.io",
+      "crd/httproutes.gateway.networking.k8s.io")
     apply("traefik", KUBECTL_DIR / "traefik.yaml")
     k("-n", "traefik", "rollout", "status", "deploy/traefik", "--timeout=5m")
 

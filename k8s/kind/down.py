@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Deletes the kind cluster with everything in it (volumes included). To keep the data and only stop it:
-  docker stop booksmanagement-control-plane   (docker start ... later)
+  docker stop $(kind get nodes --name booksmanagement)   (docker start ... later)
 """
 import os
 import subprocess

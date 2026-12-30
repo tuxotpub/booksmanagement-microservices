@@ -1,6 +1,6 @@
 {{- /*
-The ingress controller first (sync wave -1: the chart's Middleware resources need Traefik's CRDs), then the
-application. Argo CD waits for the health of a wave's Applications thanks to the Application health check in
+Traefik first (sync wave -1: the chart's Middleware resources need its CRDs, the HTTPRoutes its Gateway), then the
+application. The Gateway API's CRDs are there already (k8s/kind/up.py). Argo CD waits for the health of a wave's Applications thanks to the Application health check in
 k8s/argocd/argocd-values.yaml. Everything syncs automatically, prunes and repairs drift (selfHeal).
 */}}
 {{- $sync := dict "automated" (dict "prune" true "selfHeal" true) "retry" (dict "limit" 5 "backoff" (dict "duration" "15s" "factor" 2 "maxDuration" "5m")) }}

@@ -1,6 +1,6 @@
 {{- /*
 Keycloak in production mode with its own database (keycloak), HTTP only (tls.enabled: HTTPS for the browser, port 8443). Its own origin, like a real IdP
-(not behind the ingress): the browser and the tokens' issuer use publicUrls.keycloak (NodePort), the services
+(not behind the gateway): the browser and the tokens' issuer use publicUrls.keycloak (NodePort), the services
 reach it as http://keycloak:8080 (token keys). The realm (files/ -> keycloak/realm-booksmanagement.json) is
 imported on the first start only; after changing it, delete the realm in the admin console and restart Keycloak.
 */}}

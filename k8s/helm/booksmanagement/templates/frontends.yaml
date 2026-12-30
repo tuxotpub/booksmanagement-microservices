@@ -1,5 +1,5 @@
 {{- /*
-Three variants of the same UI (as in compose). None is behind the ingress (the API gateway): each is served by its own
+Three variants of the same UI (as in compose). None is behind the API gateway: each is served by its own
 nginx on its own NodePort (publicUrls.spa, .react, .mfe), and the browser calls the APIs cross-origin at
 publicUrls.api/api (api-cors middleware).
   SPA (frontend-spa), React SPA (frontend-spa-react)

@@ -22,5 +22,5 @@ Arguments: $ARGUMENTS
 5. **Mirror** the endpoint in the other service if it is symmetric (skill `mirror-change`).
 6. **Tests**: `*ControllerTest` (mapping, 400 for page/size/sort out of range), `*ControllerTestIT` (paging over HTTP,
    public access), persistence/service tests for ordering and stable pages.
-7. **Gateway**: a new path prefix outside `/api/authors`/`/api/books` needs Traefik routers (compose labels **and** chart Ingress).
+7. **Gateway**: a new path prefix outside `/api/authors`/`/api/books` needs Traefik routers (compose labels **and** the chart's HTTPRoute: `services.instances.*.apiPaths`).
 8. **Frontends**: if the UI uses it, add it to the `data/` code of all three frontends. Lookups load all pages.

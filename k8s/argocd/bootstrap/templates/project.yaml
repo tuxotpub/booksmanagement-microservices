@@ -12,6 +12,6 @@ spec:
   destinations:
     - {server: https://kubernetes.default.svc, namespace: {{ .Values.namespace | quote }}}
     - {server: https://kubernetes.default.svc, namespace: traefik}
-  # Traefik: CRDs, IngressClasses, ClusterRoles; the chart: namespaces (CreateNamespace)
+  # Traefik: CRDs, GatewayClass, ClusterRoles; the chart: namespaces (CreateNamespace)
   clusterResourceWhitelist:
     - {group: "*", kind: "*"}

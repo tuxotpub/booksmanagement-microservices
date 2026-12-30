@@ -34,7 +34,7 @@ reach it, does it keep data, does it always run or only on demand (no login = op
    capabilities. Data → StatefulSet with a volume. Fixed resource name = compose service name.
 10. **`networkpolicies.yaml`:** ingress is denied by default. Add its own rule **and** add it as a source to every component it
     calls. Update the overview comment at the top.
-11. **Access:** `Ingress` with a `*.localhost` host, or a NodePort plus the port mapping in `k8s/kind/cluster.yaml`
+11. **Access:** `HTTPRoute` with a `*.localhost` host (helper `bm.hostRoute`), or a NodePort plus the port mapping in `k8s/kind/cluster.yaml`
     (compose port + 10000; an existing kind cluster must be recreated for it).
 12. **Configuration files** are shared through symlinks in `files/`, never copied.
 13. **Regenerate** `k8s/helm/booksmanagement.yaml` with the command in its header and keep the header.

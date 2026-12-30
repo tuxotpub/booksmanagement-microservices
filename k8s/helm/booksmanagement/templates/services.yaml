@@ -1,4 +1,4 @@
-{{- /* author-service and publication-service (Spring profile = services.environment), reached through the ingress only
+{{- /* author-service and publication-service (Spring profile = services.environment), reached through the gateway only
 (see networkpolicies.yaml). */}}
 {{- $replicas := int .Values.services.replicas }}
 {{- if lt $replicas 3 }}{{ fail "services.replicas must be at least 3" }}{{ end }}
@@ -71,7 +71,7 @@ spec:
             - name: KAFKA_BOOTSTRAP_SERVERS
               value: {{ include "bm.kafkaBootstrap" $ | quote }}
             {{- end }}
-            # behind the ingress: honour X-Forwarded-* (generated links, Swagger UI server URL)
+            # behind the gateway: honour X-Forwarded-* (generated links, Swagger UI server URL)
             - name: SERVER_FORWARD_HEADERS_STRATEGY
               value: framework
             # /actuator/health/liveness and /readiness for the probes
@@ -100,7 +100,7 @@ spec:
           ports:
             - name: http
               containerPort: {{ $svc.port }}
-          # keeps serving while the ingress and kube-proxy drop the terminating pod's endpoint, then SIGTERM
+          # keeps serving while the gateway and kube-proxy drop the terminating pod's endpoint, then SIGTERM
           lifecycle:
             preStop:
               sleep: {seconds: {{ $.Values.services.preStopSleepSeconds }}}
@@ -111,7 +111,7 @@ spec:
           livenessProbe:
             httpGet: {path: /actuator/health/liveness, port: http}
             periodSeconds: 20
-          # the ingress only routes to ready pods (like Traefik and the Docker HEALTHCHECK in compose)
+          # the gateway only routes to ready pods (like Traefik and the Docker HEALTHCHECK in compose)
           readinessProbe:
             httpGet: {path: /actuator/health/readiness, port: http}
             periodSeconds: 10

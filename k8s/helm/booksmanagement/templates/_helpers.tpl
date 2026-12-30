@@ -116,3 +116,38 @@ an unknown database. Call with (dict "ctx" $ "database" "author_db").
     requests: {cpu: 10m, memory: 16Mi}
     limits: {memory: 64Mi}
 {{- end }}
+
+{{- /*
+Gateway API. The API server's defaults (group, kind, weight) are written out: Argo CD would otherwise show the routes as
+out of sync.
+*/}}
+{{- /* Attaches an HTTPRoute to Traefik's Gateway (gateway.*). Context: the root */}}
+{{- define "bm.parentRefs" -}}
+parentRefs:
+  - group: gateway.networking.k8s.io
+    kind: Gateway
+    name: {{ .Values.gateway.name }}
+    namespace: {{ .Values.gateway.namespace }}
+    sectionName: {{ .Values.gateway.listener }}
+{{- end }}
+
+{{- /* The Service (name, port) a rule of an HTTPRoute sends to */}}
+{{- define "bm.backendRefs" -}}
+backendRefs:
+  - {group: "", kind: Service, name: {{ .name }}, port: {{ .port }}, weight: 1}
+{{- end }}
+
+{{- /* An HTTPRoute (name) that sends everything on a host name (host) to one Service (service, port) */}}
+{{- define "bm.hostRoute" -}}
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  {{- include "bm.metadata" (dict "ctx" .ctx "name" .name) | nindent 2 }}
+spec:
+  {{- include "bm.parentRefs" .ctx | nindent 2 }}
+  hostnames: [{{ .host | quote }}]
+  rules:
+    - matches:
+        - path: {type: PathPrefix, value: /}
+      {{- include "bm.backendRefs" (dict "name" .service "port" .port) | nindent 6 }}
+{{- end }}

@@ -9,8 +9,8 @@ cluster).
 
 ```
 k8s/
-  kind/cluster.yaml          kind cluster: one node, NodePorts mapped to 127.0.0.1 (table below)
-  kind/traefik-values.yaml   Traefik = ingress controller (API gateway), as in compose
+  kind/cluster.yaml          kind cluster: a control plane and two workers, NodePorts mapped to 127.0.0.1 (table below)
+  kind/traefik-values.yaml   Traefik = API gateway (Gateway API), as in compose
   kind/tls-values.yaml, kind/traefik-tls-values.yaml   on top of the two charts' values for TLS=1 (HTTPS)
   kind/istio/, kind/check-mesh.py   Istio's values for MESH=1 (mutual TLS between the pods), and its check
   kind/headlamp-values.yaml  Headlamp = Kubernetes dashboard
@@ -27,7 +27,7 @@ Needs Docker, [kind](https://kind.sigs.k8s.io/docs/user/quick-start/#installatio
 [kubectl](https://kubernetes.io/docs/tasks/tools/) [Helm](https://helm.sh/docs/intro/install/) (3 or 4) and Python 3 (the scripts).
 
 ```bash
-k8s/kind/up.py          # cluster + Traefik + Headlamp + build/load images + chart; re-run after a code change
+k8s/kind/up.py          # cluster + Gateway API CRDs + Traefik + Headlamp + build/load images + chart; re-run after a code change
 k8s/kind/down.py        # delete the cluster (all data)
 ```
 
@@ -83,7 +83,8 @@ Needs Docker, kind, kubectl and Python 3. `SKIP_BUILD=1` works as above, `KAFKA_
 
 With either script: if `fluent-bit` keeps restarting with `Too many open files` (no logs, metrics or traces in Grafana), the host's
 inotify limit is too low, typically with several kind clusters running: `sudo sysctl fs.inotify.max_user_instances=512`
-(permanently: a file in `/etc/sysctl.d/`).
+(permanently: a file in `/etc/sysctl.d/`). The same limit can stop the
+three-node cluster from being created at all (`could not find a log line that matches "Reached target ..."`).
 
 ## HTTPS
 
@@ -95,7 +96,7 @@ Same host ports, `https://` instead of `http://` for the APIs, the three UIs, Ke
 Grafana, Kafka UI, Argo CD). First trust the local CA: [TLS](../docs/technical-reference.md#tls).
 
 - `up.py` creates the certificate and puts it into the Secret `bm-tls` in the namespaces `traefik` and `booksmanagement`.
-  Traefik's entry point `web` switches to TLS; the UIs' nginx (443) and Keycloak (8443) speak TLS themselves behind the same node
+  The Gateway's listener `web` switches to HTTPS; the UIs' nginx (443) and Keycloak (8443) speak TLS themselves behind the same node
   ports (chart value `tls.enabled`). Another certificate: put it into that Secret, valid for the hosts of `publicUrls`.
 - **An existing cluster** keeps its old sign-in URLs, because Keycloak imports the realm on its first start only: delete the
   realm `booksmanagement` in the admin console and restart Keycloak (this deletes the users added since), or recreate the
@@ -134,7 +135,7 @@ What to look at before using it for real:
 | What does it cost? | Response times (Grafana) and memory of `istiod` and `ztunnel`, with and without `MESH=1`, under the same load |
 | What if Istio fails? | `kubectl -n istio-system rollout restart ds/ztunnel` (open connections break: do Kafka, Debezium and the services recover?), or `scale deploy/istiod --replicas=0` (existing pods keep working until their certificates expire, new ones don't start properly) |
 
-A kind cluster has one node, so it can't show the real case: traffic crossing between nodes. Known limits of this setup: all
+The pods are spread over two workers, so part of the traffic really crosses between nodes (though all on one machine). Known limits of this setup: all
 pods share the ServiceAccount `default` and so one identity, and the NetworkPolicies can't tell ports apart inside the tunnel. A real
 cluster would add a ServiceAccount per component and `AuthorizationPolicy`s.
 
@@ -157,7 +158,7 @@ GITOPS=github REGISTRY_USER=me REGISTRY_TOKEN=... k8s/kind/up.py
 # private repository: GIT_TOKEN=... (GIT_USER)
 ```
 
-`up.py` then installs Headlamp, Argo CD (`argocd/argocd-values.yaml`) and the root Application
+`up.py` then installs the Gateway API's CRDs, Headlamp, Argo CD (`argocd/argocd-values.yaml`) and the root Application
 `booksmanagement-root`, which renders `argocd/bootstrap` (app of apps) from Git:
 
 | Application | Source | Namespace |
@@ -199,15 +200,15 @@ http://argocd.localhost:14200 (through Traefik), user `admin`, password
 | `kafka-1`, `kafka-2`, `kafka-3` | StatefulSet `kafka-broker` (KRaft, `kafka.replicas: 3`, the minimum; each pod broker and controller with its own volume, fixed `CLUSTER_ID`), headless Service `kafka-headless`, PodDisruptionBudget (one node at a time) |
 | `connect` | Deployment (offsets/configs in Kafka topics) |
 | `connect-init` | Job `connect-init-<revision>`. It waits for Connect and both services' readiness, then `PUT`s both outbox connectors (`author`, `publication`) |
-| `kafka-ui` (profile `kafka-ui`) | Deployment + Ingress `kafka-ui.localhost`, off by default: `HELM_ARGS="--set kafkaUi.enabled=true" k8s/kind/up.py` (Argo CD: `kafkaUi.enabled` in `argocd/envs/<env>.yaml`). No login, so only for a private ingress |
-| `keycloak`, `mailpit` | Deployments, NodePort Services (own origins, not behind the ingress, as in compose) |
+| `kafka-ui` (profile `kafka-ui`) | Deployment + HTTPRoute `kafka-ui.localhost`, off by default: `HELM_ARGS="--set kafkaUi.enabled=true" k8s/kind/up.py` (Argo CD: `kafkaUi.enabled` in `argocd/envs/<env>.yaml`). No login, so only for a private gateway |
+| `keycloak`, `mailpit` | Deployments, NodePort Services (own origins, not behind the gateway, as in compose) |
 | `author-service`, `publication-service` (3 replicas each) | Deployments (`services.replicas: 3`, the minimum), a PodDisruptionBudget each (one pod at a time); probes on `/actuator/health/liveness` and `/readiness`. Graceful shutdown: a 5s `preStop` sleep, then SIGTERM, `terminationGracePeriodSeconds: 45` (values `services.preStopSleepSeconds`/`terminationGracePeriodSeconds`). Both get `KAFKA_BOOTSTRAP_SERVERS` |
-| `frontend-spa`, `frontend-spa-react`, `shell` | Deployments, NodePort Services (own origins, not behind the ingress, as in compose) |
+| `frontend-spa`, `frontend-spa-react`, `shell` | Deployments, NodePort Services (own origins, not behind the gateway, as in compose) |
 | `authors-mfe`, `publications-mfe` | Deployments, ClusterIP Services: the shell's nginx proxies `/mfe/authors/`, `/mfe/publications/` to them |
-| `traefik` + labels | Traefik from its own chart; `Ingress` resources + Traefik `Middleware`s (`api-cors`, `security-headers`, `compress`) |
+| `traefik` + labels | Traefik from its own chart; its `Gateway` `traefik-gateway` (namespace `traefik`) + the chart's `HTTPRoute`s with Traefik `Middleware`s (`api-cors`, `security-headers`, `compress`) as `ExtensionRef` filters |
 | `socket-proxy` | not needed (Traefik reads the Kubernetes API) |
 | `fluent-bit` | DaemonSet `fluent-bit` (`observability.fluentBit.*`) with the same configuration (symlink `files/fluent-bit` → `observability/fluent-bit/`) as ConfigMap; tails the services' files in the node's `/var/log/containers`, keeps its read positions in the node's `/var/lib/fluent-bit-<namespace>`. The services get `OTLP_ENDPOINT=http://fluent-bit:4318` and JSON logs. `observability.enabled=false` turns all of it off |
-| `lgtm` (grafana/otel-lgtm) | StatefulSet `lgtm` with a volume (`observability.*`), Ingress `grafana.localhost`, dashboards from `observability/grafana/` (symlink `files/grafana`) as ConfigMap `lgtm-dashboards`; the ingress Traefik exports to it (`kind/traefik-values.yaml`; `up.py` and the Argo CD bootstrap point it at `lgtm.<namespace>.svc`) |
+| `lgtm` (grafana/otel-lgtm) | StatefulSet `lgtm` with a volume (`observability.*`), HTTPRoute `grafana.localhost`, dashboards from `observability/grafana/` (symlink `files/grafana`) as ConfigMap `lgtm-dashboards`; the gateway Traefik exports to it (`kind/traefik-values.yaml`; `up.py` and the Argo CD bootstrap point it at `lgtm.<namespace>.svc`) |
 | tier networks | `NetworkPolicy`s (`networkPolicies.enabled`): default deny ingress plus one allow rule per component. kind's CNI enforces them |
 
 Notes:
@@ -221,9 +222,18 @@ Notes:
   origin, the UIs' `config.js` and the realm's `bm-ui` origins (redirect URIs, web origins, post-logout URIs:
   placeholders in the realm file, filled from Keycloak's `BM_SPA_ORIGIN`/`BM_MFE_ORIGIN`/`BM_REACT_ORIGIN`, as in compose). Keycloak
   imports the realm on its **first** start only: after changing an origin, delete the realm in the admin console and restart Keycloak.
-- **The UIs are outside the ingress**, as in compose: Traefik serves the APIs, the service hosts and the tools. Their
+- **The UIs are outside the gateway**, as in compose: Traefik serves the APIs, the service hosts and the tools. Their
   NodePorts (`nodePorts.mfe`/`.spa`/`.react`) are mapped to the host by `kind/cluster.yaml`.
+- **Gateway API.** `up.py` installs its CRDs (no chart brings them; `GATEWAY_API_VERSION` in both `up.py`, the version that the
+  Traefik version supports). Check: `kubectl get gateway,httproute -A`. Another gateway: `gateway.*` in `values.yaml`, but the
+  CORS, header and compression filters are Traefik's own (`gateway.traefikMiddlewares`).
+- **Upgrading from the Ingresses.** Re-run the same `up.py`, no new cluster needed; expect a short interruption of the APIs. Helm
+  and Argo CD remove the old resources (Argo CD: re-run `up.py` with `GITOPS=<env>` first, it installs the CRDs). After
+  `k8s/kubectl/up.py` they stay, unused:
+  `kubectl -n booksmanagement delete ingress api service-hosts grafana kafka-ui --ignore-not-found; kubectl delete ingressclass traefik`.
 - **Upgrading from the UIs behind Traefik** (release `traefik-mfe`). kind maps host ports only when it creates a cluster:
+  recreate it (`k8s/kind/down.py`, then `k8s/kind/up.py`; deletes all its data).
+- **Upgrading from the one-node cluster.** kind can't add nodes to an existing cluster, and `up.py` keeps using the one it finds:
   recreate it (`k8s/kind/down.py`, then `k8s/kind/up.py`; deletes all its data).
 - **Upgrading from one PostgreSQL per database.** The StatefulSets `author-db`, `publication-db` and `keycloak-db` are replaced
   by `postgres` with a new, empty volume; no data is carried over, and Kafka still holds Debezium's offsets of the old

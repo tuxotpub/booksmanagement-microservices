@@ -3,7 +3,7 @@
 # regenerate (from the repository root; ci/check-charts.py fails if it is out of date):
 #   helm template booksmanagement k8s/helm/booksmanagement -n booksmanagement --set kafkaUi.enabled=true
 # (output below this header). Default values.yaml, except that the optional Kafka UI is enabled so that every component
-# shows up (Deployment, Service, Ingress, its NetworkPolicy rules); k8s/kubectl/up.py leaves it out unless KAFKA_UI=1. Both up.py add an
+# shows up (Deployment, Service, HTTPRoute, its NetworkPolicy rules); k8s/kubectl/up.py leaves it out unless KAFKA_UI=1. Both up.py add an
 # image id annotation per pod. Not included: Traefik and Headlamp, which come from their own charts (k8s/kubectl/*.yaml).
 ---
 # Source: booksmanagement/templates/networkpolicies.yaml
@@ -23,6 +23,7 @@ spec:
     matchLabels:
       app.kubernetes.io/part-of: booksmanagement
   policyTypes: [Ingress]
+
 ---
 # Source: booksmanagement/templates/networkpolicies.yaml
 # Keycloak sends its emails to Mailpit's SMTP port
@@ -50,6 +51,7 @@ spec:
               app.kubernetes.io/part-of: booksmanagement
       ports:
         - port: 1025
+
 ---
 # Source: booksmanagement/templates/networkpolicies.yaml
 # the Kafka nodes among themselves: replication and the controller quorum
@@ -78,6 +80,7 @@ spec:
       ports:
         - port: 9092
         - port: 9093
+
 ---
 # Source: booksmanagement/templates/networkpolicies.yaml
 apiVersion: networking.k8s.io/v1
@@ -107,6 +110,7 @@ spec:
               app.kubernetes.io/part-of: booksmanagement
       ports:
         - port: 8081
+
 ---
 # Source: booksmanagement/templates/networkpolicies.yaml
 apiVersion: networking.k8s.io/v1
@@ -133,6 +137,7 @@ spec:
               app.kubernetes.io/part-of: booksmanagement
       ports:
         - port: 80
+
 ---
 # Source: booksmanagement/templates/networkpolicies.yaml
 apiVersion: networking.k8s.io/v1
@@ -163,6 +168,7 @@ spec:
               app.kubernetes.io/part-of: booksmanagement
       ports:
         - port: 8083
+
 ---
 # Source: booksmanagement/templates/networkpolicies.yaml
 apiVersion: networking.k8s.io/v1
@@ -193,6 +199,7 @@ spec:
               app.kubernetes.io/part-of: booksmanagement
       ports:
         - port: 4318
+
 ---
 # Source: booksmanagement/templates/networkpolicies.yaml
 apiVersion: networking.k8s.io/v1
@@ -214,6 +221,7 @@ spec:
   ingress:
     - ports:
         - port: 80
+
 ---
 # Source: booksmanagement/templates/networkpolicies.yaml
 apiVersion: networking.k8s.io/v1
@@ -235,6 +243,7 @@ spec:
   ingress:
     - ports:
         - port: 80
+
 ---
 # Source: booksmanagement/templates/networkpolicies.yaml
 apiVersion: networking.k8s.io/v1
@@ -273,6 +282,7 @@ spec:
               app.kubernetes.io/part-of: booksmanagement
       ports:
         - port: 9092
+
 ---
 # Source: booksmanagement/templates/networkpolicies.yaml
 apiVersion: networking.k8s.io/v1
@@ -299,6 +309,7 @@ spec:
         
       ports:
         - port: 8080
+
 ---
 # Source: booksmanagement/templates/networkpolicies.yaml
 apiVersion: networking.k8s.io/v1
@@ -320,6 +331,7 @@ spec:
   ingress:
     - ports:
         - port: 8080
+
 ---
 # Source: booksmanagement/templates/networkpolicies.yaml
 apiVersion: networking.k8s.io/v1
@@ -351,6 +363,7 @@ spec:
         - port: 3000
         - port: 3100
         - port: 4318
+
 ---
 # Source: booksmanagement/templates/networkpolicies.yaml
 apiVersion: networking.k8s.io/v1
@@ -372,6 +385,7 @@ spec:
   ingress:
     - ports:
         - port: 8025
+
 ---
 # Source: booksmanagement/templates/networkpolicies.yaml
 apiVersion: networking.k8s.io/v1
@@ -410,6 +424,7 @@ spec:
               app.kubernetes.io/part-of: booksmanagement
       ports:
         - port: 5432
+
 ---
 # Source: booksmanagement/templates/networkpolicies.yaml
 apiVersion: networking.k8s.io/v1
@@ -439,6 +454,7 @@ spec:
               app.kubernetes.io/part-of: booksmanagement
       ports:
         - port: 8082
+
 ---
 # Source: booksmanagement/templates/networkpolicies.yaml
 apiVersion: networking.k8s.io/v1
@@ -465,6 +481,7 @@ spec:
               app.kubernetes.io/part-of: booksmanagement
       ports:
         - port: 80
+
 ---
 # Source: booksmanagement/templates/networkpolicies.yaml
 apiVersion: networking.k8s.io/v1
@@ -486,6 +503,7 @@ spec:
   ingress:
     - ports:
         - port: 80
+
 ---
 # Source: booksmanagement/templates/messaging.yaml
 # Voluntary disruptions (node drain) take down one node at a time: two of three stay in sync
@@ -505,6 +523,7 @@ spec:
     matchLabels:
       app.kubernetes.io/name: kafka
       app.kubernetes.io/part-of: booksmanagement
+
 ---
 # Source: booksmanagement/templates/services.yaml
 # Voluntary disruptions (node drain) take down one pod at a time
@@ -524,6 +543,7 @@ spec:
     matchLabels:
       app.kubernetes.io/name: author-service
       app.kubernetes.io/part-of: booksmanagement
+
 ---
 # Source: booksmanagement/templates/services.yaml
 # Voluntary disruptions (node drain) take down one pod at a time
@@ -543,6 +563,7 @@ spec:
     matchLabels:
       app.kubernetes.io/name: publication-service
       app.kubernetes.io/part-of: booksmanagement
+
 ---
 # Source: booksmanagement/templates/keycloak.yaml
 apiVersion: v1
@@ -559,6 +580,7 @@ type: Opaque
 stringData:
   username: "admin"
   password: "admin"
+
 ---
 # Source: booksmanagement/templates/messaging.yaml
 apiVersion: v1
@@ -631,6 +653,7 @@ stringData:
       "transforms.outbox.type": "io.debezium.transforms.outbox.EventRouter",
       "value.converter": "org.apache.kafka.connect.storage.StringConverter"
     }
+
 ---
 # Source: booksmanagement/templates/postgres.yaml
 apiVersion: v1
@@ -647,6 +670,7 @@ type: Opaque
 stringData:
   username: "postgres"
   password: "postgres"
+
 ---
 # Source: booksmanagement/templates/postgres.yaml
 # the database's own login
@@ -664,6 +688,7 @@ type: Opaque
 stringData:
   username: "keycloak"
   password: "keycloak"
+
 ---
 # Source: booksmanagement/templates/keycloak.yaml
 apiVersion: v1
@@ -847,6 +872,8 @@ data:
         }
       ]
     }
+    
+
 ---
 # Source: booksmanagement/templates/observability.yaml
 apiVersion: v1
@@ -978,6 +1005,7 @@ data:
         format: json
         time_key: "@timestamp"
         time_format: "%Y-%m-%dT%H:%M:%S.%L%z"
+
 ---
 # Source: booksmanagement/templates/observability.yaml
 apiVersion: v1
@@ -2032,6 +2060,7 @@ data:
         }
       ]
     }
+
 ---
 # Source: booksmanagement/templates/postgres.yaml
 apiVersion: v1
@@ -2059,6 +2088,7 @@ data:
     create database "publication_db";
     revoke connect on database "publication_db" from public;
     SQL
+
 ---
 # Source: booksmanagement/templates/frontends.yaml
 apiVersion: v1
@@ -2081,6 +2111,7 @@ spec:
       port: 80
       targetPort: http
       nodePort: 30400
+
 ---
 # Source: booksmanagement/templates/frontends.yaml
 apiVersion: v1
@@ -2103,6 +2134,7 @@ spec:
       port: 80
       targetPort: http
       nodePort: 30500
+
 ---
 # Source: booksmanagement/templates/frontends.yaml
 apiVersion: v1
@@ -2125,6 +2157,7 @@ spec:
       port: 80
       targetPort: http
       nodePort: 30300
+
 ---
 # Source: booksmanagement/templates/frontends.yaml
 apiVersion: v1
@@ -2145,6 +2178,7 @@ spec:
     - name: http
       port: 80
       targetPort: http
+
 ---
 # Source: booksmanagement/templates/frontends.yaml
 apiVersion: v1
@@ -2165,6 +2199,7 @@ spec:
     - name: http
       port: 80
       targetPort: http
+
 ---
 # Source: booksmanagement/templates/kafka-ui.yaml
 apiVersion: v1
@@ -2185,6 +2220,7 @@ spec:
     - name: http
       port: 8080
       targetPort: http
+
 ---
 # Source: booksmanagement/templates/keycloak.yaml
 apiVersion: v1
@@ -2208,6 +2244,7 @@ spec:
       port: 8080
       targetPort: http
       nodePort: 30180
+
 ---
 # Source: booksmanagement/templates/keycloak.yaml
 # Catches every email Keycloak sends (password reset). SMTP mailpit:1025 (the realm's
@@ -2235,6 +2272,7 @@ spec:
     - name: smtp
       port: 1025
       targetPort: smtp
+
 ---
 # Source: booksmanagement/templates/messaging.yaml
 # Gives every node its own DNS name: kafka-broker-<n>.kafka-headless
@@ -2262,6 +2300,7 @@ spec:
     - name: controller
       port: 9093
       targetPort: controller
+
 ---
 # Source: booksmanagement/templates/messaging.yaml
 # Kafka Connect with the Debezium PostgreSQL connector; REST API on :8083 (kubectl port-forward svc/connect 8083).
@@ -2284,6 +2323,7 @@ spec:
     - name: http
       port: 8083
       targetPort: http
+
 ---
 # Source: booksmanagement/templates/observability.yaml
 apiVersion: v1
@@ -2304,6 +2344,7 @@ spec:
     - name: otlp-http
       port: 4318
       targetPort: otlp-http
+
 ---
 # Source: booksmanagement/templates/observability.yaml
 apiVersion: v1
@@ -2330,6 +2371,7 @@ spec:
     - name: loki
       port: 3100
       targetPort: loki
+
 ---
 # Source: booksmanagement/templates/postgres.yaml
 apiVersion: v1
@@ -2350,6 +2392,7 @@ spec:
     - name: postgres
       port: 5432
       targetPort: postgres
+
 ---
 # Source: booksmanagement/templates/services.yaml
 apiVersion: v1
@@ -2370,6 +2413,7 @@ spec:
     - name: http
       port: 8081
       targetPort: http
+
 ---
 # Source: booksmanagement/templates/services.yaml
 apiVersion: v1
@@ -2390,6 +2434,7 @@ spec:
     - name: http
       port: 8082
       targetPort: http
+
 ---
 # Source: booksmanagement/templates/observability.yaml
 apiVersion: apps/v1
@@ -2469,6 +2514,7 @@ spec:
         # read positions in the log files: on the node, like the files, so a new pod continues where the old one stopped
         - name: state
           hostPath: {path: /var/lib/fluent-bit-booksmanagement, type: DirectoryOrCreate}
+
 ---
 # Source: booksmanagement/templates/frontends.yaml
 apiVersion: apps/v1
@@ -2521,6 +2567,7 @@ spec:
             requests:
               cpu: 10m
               memory: 16Mi
+
 ---
 # Source: booksmanagement/templates/frontends.yaml
 apiVersion: apps/v1
@@ -2573,6 +2620,7 @@ spec:
             requests:
               cpu: 10m
               memory: 16Mi
+
 ---
 # Source: booksmanagement/templates/frontends.yaml
 apiVersion: apps/v1
@@ -2629,6 +2677,7 @@ spec:
             requests:
               cpu: 10m
               memory: 16Mi
+
 ---
 # Source: booksmanagement/templates/frontends.yaml
 apiVersion: apps/v1
@@ -2676,6 +2725,7 @@ spec:
             requests:
               cpu: 10m
               memory: 16Mi
+
 ---
 # Source: booksmanagement/templates/frontends.yaml
 apiVersion: apps/v1
@@ -2723,6 +2773,7 @@ spec:
             requests:
               cpu: 10m
               memory: 16Mi
+
 ---
 # Source: booksmanagement/templates/kafka-ui.yaml
 apiVersion: apps/v1
@@ -2789,6 +2840,7 @@ spec:
             requests:
               cpu: 50m
               memory: 384Mi
+
 ---
 # Source: booksmanagement/templates/keycloak.yaml
 apiVersion: apps/v1
@@ -2900,6 +2952,7 @@ spec:
         - name: realm
           configMap:
             name: keycloak-realm
+
 ---
 # Source: booksmanagement/templates/keycloak.yaml
 apiVersion: apps/v1
@@ -2946,6 +2999,7 @@ spec:
             requests:
               cpu: 10m
               memory: 32Mi
+
 ---
 # Source: booksmanagement/templates/messaging.yaml
 apiVersion: apps/v1
@@ -3017,6 +3071,7 @@ spec:
             requests:
               cpu: 100m
               memory: 512Mi
+
 ---
 # Source: booksmanagement/templates/services.yaml
 apiVersion: apps/v1
@@ -3082,7 +3137,7 @@ spec:
                 secretKeyRef: {name: postgres, key: password}
             - name: KAFKA_BOOTSTRAP_SERVERS
               value: "kafka-broker-0.kafka-headless:9092,kafka-broker-1.kafka-headless:9092,kafka-broker-2.kafka-headless:9092"
-            # behind the ingress: honour X-Forwarded-* (generated links, Swagger UI server URL)
+            # behind the gateway: honour X-Forwarded-* (generated links, Swagger UI server URL)
             - name: SERVER_FORWARD_HEADERS_STRATEGY
               value: framework
             # /actuator/health/liveness and /readiness for the probes
@@ -3102,7 +3157,7 @@ spec:
           ports:
             - name: http
               containerPort: 8081
-          # keeps serving while the ingress and kube-proxy drop the terminating pod's endpoint, then SIGTERM
+          # keeps serving while the gateway and kube-proxy drop the terminating pod's endpoint, then SIGTERM
           lifecycle:
             preStop:
               sleep: {seconds: 5}
@@ -3113,7 +3168,7 @@ spec:
           livenessProbe:
             httpGet: {path: /actuator/health/liveness, port: http}
             periodSeconds: 20
-          # the ingress only routes to ready pods (like Traefik and the Docker HEALTHCHECK in compose)
+          # the gateway only routes to ready pods (like Traefik and the Docker HEALTHCHECK in compose)
           readinessProbe:
             httpGet: {path: /actuator/health/readiness, port: http}
             periodSeconds: 10
@@ -3133,6 +3188,7 @@ spec:
       volumes:
         - name: tmp
           emptyDir: {}
+
 ---
 # Source: booksmanagement/templates/services.yaml
 apiVersion: apps/v1
@@ -3198,7 +3254,7 @@ spec:
                 secretKeyRef: {name: postgres, key: password}
             - name: KAFKA_BOOTSTRAP_SERVERS
               value: "kafka-broker-0.kafka-headless:9092,kafka-broker-1.kafka-headless:9092,kafka-broker-2.kafka-headless:9092"
-            # behind the ingress: honour X-Forwarded-* (generated links, Swagger UI server URL)
+            # behind the gateway: honour X-Forwarded-* (generated links, Swagger UI server URL)
             - name: SERVER_FORWARD_HEADERS_STRATEGY
               value: framework
             # /actuator/health/liveness and /readiness for the probes
@@ -3218,7 +3274,7 @@ spec:
           ports:
             - name: http
               containerPort: 8082
-          # keeps serving while the ingress and kube-proxy drop the terminating pod's endpoint, then SIGTERM
+          # keeps serving while the gateway and kube-proxy drop the terminating pod's endpoint, then SIGTERM
           lifecycle:
             preStop:
               sleep: {seconds: 5}
@@ -3229,7 +3285,7 @@ spec:
           livenessProbe:
             httpGet: {path: /actuator/health/liveness, port: http}
             periodSeconds: 20
-          # the ingress only routes to ready pods (like Traefik and the Docker HEALTHCHECK in compose)
+          # the gateway only routes to ready pods (like Traefik and the Docker HEALTHCHECK in compose)
           readinessProbe:
             httpGet: {path: /actuator/health/readiness, port: http}
             periodSeconds: 10
@@ -3249,6 +3305,7 @@ spec:
       volumes:
         - name: tmp
           emptyDir: {}
+
 ---
 # Source: booksmanagement/templates/messaging.yaml
 apiVersion: apps/v1
@@ -3379,6 +3436,7 @@ spec:
         resources:
           requests:
             storage: 2Gi
+
 ---
 # Source: booksmanagement/templates/observability.yaml
 apiVersion: apps/v1
@@ -3459,6 +3517,7 @@ spec:
         resources:
           requests:
             storage: 2Gi
+
 ---
 # Source: booksmanagement/templates/postgres.yaml
 apiVersion: apps/v1
@@ -3544,6 +3603,7 @@ spec:
         resources:
           requests:
             storage: 2Gi
+
 ---
 # Source: booksmanagement/templates/messaging.yaml
 # Registers (or updates: PUT is idempotent) the outbox connectors once Connect is up and both services are ready
@@ -3616,10 +3676,11 @@ spec:
         - name: connectors
           secret:
             secretName: connect-connectors
+
 ---
-# Source: booksmanagement/templates/ingress.yaml
-apiVersion: networking.k8s.io/v1
-kind: Ingress
+# Source: booksmanagement/templates/httproutes.yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
 metadata:
   name: api
   labels:
@@ -3628,79 +3689,98 @@ metadata:
     app.kubernetes.io/instance: booksmanagement
     app.kubernetes.io/managed-by: Helm
     helm.sh/chart: booksmanagement-0.1.0
-  annotations:
-    traefik.ingress.kubernetes.io/router.entrypoints: web
-    traefik.ingress.kubernetes.io/router.middlewares: booksmanagement-api-cors@kubernetescrd,booksmanagement-security-headers@kubernetescrd,booksmanagement-compress@kubernetescrd
 spec:
-  ingressClassName: traefik
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: traefik-gateway
+      namespace: traefik
+      sectionName: web
   rules:
-    - http:
-        paths:
-          - path: /api/authors
-            pathType: Prefix
-            backend:
-              service:
-                name: author-service
-                port: {name: http}
-          - path: /api/admin/authors
-            pathType: Prefix
-            backend:
-              service:
-                name: author-service
-                port: {name: http}
-          - path: /api/books
-            pathType: Prefix
-            backend:
-              service:
-                name: publication-service
-                port: {name: http}
-          - path: /api/admin/books
-            pathType: Prefix
-            backend:
-              service:
-                name: publication-service
-                port: {name: http}
+    - matches:
+        - path: {type: PathPrefix, value: /api/authors}
+        - path: {type: PathPrefix, value: /api/admin/authors}
+      filters:
+        - type: ExtensionRef
+          extensionRef: {group: traefik.io, kind: Middleware, name: api-cors}
+        - type: ExtensionRef
+          extensionRef: {group: traefik.io, kind: Middleware, name: security-headers}
+        - type: ExtensionRef
+          extensionRef: {group: traefik.io, kind: Middleware, name: compress}
+      backendRefs:
+        - {group: "", kind: Service, name: author-service, port: 8081, weight: 1}
+    - matches:
+        - path: {type: PathPrefix, value: /api/books}
+        - path: {type: PathPrefix, value: /api/admin/books}
+      filters:
+        - type: ExtensionRef
+          extensionRef: {group: traefik.io, kind: Middleware, name: api-cors}
+        - type: ExtensionRef
+          extensionRef: {group: traefik.io, kind: Middleware, name: security-headers}
+        - type: ExtensionRef
+          extensionRef: {group: traefik.io, kind: Middleware, name: compress}
+      backendRefs:
+        - {group: "", kind: Service, name: publication-service, port: 8082, weight: 1}
+
 ---
-# Source: booksmanagement/templates/ingress.yaml
+# Source: booksmanagement/templates/httproutes.yaml
 # whole service (Swagger UI, actuator) on its own host name, e.g. http://author-service.localhost:14200
-apiVersion: networking.k8s.io/v1
-kind: Ingress
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
 metadata:
-  name: service-hosts
+  name: author-service
   labels:
-    app.kubernetes.io/name: service-hosts
+    app.kubernetes.io/name: author-service
     app.kubernetes.io/part-of: booksmanagement
     app.kubernetes.io/instance: booksmanagement
     app.kubernetes.io/managed-by: Helm
     helm.sh/chart: booksmanagement-0.1.0
-  annotations:
-    traefik.ingress.kubernetes.io/router.entrypoints: web
 spec:
-  ingressClassName: traefik
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: traefik-gateway
+      namespace: traefik
+      sectionName: web
+  hostnames: ["author-service.localhost"]
   rules:
-    - host: author-service.localhost
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: author-service
-                port: {name: http}
-    - host: publication-service.localhost
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: publication-service
-                port: {name: http}
+    - matches:
+        - path: {type: PathPrefix, value: /}
+      backendRefs:
+        - {group: "", kind: Service, name: author-service, port: 8081, weight: 1}
+
+---
+# Source: booksmanagement/templates/httproutes.yaml
+# whole service (Swagger UI, actuator) on its own host name, e.g. http://author-service.localhost:14200
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: publication-service
+  labels:
+    app.kubernetes.io/name: publication-service
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: traefik-gateway
+      namespace: traefik
+      sectionName: web
+  hostnames: ["publication-service.localhost"]
+  rules:
+    - matches:
+        - path: {type: PathPrefix, value: /}
+      backendRefs:
+        - {group: "", kind: Service, name: publication-service, port: 8082, weight: 1}
+
 ---
 # Source: booksmanagement/templates/kafka-ui.yaml
-# On its own host name through the ingress controller, e.g. http://kafka-ui.localhost:14200
-apiVersion: networking.k8s.io/v1
-kind: Ingress
+# On its own host name through the gateway, e.g. http://kafka-ui.localhost:14200
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
 metadata:
   name: kafka-ui
   labels:
@@ -3709,25 +3789,25 @@ metadata:
     app.kubernetes.io/instance: booksmanagement
     app.kubernetes.io/managed-by: Helm
     helm.sh/chart: booksmanagement-0.1.0
-  annotations:
-    traefik.ingress.kubernetes.io/router.entrypoints: web
 spec:
-  ingressClassName: traefik
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: traefik-gateway
+      namespace: traefik
+      sectionName: web
+  hostnames: ["kafka-ui.localhost"]
   rules:
-    - host: kafka-ui.localhost
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: kafka-ui
-                port: {name: http}
+    - matches:
+        - path: {type: PathPrefix, value: /}
+      backendRefs:
+        - {group: "", kind: Service, name: kafka-ui, port: 8080, weight: 1}
+
 ---
 # Source: booksmanagement/templates/observability.yaml
-# Grafana on its own host name through the ingress controller, e.g. http://grafana.localhost:14200
-apiVersion: networking.k8s.io/v1
-kind: Ingress
+# Grafana on its own host name through the gateway, e.g. http://grafana.localhost:14200
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
 metadata:
   name: grafana
   labels:
@@ -3736,22 +3816,22 @@ metadata:
     app.kubernetes.io/instance: booksmanagement
     app.kubernetes.io/managed-by: Helm
     helm.sh/chart: booksmanagement-0.1.0
-  annotations:
-    traefik.ingress.kubernetes.io/router.entrypoints: web
 spec:
-  ingressClassName: traefik
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: traefik-gateway
+      namespace: traefik
+      sectionName: web
+  hostnames: ["grafana.localhost"]
   rules:
-    - host: grafana.localhost
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: lgtm
-                port: {name: grafana}
+    - matches:
+        - path: {type: PathPrefix, value: /}
+      backendRefs:
+        - {group: "", kind: Service, name: lgtm, port: 3000, weight: 1}
+
 ---
-# Source: booksmanagement/templates/ingress.yaml
+# Source: booksmanagement/templates/httproutes.yaml
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:
@@ -3767,8 +3847,9 @@ spec:
     contentTypeNosniff: true
     customFrameOptionsValue: SAMEORIGIN
     referrerPolicy: strict-origin-when-cross-origin
+
 ---
-# Source: booksmanagement/templates/ingress.yaml
+# Source: booksmanagement/templates/httproutes.yaml
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:
@@ -3781,9 +3862,10 @@ metadata:
     helm.sh/chart: booksmanagement-0.1.0
 spec:
   compress: {}
+
 ---
-# Source: booksmanagement/templates/ingress.yaml
-# CORS for the APIs: each UI is served from its own origin (publicUrls.spa, .react, .mfe), outside the ingress.
+# Source: booksmanagement/templates/httproutes.yaml
+# CORS for the APIs: each UI is served from its own origin (publicUrls.spa, .react, .mfe), outside the gateway.
 # Traefik answers the preflight itself; other origins get no CORS headers. A new request header or exposed response
 # header the UIs use must be added here (and in docker-compose.yaml's api-cors).
 apiVersion: traefik.io/v1alpha1

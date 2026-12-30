@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs the books management stack on a local kind cluster (idempotent: re-run it after a code change).
   1. creates the kind cluster (k8s/kind/cluster.yaml) unless it exists
-  2. installs Traefik (the application's ingress controller) and Headlamp (Kubernetes dashboard) with Helm
+  2. installs the Gateway API's CRDs, Traefik (the application's gateway) and Headlamp (Kubernetes dashboard) with Helm
   3. builds the images with docker compose (docker-compose.yaml, same images as the compose stack) and loads them into
      kind
   4. installs/upgrades the Helm chart k8s/helm/booksmanagement
@@ -57,6 +57,7 @@ TLS_SECRET = "bm-tls"  # also in the chart's values.yaml and traefik-tls-values.
 MESH = env("MESH") == "1"
 ISTIO_VERSION = "1.32.2"  # supports Kubernetes 1.33 to 1.37
 TRAEFIK_CHART_VERSION = "43.1.0"  # also in k8s/argocd/bootstrap/values.yaml
+GATEWAY_API_VERSION = "v1.7.0"  # the one Traefik's version supports; also in k8s/kubectl/up.py
 ARGOCD_CHART_VERSION = "10.20.12"
 HEADLAMP_CHART_VERSION = "0.46.0"
 
@@ -139,6 +140,15 @@ def mesh() -> None:
     for namespace in namespaces:
         k_apply_dry_run("create", "namespace", namespace)
         k("label", "namespace", namespace, "istio.io/dataplane-mode=ambient", "--overwrite")
+
+
+def gateway_api() -> None:
+    """The CRDs of the Gateway API, which no chart brings: Traefik, the application's and Argo CD's HTTPRoutes need them."""
+    step(f"Gateway API {GATEWAY_API_VERSION} (CRDs)")
+    k("apply", "--server-side", "--force-conflicts", "-f", "https://github.com/kubernetes-sigs/gateway-api/releases/download/"
+      f"{GATEWAY_API_VERSION}/standard-install.yaml")
+    k("wait", "--for=condition=Established", "--timeout=60s", "crd/gatewayclasses.gateway.networking.k8s.io",
+      "crd/gateways.gateway.networking.k8s.io", "crd/httproutes.gateway.networking.k8s.io")
 
 
 def install_headlamp() -> None:
@@ -252,6 +262,7 @@ def main() -> None:
             fail("The cluster runs the Helm releases of up.py: run k8s/kind/down.py first (deletes the data).")
         if not (ROOT / f"k8s/argocd/envs/{gitops_env}.yaml").is_file():
             fail(f"no k8s/argocd/envs/{gitops_env}.yaml")
+        gateway_api()
         mesh()
         gitops(gitops_env, tls_secrets() if TLS else "")
         return
@@ -260,9 +271,11 @@ def main() -> None:
 
     tls_checksum = tls_secrets() if TLS else ""
 
+    gateway_api()
+
     mesh()
 
-    step("Traefik (ingress controller)")
+    step("Traefik (API gateway)")
     h("upgrade", "--install", "traefik", "traefik/traefik", "--version", TRAEFIK_CHART_VERSION,
       "-n", "traefik", "--create-namespace", "-f", KIND_DIR / "traefik-values.yaml",
       *(["-f", KIND_DIR / "traefik-tls-values.yaml"] if TLS else []), *traefik_otlp_endpoints(),

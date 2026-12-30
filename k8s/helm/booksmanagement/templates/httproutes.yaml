@@ -1,0 +1,72 @@
+{{- /*
+The API gateway (Traefik, see k8s/kind/traefik-values.yaml), as the traefik.* labels in compose: /api/authors,
+/api/admin/authors -> author-service, /api/books, /api/admin/books -> publication-service. The UIs are not behind it
+(templates/frontends.yaml). Gateway API: the Gateway belongs to Traefik's release, the HTTPRoutes attach to it (gateway.*).
+The middlewares are this chart's Traefik Middleware resources, referenced as ExtensionRef filters.
+*/}}
+{{- if .Values.gateway.traefikMiddlewares }}
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "security-headers") | nindent 2 }}
+spec:
+  headers:
+    contentTypeNosniff: true
+    customFrameOptionsValue: SAMEORIGIN
+    referrerPolicy: strict-origin-when-cross-origin
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "compress") | nindent 2 }}
+spec:
+  compress: {}
+---
+# CORS for the APIs: each UI is served from its own origin (publicUrls.spa, .react, .mfe), outside the gateway.
+# Traefik answers the preflight itself; other origins get no CORS headers. A new request header or exposed response
+# header the UIs use must be added here (and in docker-compose.yaml's api-cors).
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "api-cors") | nindent 2 }}
+spec:
+  headers:
+    accessControlAllowOriginList:
+      - {{ .Values.publicUrls.spa | quote }}
+      - {{ .Values.publicUrls.react | quote }}
+      - {{ .Values.publicUrls.mfe | quote }}
+    accessControlAllowMethods: [GET, POST, PUT, DELETE, OPTIONS]
+    accessControlAllowHeaders: [Authorization, Content-Type, X-Request-Id]
+    accessControlExposeHeaders: [X-Request-Id, Location]
+    accessControlMaxAge: 3600
+    addVaryHeader: true
+---
+{{- end }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "api") | nindent 2 }}
+spec:
+  {{- include "bm.parentRefs" $ | nindent 2 }}
+  rules:
+    {{- range $name, $svc := .Values.services.instances }}
+    - matches:
+        {{- range $svc.apiPaths }}
+        - path: {type: PathPrefix, value: {{ . }}}
+        {{- end }}
+      {{- if $.Values.gateway.traefikMiddlewares }}
+      filters:
+        {{- range list "api-cors" "security-headers" "compress" }}
+        - type: ExtensionRef
+          extensionRef: {group: traefik.io, kind: Middleware, name: {{ . }}}
+        {{- end }}
+      {{- end }}
+      {{- include "bm.backendRefs" (dict "name" $name "port" $svc.port) | nindent 6 }}
+    {{- end }}
+{{- if .Values.gateway.serviceHosts }}
+{{- range $name, $svc := .Values.services.instances }}
+---
+# whole service (Swagger UI, actuator) on its own host name, e.g. http://author-service.localhost:14200
+{{ include "bm.hostRoute" (dict "ctx" $ "name" $name "host" (printf "%s.localhost" $name) "service" $name "port" $svc.port) }}
+{{- end }}
+{{- end }}

@@ -13,7 +13,7 @@ configs:
   cm:
     # poll the Git repository every minute (default 3 min); no webhook from a local cluster
     timeout.reconciliation: 60s
-    # app of apps: give Applications a health status, so that sync waves wait for the ingress controllers
+    # app of apps: give Applications a health status, so that sync waves wait for Traefik
     resource.customizations.health.argoproj.io_Application: |
       hs = {}
       hs.status = "Progressing"
@@ -27,9 +27,12 @@ configs:
       return hs
 
 server:
-  ingress:
+  # attached to Traefik's Gateway once Argo CD has deployed it (k8s/kind/traefik-values.yaml)
+  httproute:
     enabled: true
-    ingressClassName: traefik
+    hostnames: [argocd.localhost]
+    parentRefs:
+      - {name: traefik-gateway, namespace: traefik, sectionName: web}
 
 # not needed: local users only, no notifications
 dex:

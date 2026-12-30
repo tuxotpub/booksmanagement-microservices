@@ -1,6 +1,7 @@
-# Traefik as the cluster's ingress controller (the API gateway of the stack, like the traefik container in compose).
+# Traefik as the cluster's Gateway API controller (the API gateway of the stack, like the traefik container in compose).
 #   helm upgrade --install traefik traefik/traefik -n traefik --create-namespace -f k8s/kind/traefik-values.yaml
-# The chart's routes are standard Ingress resources (ingressClassName traefik) using Traefik Middleware resources.
+# Needs the Gateway API's CRDs first (GATEWAY_API_VERSION in k8s/kind/up.py). The application's routes are HTTPRoutes attached to
+# the Gateway below, using Traefik Middleware resources.
 
 global:
   checkNewVersion: false
@@ -31,15 +32,26 @@ ingressRoute:
   dashboard:
     enabled: true
 
-ingressClass:
-  enabled: true
-  isDefaultClass: true
-  name: traefik
-
-# Only Ingresses of its own class
+# HTTPRoutes only, no Ingresses. The CRD provider stays on (default): Middlewares and the dashboard's IngressRoute.
 providers:
+  kubernetesGateway:
+    enabled: true
   kubernetesIngress:
-    ingressClass: traefik
+    enabled: false
+
+ingressClass:
+  enabled: false
+
+# The Gateway traefik-gateway (GatewayClass traefik) in Traefik's namespace
+gateway:
+  listeners:
+    web:
+      # the entry point's port in the container, not the Service's
+      port: 8000
+      protocol: HTTP
+      # the application's and Argo CD's routes are in their own namespaces
+      namespacePolicy:
+        from: All
 
 accessLog:
   enabled: true

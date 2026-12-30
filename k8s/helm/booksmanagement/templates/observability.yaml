@@ -3,7 +3,7 @@ Fluent Bit: one pod per node. Receives the services' traces and metrics (OTLP_EN
 services.yaml), tails their log files on the node, and forwards everything to lgtm. Same configuration as in compose:
 files/fluent-bit (a symlink to observability/fluent-bit/) as a ConfigMap.
 lgtm (grafana/otel-lgtm): OTLP receiver (Collector, 4318) -> Tempo (traces), Prometheus (metrics); Loki (logs, 3100);
-Grafana on http://grafana.localhost:14200 (admin/admin). The ingress controller exports its spans and metrics to it
+Grafana on http://grafana.localhost:14200 (admin/admin). The gateway exports its spans and metrics to it
 (k8s/kind/traefik-values.yaml). The project's dashboards come from files/grafana (a symlink to observability/grafana/)
 as a ConfigMap. Development/demo backend: in production Fluent Bit's outputs point at Tempo/Mimir/Loki or a vendor. */}}
 {{- if .Values.observability.enabled }}
@@ -193,23 +193,6 @@ spec:
           requests:
             storage: {{ $o.size }}
 ---
-# Grafana on its own host name through the ingress controller, e.g. http://grafana.localhost:14200
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  {{- include "bm.metadata" (dict "ctx" $ "name" "grafana") | nindent 2 }}
-  annotations:
-    traefik.ingress.kubernetes.io/router.entrypoints: web
-spec:
-  ingressClassName: {{ .Values.ingress.className }}
-  rules:
-    - host: {{ $o.grafanaHost }}
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: lgtm
-                port: {name: grafana}
+# Grafana on its own host name through the gateway, e.g. http://grafana.localhost:14200
+{{ include "bm.hostRoute" (dict "ctx" $ "name" "grafana" "host" $o.grafanaHost "service" "lgtm" "port" 3000) }}
 {{- end }}

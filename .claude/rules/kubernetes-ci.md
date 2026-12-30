@@ -21,6 +21,8 @@ CORS headers, the realm's origins). Agent `deployment-parity-checker`.
 
 - Same images: `up.py` runs `docker compose build`, `kind load`s the `bm/*` images and passes their
   ids as the `imageIds` value (a pod annotation, so rebuilt images roll the pods; tags stay `1.0`).
+- `kind/cluster.yaml`: a control plane (has all port mappings, runs no application pods) and two workers. kind can't change the nodes of
+  an existing cluster: recreate it.
 - kind host ports = compose ports + 10000 (API 14200, MFE 14300, SPA 14400, React SPA 14500, Keycloak 18180, Mailpit 18025, Traefik dashboard
   18080, Headlamp 18090), so both stacks can run at once. `publicUrls` in `values.yaml` must match `kind/cluster.yaml`. The
   chart passes `publicUrls.spa`/`.mfe`/`.react` to Keycloak as `BM_SPA_ORIGIN`/`BM_MFE_ORIGIN`/`BM_REACT_ORIGIN` (the realm's `bm-ui` origin placeholders, as in compose).
@@ -33,14 +35,16 @@ CORS headers, the realm's origins). Agent `deployment-parity-checker`.
 - The `connect-init` Job registers the connectors of `files/debezium` (symlinks to `debezium/`).
 - Kafka: StatefulSet `kafka-broker` (`kafka.replicas`, at least 3, else the chart fails), pods addressed as
   `kafka-broker-<n>.kafka-headless` (helper `bm.kafkaBootstrap`), node id from the pod ordinal, static controller quorum.
-- Kafka UI: `templates/kafka-ui.yaml` (`kafkaUi.*`, off by default, no login), Ingress `kafka-ui.localhost`; its NetworkPolicy
-  rules (ingress controller → `kafka-ui` → `kafka`, `connect`) exist only when enabled.
+- Kafka UI: `templates/kafka-ui.yaml` (`kafkaUi.*`, off by default, no login), HTTPRoute `kafka-ui.localhost`; its NetworkPolicy
+  rules (gateway → `kafka-ui` → `kafka`, `connect`) exist only when enabled.
 - Fixed resource names (one release per namespace): `debezium/*.json` and the realm refer to `postgres`, `mailpit`, ….
   `files/` holds symlinks to `keycloak/realm-booksmanagement.json` and `debezium/*.json` (no copies). The chart
   substitutes the connectors' DB credentials.
-- Traefik comes from its own chart (release `traefik`, ingress class `traefik`): the APIs, not the UIs. The chart's
-  `Ingress`es use Traefik `Middleware`s (`api-cors` etc., the counterpart of compose's labels: **a new CORS header goes into both**).
-- The UIs are outside the ingress, as in compose: NodePort Services (`nodePorts.mfe`/`.spa`/`.react`), origins
+- Traefik comes from its own chart (release `traefik`): the APIs, not the UIs. **Gateway API, no Ingress** (that provider is off): the
+  Gateway `traefik-gateway` belongs to that release (`kind/traefik-values.yaml`), the chart's `HTTPRoute`s attach to it (`gateway.*`,
+  helpers `bm.parentRefs`, `bm.backendRefs`, `bm.hostRoute`: they write out the API's defaults, else Argo CD shows drift). Its CRDs come
+  from both `up.py` (`GATEWAY_API_VERSION`, tied to Traefik's version). Filters: Traefik `Middleware`s (`api-cors` etc., the counterpart of compose's labels: **a new CORS header goes into both**).
+- The UIs are outside the gateway, as in compose: NodePort Services (`nodePorts.mfe`/`.spa`/`.react`), origins
   `publicUrls.*`. The remotes are ClusterIP Services that accept only the shell, whose nginx proxies `/mfe/<name>/` to
   their **fully qualified** names (`BM_AUTHORS_MFE_URL`, …: nginx ignores resolv.conf's search domains).
 - `NetworkPolicy`s replace the tier networks: **a new component needs its allow rule in `templates/networkpolicies.yaml`.**
@@ -48,9 +52,9 @@ CORS headers, the realm's origins). Agent `deployment-parity-checker`.
   `connect-init` is a Job per release revision.
 - Observability: `templates/observability.yaml` (`observability.*`): DaemonSet + Service `fluent-bit` (ConfigMap from
   `files/fluent-bit` → `observability/fluent-bit/`, the same files as compose; tails `/var/log/containers` of the services,
-  no API access), StatefulSet + Service `lgtm`, Ingress `grafana.localhost`, ConfigMap `lgtm-dashboards` from
-  `files/grafana` → `observability/grafana/`. NetworkPolicies: services → `fluent-bit` → `lgtm` ← ingress controller. The
-  ingress Traefik exports to `lgtm.<namespace>.svc` (`kind/traefik-values.yaml` default; `up.py` and the bootstrap's
+  no API access), StatefulSet + Service `lgtm`, HTTPRoute `grafana.localhost`, ConfigMap `lgtm-dashboards` from
+  `files/grafana` → `observability/grafana/`. NetworkPolicies: services → `fluent-bit` → `lgtm` ← gateway. Traefik
+  exports to `lgtm.<namespace>.svc` (`kind/traefik-values.yaml` default; `up.py` and the bootstrap's
   `traefik` Application set it per namespace).
 - Dashboards: Headlamp for Kubernetes (the Kubernetes Dashboard project is archived), Portainer CE for Docker
   (compose profile `tools`).
@@ -69,8 +73,8 @@ Same cluster and resources with kubectl only, default values only (no TLS, mesh,
 
 Off by default (`tls.enabled`), same node and host ports. **Compose counterpart: `docker-compose.tls.yaml`**, change both. `up.py` creates the
 Secret `bm-tls` from `certs/create.py`; the chart only refers to it.
-- Values: `kind/tls-values.yaml` (chart, `publicUrls` as https), `kind/traefik-tls-values.yaml` (TLS on the entry point `web`, so
-  the `Ingress`es need no change). The Argo CD bootstrap uses both files (`tls.enabled`).
+- Values: `kind/tls-values.yaml` (chart, `publicUrls` as https), `kind/traefik-tls-values.yaml` (HTTPS on the Gateway's listener `web`, so
+  the `HTTPRoute`s need no change). The Argo CD bootstrap uses both files (`tls.enabled`).
 - The UIs' nginx includes `/etc/nginx/tls/*.conf` (ConfigMap `frontend-tls`): **keep that line in all three nginx configs.**
 - Keycloak: HTTPS 8443 for the browser, HTTP 8080 only for the services, management port on HTTP (probes).
 - **A new `*.localhost` host needs its name in `NAMES` of `certs/create.py`** (no wildcard: browsers reject it).

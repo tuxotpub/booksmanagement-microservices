@@ -11,10 +11,10 @@
 
 # Where the browser reaches the stack (origins, no trailing slash).
 publicUrls:
-  # ingress controller (Traefik), the API gateway: /api/authors, /api/books (+ /api/admin/...)
+  # the API gateway (Traefik): /api/authors, /api/books (+ /api/admin/...)
   # (compose: http://localhost:4200)
   api: http://localhost:14200
-  # the UIs, not behind the ingress (NodePorts below): the micro-frontends' shell (compose: http://localhost:4300), the
+  # the UIs, not behind the gateway (NodePorts below): the micro-frontends' shell (compose: http://localhost:4300), the
   # Angular SPA (compose: http://localhost:4400) and the React SPA (compose: http://localhost:4500)
   mfe: http://localhost:14300
   spa: http://localhost:14400
@@ -23,7 +23,7 @@ publicUrls:
   keycloak: http://localhost:18180
 
 # HTTPS for what the browser reaches (kind: TLS=1 k8s/kind/up.py, which sets these values with k8s/kind/tls-values.yaml).
-# The UIs' nginx and Keycloak speak TLS themselves on the same node ports; the ingress controller has its own setting
+# The UIs' nginx and Keycloak speak TLS themselves on the same node ports; the gateway has its own setting
 # (k8s/kind/traefik-tls-values.yaml). publicUrls must then be https://. Traffic inside the cluster and Mailpit stay on HTTP.
 tls:
   enabled: false
@@ -34,11 +34,11 @@ tls:
 
 # Istio ambient mesh (kind: MESH=1 k8s/kind/up.py): mutual TLS for all traffic between the pods (templates/mesh.yaml), and the
 # mesh's port in the NetworkPolicies. Needs Istio in ambient mode, and the label istio.io/dataplane-mode=ambient on this
-# release's namespace and the ingress controller's: without the labels nothing reaches the pods any more.
+# release's namespace and the gateway's: without the labels nothing reaches the pods any more.
 mesh:
   enabled: false
 
-# NodePorts of what the browser reaches without the ingress (k8s/kind/cluster.yaml maps them to the host).
+# NodePorts of what the browser reaches without the gateway (k8s/kind/cluster.yaml maps them to the host).
 nodePorts:
   keycloak: 30180
   mailpit: 30025
@@ -62,8 +62,12 @@ imagePullSecrets: []
 # when rebuilt, so a changed id is what rolls the pods.
 imageIds: {}
 
-ingress:
-  className: traefik
+# The Gateway (Gateway API) that the chart's HTTPRoutes attach to; not created by the chart (kind: k8s/kind/traefik-values.yaml).
+# Needs the Gateway API's CRDs, and a listener that accepts routes from this release's namespace.
+gateway:
+  name: traefik-gateway
+  namespace: traefik
+  listener: web
   # Traefik Middleware resources (traefik.io/v1alpha1: CORS for the UIs, security headers, gzip), like the middlewares in
   # compose. Needs Traefik's CRDs: without them the browser blocks the UIs' API calls (no CORS headers).
   traefikMiddlewares: true
@@ -73,8 +77,8 @@ ingress:
 # NetworkPolicies mirroring the compose networks (who may connect to whom). kind's default CNI enforces them.
 networkPolicies:
   enabled: true
-  # namespace of the ingress controller (the only way in to the services)
-  ingressControllerNamespace: traefik
+  # namespace of the gateway's pods, Traefik (the only way in to the services)
+  gatewayNamespace: traefik
 
 persistence:
   # empty = the cluster's default StorageClass (kind: local-path "standard")
@@ -143,7 +147,7 @@ connect:
 
 # Kafbat UI (templates/kafka-ui.yaml, compose: kafka-ui, profile kafka-ui): topics, messages, consumer groups and the
 # Debezium connectors at http://<host>:14200. Off by default: it has no login and can delete topics and restart
-# connectors, so enable it only where the ingress controller is private (kind: loopback).
+# connectors, so enable it only where the gateway is private (kind: loopback).
 kafkaUi:
   enabled: false
   image: ghcr.io/kafbat/kafka-ui:v1.5.1
@@ -189,7 +193,7 @@ services:
   env: {}
 
 # Observability (templates/observability.yaml, compose: fluent-bit and lgtm): Fluent Bit (DaemonSet) receives the
-# services' traces and metrics over OTLP and tails their JSON logs, the ingress controller (k8s/kind/traefik-values.yaml)
+# services' traces and metrics over OTLP and tails their JSON logs, the gateway (k8s/kind/traefik-values.yaml)
 # exports to lgtm directly; Grafana (admin/admin) at http://<grafanaHost>:14200 with the dashboards of
 # observability/grafana/. Disabled: the services export nothing (BOOKSMANAGER_OTLP_ENABLED=false) and log plain text.
 observability:
