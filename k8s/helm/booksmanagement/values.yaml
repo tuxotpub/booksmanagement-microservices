@@ -68,9 +68,17 @@ gateway:
   name: traefik-gateway
   namespace: traefik
   listener: web
-  # Traefik Middleware resources (traefik.io/v1alpha1: CORS for the UIs, security headers, gzip), like the middlewares in
+  # Traefik Middleware resources (traefik.io/v1alpha1: CORS for the UIs, security headers, request limits, gzip), like the middlewares in
   # compose. Needs Traefik's CRDs: without them the browser blocks the UIs' API calls (no CORS headers).
   traefikMiddlewares: true
+  # requests a service's API handles at once (compose: API_MAX_IN_FLIGHT); more get a 429. Needs traefikMiddlewares. Traefik
+  # counts per path of services.instances.<name>.apiPaths (catalog and administration apart) and per gateway pod
+  maxInFlightRequests: 300
+  # requests per second of one client IP (compose: API_RATE_LIMIT, API_RATE_BURST), counted like maxInFlightRequests; more
+  # get a 429. average 0 = no limit. Clients that reach the gateway with the same IP (NAT, a node port's SNAT) share it
+  rateLimit:
+    average: 100
+    burst: 200
   # whole service (Swagger UI, actuator) on its own host name, e.g. http://author-service.localhost:14200
   serviceHosts: true
 

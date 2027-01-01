@@ -155,6 +155,34 @@ All instances together (6 × 10, scaled out on Kubernetes 12 × 10) share Postgr
 gets no connection counts as failed: with the defaults it goes to the dead-letter topic after about 11 s
 (3 attempts of 3 s, 1 s apart), so a longer database outage needs a replay, or a higher `booksmanager.messaging.max-retries`.
 
+### Request limits at the gateway
+
+Traefik lets at most `API_MAX_IN_FLIGHT` (Helm: `gateway.maxInFlightRequests`), default 300, requests at once through to a service's API
+(middleware `api-limit`). The rest gets a `429` at once, as plain text rather than a problem detail, instead of queuing for a database
+connection; the UIs show their general error message. This limit is for all clients together. On Kubernetes the catalog and the
+administration paths are counted separately, and each gateway pod counts for itself. The API paths of the `*-service.localhost`
+hosts are limited too, their other paths (Swagger UI, actuator) aren't.
+
+300 is a generous starting value, not a measured one. Lower it if requests still fail waiting for a connection
+(`hikaricp_connections_pending`) under load; raise it if `429`s appear while the services and PostgreSQL have capacity to spare.
+
+Before that, the middleware `api-rate-limit` limits each client IP, so that one client can't use up the limit above for all:
+
+| Variable (Helm value) | Default | Meaning |
+|---|---|---|
+| `API_RATE_LIMIT` (`gateway.rateLimit.average`) | 100 | requests per second of one client IP, counted per service as above; 0 = no limit |
+| `API_RATE_BURST` (`gateway.rateLimit.burst`) | 200 | how many may come at once after a quiet moment |
+
+The IP is that of the connection to Traefik; `X-Forwarded-For` doesn't count, since any client can set it. Clients that arrive with the same
+IP share one limit:
+
+- an office or mobile network behind NAT (hence the generous default);
+- requests from the Docker host itself, and everything on kind: the node port replaces the client's IP with the node's;
+- all clients behind another proxy or load balancer. Then Traefik has to trust that proxy (`forwardedHeaders.trustedIPs` of the entry point)
+  and the middleware needs `sourceCriterion.ipStrategy.depth`.
+
+A load test from one machine measures this limit instead of the services: switch it off with `API_RATE_LIMIT=0`.
+
 ### Read replica
 
 Optional and off by default: a second PostgreSQL server, `postgres-replica`, that follows `postgres` by streaming replication (all databases) and answers part

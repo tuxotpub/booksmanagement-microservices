@@ -81,6 +81,16 @@ spec:
         runAsNonRoot: true
         runAsUser: 100    # spring (see the service's Dockerfile)
         runAsGroup: 101
+      # evenly over the nodes, so losing one costs as few pods as possible. A preference: with a node down the pods still
+      # start on the others. pod-template-hash: a rolling update spreads the new pods without counting the old ones
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "bm.selector" $name | nindent 14 }}
+          matchLabelKeys: [pod-template-hash]
       # graceful shutdown: preStop sleep + Spring's shutdown phases (20s each) must end before SIGKILL
       terminationGracePeriodSeconds: {{ $.Values.services.terminationGracePeriodSeconds }}
       # like compose's depends_on: Flyway needs the database at start-up

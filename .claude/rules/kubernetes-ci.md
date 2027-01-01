@@ -27,7 +27,8 @@ CORS headers, the realm's origins). Agent `deployment-parity-checker`.
   18080, Headlamp 18090), so both stacks can run at once. `publicUrls` in `values.yaml` must match `kind/cluster.yaml`. The
   chart passes `publicUrls.spa`/`.mfe`/`.react` to Keycloak as `BM_SPA_ORIGIN`/`BM_MFE_ORIGIN`/`BM_REACT_ORIGIN` (the realm's `bm-ui` origin placeholders, as in compose).
 - `services.replicas` (3, at least 3, else the chart fails): pods of each service, with a PodDisruptionBudget each (one
-  pod at a time). Compose: `x-service-deploy`.
+  pod at a time), spread over the nodes (`topologySpreadConstraints`; keep `ScheduleAnyway`, else pods stay pending while a node is
+  down). Compose: `x-service-deploy`.
 - `services.autoscaling` (on, no compose counterpart, on purpose): a HorizontalPodAutoscaler per service, `services.replicas` to
   `maxReplicas` (6 = the topics' partitions). **The Deployment then has no `replicas`** (an upgrade or Argo CD would reset the number).
   `postgres.maxConnections` must cover the scaled-out pods. Needs metrics-server (`kind/metrics-server-values.yaml`, both `up.py`).

@@ -4592,6 +4592,17 @@ spec:
         runAsNonRoot: true
         runAsUser: 100    # spring (see the service's Dockerfile)
         runAsGroup: 101
+      # evenly over the nodes, so losing one costs as few pods as possible. A preference: with a node down the pods still
+      # start on the others. pod-template-hash: a rolling update spreads the new pods without counting the old ones
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: author-service
+              app.kubernetes.io/part-of: booksmanagement
+          matchLabelKeys: [pod-template-hash]
       # graceful shutdown: preStop sleep + Spring's shutdown phases (20s each) must end before SIGKILL
       terminationGracePeriodSeconds: 45
       # like compose's depends_on: Flyway needs the database at start-up
@@ -4720,6 +4731,17 @@ spec:
         runAsNonRoot: true
         runAsUser: 100    # spring (see the service's Dockerfile)
         runAsGroup: 101
+      # evenly over the nodes, so losing one costs as few pods as possible. A preference: with a node down the pods still
+      # start on the others. pod-template-hash: a rolling update spreads the new pods without counting the old ones
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: publication-service
+              app.kubernetes.io/part-of: booksmanagement
+          matchLabelKeys: [pod-template-hash]
       # graceful shutdown: preStop sleep + Spring's shutdown phases (20s each) must end before SIGKILL
       terminationGracePeriodSeconds: 45
       # like compose's depends_on: Flyway needs the database at start-up
@@ -5296,6 +5318,10 @@ spec:
         - type: ExtensionRef
           extensionRef: {group: traefik.io, kind: Middleware, name: security-headers}
         - type: ExtensionRef
+          extensionRef: {group: traefik.io, kind: Middleware, name: api-rate-limit}
+        - type: ExtensionRef
+          extensionRef: {group: traefik.io, kind: Middleware, name: api-limit}
+        - type: ExtensionRef
           extensionRef: {group: traefik.io, kind: Middleware, name: compress}
       backendRefs:
         - {group: "", kind: Service, name: author-service, port: 8081, weight: 1}
@@ -5307,6 +5333,10 @@ spec:
           extensionRef: {group: traefik.io, kind: Middleware, name: api-cors}
         - type: ExtensionRef
           extensionRef: {group: traefik.io, kind: Middleware, name: security-headers}
+        - type: ExtensionRef
+          extensionRef: {group: traefik.io, kind: Middleware, name: api-rate-limit}
+        - type: ExtensionRef
+          extensionRef: {group: traefik.io, kind: Middleware, name: api-limit}
         - type: ExtensionRef
           extensionRef: {group: traefik.io, kind: Middleware, name: compress}
       backendRefs:
@@ -5452,6 +5482,45 @@ metadata:
     helm.sh/chart: booksmanagement-0.1.0
 spec:
   compress: {}
+
+---
+# Source: booksmanagement/templates/httproutes.yaml
+# Fairness: requests per second of one client IP per route, with short bursts above; more get a 429. The IP is that of the
+# connection (X-Forwarded-For doesn't count).
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: api-rate-limit
+  labels:
+    app.kubernetes.io/name: api-rate-limit
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  rateLimit:
+    average: 100
+    burst: 200
+
+---
+# Source: booksmanagement/templates/httproutes.yaml
+# Overload protection: at most this many requests at once per route, the rest gets a 429 at once instead of queuing for a
+# database connection. Counted per Host header (requestHost), i.e. for all clients together.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: api-limit
+  labels:
+    app.kubernetes.io/name: api-limit
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  inFlightReq:
+    amount: 300
+    sourceCriterion:
+      requestHost: true
 
 ---
 # Source: booksmanagement/templates/httproutes.yaml

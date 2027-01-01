@@ -74,10 +74,10 @@ image::arch_kubernetes.png[Workloads in the kind cluster]
   rolls its pods.
 * Without Helm: `k8s/kubectl/up.py` applies the rendered manifests with `kubectl` (default setup only).
 * Traefik (from its own chart) is the gateway for `/api`, with the Kubernetes Gateway API (`Gateway`, `HTTPRoute`s). Its `Middleware`s (`api-cors`,
-  security headers, compression) match compose's labels. The UIs are outside it, as in compose (NodePort Services).
+  security headers, request limits, compression) match compose's labels. The UIs are outside it, as in compose (NodePort Services).
 * `NetworkPolicy`s replace the tier networks.
 * Each service scales between 3 and 6 pods with its CPU load (`HorizontalPodAutoscaler`, usage from metrics-server; no compose
-  counterpart). The Kafka topics' 6 partitions set the limit.
+  counterpart). The Kafka topics' 6 partitions set the limit. Its pods are spread evenly over the nodes.
 * Kubernetes itself is monitored too (`otel-agent`, `otel-cluster`; no compose counterpart), with read-only access to its API.
 * HTTPS is optional (`TLS=1`, a local CA): it ends at Traefik, the UIs' nginx and Keycloak; traffic inside the cluster stays plain.
 * Mutual TLS between the pods is optional too (`MESH=1`, under evaluation): Istio in ambient mode, without application changes.

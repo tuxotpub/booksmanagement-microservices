@@ -172,6 +172,14 @@ services:
       traefik.http.middlewares.security-headers.headers.customFrameOptionsValue: SAMEORIGIN
       traefik.http.middlewares.security-headers.headers.referrerPolicy: strict-origin-when-cross-origin
       traefik.http.middlewares.compress.compress: "true"
+      # Fairness: requests per second of one client IP per API router, i.e. per service, with short bursts above; more get a 429.
+      # The IP is that of the connection (X-Forwarded-For doesn't count). API_RATE_LIMIT=0: no limit, e.g. for a load test.
+      traefik.http.middlewares.api-rate-limit.ratelimit.average: ${API_RATE_LIMIT:-100}
+      traefik.http.middlewares.api-rate-limit.ratelimit.burst: ${API_RATE_BURST:-200}
+      # Overload protection: at most this many requests at once per API router, i.e. per service; the rest gets a 429 at once
+      # instead of queuing for a database connection. Counted per Host header (requestHost), i.e. for all clients together.
+      traefik.http.middlewares.api-limit.inflightreq.amount: ${API_MAX_IN_FLIGHT:-300}
+      traefik.http.middlewares.api-limit.inflightreq.sourcecriterion.requesthost: "true"
       # CORS for the APIs: each UI is served from its own origin, outside this gateway. Traefik answers the preflight
       # itself; other origins get no CORS headers.
       traefik.http.middlewares.api-cors.headers.accessControlAllowOriginList: ${BM_SPA_ORIGIN:-http://${BM_PUBLIC_HOST:-localhost}:${BM_SPA_HTTP_PORT:-4400}},${BM_REACT_ORIGIN:-http://${BM_PUBLIC_HOST:-localhost}:${BM_REACT_HTTP_PORT:-4500}},${BM_MFE_ORIGIN:-http://${BM_PUBLIC_HOST:-localhost}:${BM_MFE_HTTP_PORT:-4300}}
@@ -596,7 +604,8 @@ services:
       traefik.http.routers.author-api.entrypoints: web
       traefik.http.routers.author-api.rule: PathPrefix(`/api/authors`) || PathPrefix(`/api/admin/authors`)
       traefik.http.routers.author-api.service: author-service
-      traefik.http.routers.author-api.middlewares: api-cors@docker,security-headers@docker,compress@docker
+      # the limits after api-cors: their 429 needs the CORS headers, else the UIs only see a network error
+      traefik.http.routers.author-api.middlewares: api-cors@docker,security-headers@docker,api-rate-limit@docker,api-limit@docker,compress@docker
       # whole service (Swagger UI, actuator) on its own host name: http://author-service.localhost:4200
       traefik.http.routers.author-service.entrypoints: web
       traefik.http.routers.author-service.rule: Host(`author-service.localhost`)
@@ -652,7 +661,7 @@ services:
       traefik.http.routers.publication-api.entrypoints: web
       traefik.http.routers.publication-api.rule: PathPrefix(`/api/books`) || PathPrefix(`/api/admin/books`)
       traefik.http.routers.publication-api.service: publication-service
-      traefik.http.routers.publication-api.middlewares: api-cors@docker,security-headers@docker,compress@docker
+      traefik.http.routers.publication-api.middlewares: api-cors@docker,security-headers@docker,api-rate-limit@docker,api-limit@docker,compress@docker
       # http://publication-service.localhost:4200
       traefik.http.routers.publication-service.entrypoints: web
       traefik.http.routers.publication-service.rule: Host(`publication-service.localhost`)

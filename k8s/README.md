@@ -220,6 +220,10 @@ kubectl -n booksmanagement get hpa -w       # usage / target, current number of 
 kubectl -n booksmanagement top pods
 ```
 
+The pods of a service are spread evenly over the nodes (`topologySpreadConstraints`: 2 + 1 on the two workers, 3 + 3 scaled out).
+It is a preference: while a node is down they all start on the other one, and they don't move back by themselves afterwards
+(`kubectl -n booksmanagement rollout restart deployment author-service publication-service` spreads them again).
+
 Six more pods can take up to 4 GB of memory. Fixed number of pods: `HELM_ARGS="--set services.autoscaling.enabled=false" k8s/kind/up.py`.
 
 ## How the chart maps compose
@@ -237,7 +241,7 @@ Six more pods can take up to 4 GB of memory. Fixed number of pods: `HELM_ARGS="-
 | `author-service`, `publication-service` (3 replicas each) | Deployments with 3 to 6 pods each (`services.replicas`, `services.autoscaling`, [below](#autoscaling)), a PodDisruptionBudget each (one pod at a time); probes on `/actuator/health/liveness` and `/readiness`. Graceful shutdown: a 5s `preStop` sleep, then SIGTERM, `terminationGracePeriodSeconds: 45` (values `services.preStopSleepSeconds`/`terminationGracePeriodSeconds`). Both get `KAFKA_BOOTSTRAP_SERVERS` and the size of their database pool (`services.dbPool`) |
 | `frontend-spa`, `frontend-spa-react`, `shell` | Deployments, NodePort Services (own origins, not behind the gateway, as in compose) |
 | `authors-mfe`, `publications-mfe` | Deployments, ClusterIP Services: the shell's nginx proxies `/mfe/authors/`, `/mfe/publications/` to them |
-| `traefik` + labels | Traefik from its own chart; its `Gateway` `traefik-gateway` (namespace `traefik`) + the chart's `HTTPRoute`s with Traefik `Middleware`s (`api-cors`, `security-headers`, `compress`) as `ExtensionRef` filters |
+| `traefik` + labels | Traefik from its own chart; its `Gateway` `traefik-gateway` (namespace `traefik`) + the chart's `HTTPRoute`s with Traefik `Middleware`s (`api-cors`, `security-headers`, `api-rate-limit` with `gateway.rateLimit`, `api-limit` with `gateway.maxInFlightRequests`, `compress`) as `ExtensionRef` filters |
 | `socket-proxy` | not needed (Traefik reads the Kubernetes API) |
 | `fluent-bit` | DaemonSet `fluent-bit` (`observability.fluentBit.*`) with the same configuration (symlink `files/fluent-bit` → `observability/fluent-bit/`) as ConfigMap; tails the services' files in the node's `/var/log/containers`, keeps its read positions in the node's `/var/lib/fluent-bit-<namespace>`. The services get `OTLP_ENDPOINT=http://fluent-bit:4318` and JSON logs. `observability.enabled=false` turns all of it off |
 | `lgtm` (grafana/otel-lgtm) | StatefulSet `lgtm` with a volume (`observability.*`), HTTPRoute `grafana.localhost`, dashboards from `observability/grafana/` (symlink `files/grafana`) as ConfigMap `lgtm-dashboards`; the gateway Traefik exports to it (`kind/traefik-values.yaml`; `up.py` and the Argo CD bootstrap point it at `lgtm.<namespace>.svc`) |

@@ -82,8 +82,11 @@ publish no host ports.
 
 - `exposedByDefault=false`: **a new container behind the gateway needs `traefik.enable=true` + routers.**
 - Traefik reads the Docker API through `socket-proxy` (read-only, `CONTAINERS`/`EVENTS` only, on an internal network), never the socket.
-- Dashboard on 127.0.0.1:8080 (`/dashboard/`). The shared middlewares `security-headers@docker`/`compress@docker`/`api-cors@docker`
+- Dashboard on 127.0.0.1:8080 (`/dashboard/`). The shared middlewares `security-headers@docker`/`compress@docker`/`api-cors@docker`/`api-rate-limit@docker`/`api-limit@docker`
   are defined on the traefik container. `api-cors` allows the `Authorization` header.
+- `api-limit` (`API_MAX_IN_FLIGHT`, chart `gateway.maxInFlightRequests`): concurrent requests per API router, more get a 429. `api-rate-limit`
+  (`API_RATE_LIMIT`/`API_RATE_BURST`, chart `gateway.rateLimit`): requests per second per client IP. **Keep both after `api-cors`**, else
+  the 429 has no CORS headers.
 - Traefik skips containers whose Docker `HEALTHCHECK` is not healthy. Services run with `SERVER_FORWARD_HEADERS_STRATEGY=framework`.
 
 ## HTTPS (`docker-compose.tls.yaml`, optional)

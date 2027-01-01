@@ -52,12 +52,12 @@ Authors cannot maintain their own data; a librarian does it for them.
 
 == ADR-6: Traefik as API gateway and network segmentation by tier
 
-Decision:: Traefik routes `/api/*`, adds CORS (for the UIs) and security headers; Docker networks per tier; Docker API
+Decision:: Traefik routes `/api/*`, adds CORS (for the UIs) and security headers, limits concurrent requests and the rate per client IP; Docker networks per tier; Docker API
 only via a read-only socket proxy.
 Consequences:: Single entry point for the APIs (the UIs are hosted outside it, ADR-7),
 services without host ports, small blast radius. New containers need labels and
 the right networks. On Kubernetes the routes are `HTTPRoute`s of the Gateway API, the successor of the frozen Ingress API; its CRDs
-are installed separately, and CORS, headers and compression stay Traefik `Middleware`s.
+are installed separately, and CORS, headers, the request limits and compression stay Traefik `Middleware`s.
 
 == ADR-7: Two UI variants (SPA and micro-frontends) side by side
 

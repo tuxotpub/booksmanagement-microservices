@@ -22,6 +22,29 @@ metadata:
 spec:
   compress: {}
 ---
+# Fairness: requests per second of one client IP per route, with short bursts above; more get a 429. The IP is that of the
+# connection (X-Forwarded-For doesn't count).
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "api-rate-limit") | nindent 2 }}
+spec:
+  rateLimit:
+    average: {{ int .Values.gateway.rateLimit.average }}
+    burst: {{ int .Values.gateway.rateLimit.burst }}
+---
+# Overload protection: at most this many requests at once per route, the rest gets a 429 at once instead of queuing for a
+# database connection. Counted per Host header (requestHost), i.e. for all clients together.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "api-limit") | nindent 2 }}
+spec:
+  inFlightReq:
+    amount: {{ int .Values.gateway.maxInFlightRequests }}
+    sourceCriterion:
+      requestHost: true
+---
 # CORS for the APIs: each UI is served from its own origin (publicUrls.spa, .react, .mfe), outside the gateway.
 # Traefik answers the preflight itself; other origins get no CORS headers. A new request header or exposed response
 # header the UIs use must be added here (and in docker-compose.yaml's api-cors).
@@ -56,7 +79,8 @@ spec:
         {{- end }}
       {{- if $.Values.gateway.traefikMiddlewares }}
       filters:
-        {{- range list "api-cors" "security-headers" "compress" }}
+        {{- /* the limits after api-cors: their 429 needs the CORS headers, else the UIs only see a network error */}}
+        {{- range list "api-cors" "security-headers" "api-rate-limit" "api-limit" "compress" }}
         - type: ExtensionRef
           extensionRef: {group: traefik.io, kind: Middleware, name: {{ . }}}
         {{- end }}
