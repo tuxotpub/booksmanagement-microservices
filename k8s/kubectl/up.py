@@ -2,6 +2,7 @@
 """Runs the books management stack on a local kind cluster without Helm (idempotent: re-run it after a code change).
 The same cluster, ports and resources as k8s/kind/up.py, but applied with kubectl from manifests rendered beforehand:
   k8s/kubectl/traefik.yaml, headlamp.yaml   the API gateway and the Kubernetes dashboard
+  k8s/kubectl/metrics-server.yaml           CPU usage for the services' autoscaling
   k8s/helm/booksmanagement.yaml             the application, rendered from the chart with its default values
 Change the chart, never these files, then regenerate them (command in each header; only that needs Helm).
 HTTPS (TLS=1), the mesh (MESH=1), Argo CD (GITOPS) and other values (HELM_ARGS, BM_NAMESPACE) need k8s/kind/up.py. A cluster
@@ -114,6 +115,9 @@ def main() -> None:
       "crd/httproutes.gateway.networking.k8s.io")
     apply("traefik", KUBECTL_DIR / "traefik.yaml")
     k("-n", "traefik", "rollout", "status", "deploy/traefik", "--timeout=5m")
+
+    step("metrics-server (CPU usage for the services' autoscaling)")
+    apply("kube-system", KUBECTL_DIR / "metrics-server.yaml")
 
     step("Headlamp (Kubernetes dashboard)")
     create_namespace("headlamp")

@@ -1,0 +1,67 @@
+# OpenTelemetry Collector on every node (DaemonSet otel-agent, templates/kubernetes-monitoring.yaml):
+#   metrics: CPU, memory, network and file systems of the node, its pods and containers, from the kubelet
+#   logs:    all containers of the node except those the chart leaves out (LOG_EXCLUDE: the services, which Fluent Bit tails)
+# Environment: NODE_NAME, NODE_IP, LOG_EXCLUDE (a YAML list of globs)
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+  # read positions of the log files: a restart continues where it stopped
+  file_storage:
+    directory: /state
+
+receivers:
+  kubelet_stats:
+    collection_interval: 30s
+    auth_type: serviceAccount
+    endpoint: https://${env:NODE_IP}:10250
+    # the kubelet's certificate is self-signed (kind, kubeadm)
+    insecure_skip_verify: true
+    metric_groups: [node, pod, container]
+  file_log:
+    include: [/var/log/pods/*/*/*.log]
+    exclude: ${env:LOG_EXCLUDE}
+    # the pods may have started before this one
+    start_at: beginning
+    include_file_path: true
+    storage: file_storage
+    # while lgtm is unreachable reading pauses; the log files are the buffer
+    retry_on_failure:
+      enabled: true
+      max_elapsed_time: 0
+    operators:
+      # unwraps the CRI format; namespace, pod and container from the file's path
+      - type: container
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_percentage: 80
+    spike_limit_percentage: 20
+  resource/node:
+    attributes:
+      - {key: k8s.node.name, value: "${env:NODE_NAME}", action: upsert}
+  # Loki's label service_name
+  resource/logs:
+    attributes:
+      - {key: service.name, from_attribute: k8s.container.name, action: upsert}
+
+exporters:
+  otlp_http:
+    endpoint: http://lgtm:4318
+    sending_queue:
+      batch: {flush_timeout: 5s, min_size: 1000, max_size: 5000}
+
+service:
+  extensions: [health_check, file_storage]
+  telemetry:
+    logs: {level: warn}
+    metrics: {level: none}
+  pipelines:
+    metrics:
+      receivers: [kubelet_stats]
+      processors: [memory_limiter, resource/node]
+      exporters: [otlp_http]
+    logs:
+      receivers: [file_log]
+      processors: [memory_limiter, resource/node, resource/logs]
+      exporters: [otlp_http]

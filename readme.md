@@ -216,6 +216,8 @@ place. With Docker, open Grafana at http://localhost:3000 (`admin`/`admin`; on K
   From a trace you can jump to its log lines, and from a log line (its `trace_id`) to its trace.
 - **Explore → Loki**: search all logs, for example `{service_name="author-service"} |= "NotFound"` or by the
   `correlationId` the API returned in `X-Request-Id`.
+- **Dashboards → Books management → Kubernetes** (only on Kubernetes): the state of the cluster, i.e. its nodes, pods, restarts,
+  events and the logs of all other containers.
 
 A small agent, `fluent-bit`, collects everything from the services and passes it to one container, `lgtm`
 (grafana/otel-lgtm), which stores and shows it.

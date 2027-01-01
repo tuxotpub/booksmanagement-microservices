@@ -1,0 +1,46 @@
+# OpenTelemetry Collector for the cluster as a whole (Deployment otel-cluster, templates/kubernetes-monitoring.yaml), from the
+# Kubernetes API. One pod only: a second one would report everything twice.
+#   metrics: node conditions, pod phases, container restarts, requests and limits, replicas wanted and available
+#   logs:    the Kubernetes events (service_name kubernetes-events)
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+receivers:
+  k8s_cluster:
+    auth_type: serviceAccount
+    collection_interval: 30s
+    node_conditions_to_report: [Ready, MemoryPressure, DiskPressure, PIDPressure]
+  k8s_events:
+    auth_type: serviceAccount
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_percentage: 80
+    spike_limit_percentage: 20
+  # Loki's label service_name
+  resource/events:
+    attributes:
+      - {key: service.name, value: kubernetes-events, action: upsert}
+
+exporters:
+  otlp_http:
+    endpoint: http://lgtm:4318
+    sending_queue:
+      batch: {flush_timeout: 5s, min_size: 1000, max_size: 5000}
+
+service:
+  extensions: [health_check]
+  telemetry:
+    logs: {level: warn}
+    metrics: {level: none}
+  pipelines:
+    metrics:
+      receivers: [k8s_cluster]
+      processors: [memory_limiter]
+      exporters: [otlp_http]
+    logs:
+      receivers: [k8s_events]
+      processors: [memory_limiter, resource/events]
+      exporters: [otlp_http]

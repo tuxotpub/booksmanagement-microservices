@@ -16,6 +16,7 @@ Who may connect to whom, the counterpart of compose's tier networks (ingress sid
   both services      -> redis, if redis.enabled
   both services      -> fluent-bit (OTLP 4318), if observability.enabled
   gateway (Traefik), fluent-bit -> lgtm (OTLP 4318, Loki 3100; Grafana 3000 via the gateway), if observability.enabled
+  otel-agent, otel-cluster -> lgtm (OTLP 4318), if observability.kubernetes.enabled
 Probes come from the kubelet on the node and are not subject to these policies.
 With mesh.enabled the traffic between pods arrives in Istio's tunnel (HBONE) on port 15008, whatever the real port, so each
 rule with named sources also allows 15008. The port alone is then no longer checked (Istio could: AuthorizationPolicy).
@@ -63,7 +64,11 @@ Probes come from a link-local address there, which is allowed too.
 {{- end }}
 {{- if .Values.observability.enabled }}
 {{- $_ := set $rules "fluent-bit" (dict "ports" (list 4318) "from" (keys .Values.services.instances | sortAlpha)) }}
-{{- $_ := set $rules "lgtm" (dict "ports" (list 3000 3100 4318) "from" (list "gateway" "fluent-bit")) }}
+{{- $lgtmClients := list "gateway" "fluent-bit" }}
+{{- if .Values.observability.kubernetes.enabled }}
+{{- $lgtmClients = concat $lgtmClients (list "otel-agent" "otel-cluster") }}
+{{- end }}
+{{- $_ := set $rules "lgtm" (dict "ports" (list 3000 3100 4318) "from" $lgtmClients) }}
 {{- end }}
 {{- range $name, $svc := .Values.services.instances }}
 {{- $_ := set $rules $name (dict "ports" (list $svc.port) "from" (list "gateway" "connect-init")) }}

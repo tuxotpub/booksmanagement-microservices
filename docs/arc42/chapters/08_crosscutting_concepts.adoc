@@ -251,6 +251,8 @@ image::arch_observability.png[Telemetry from the services and Traefik to Grafana
   the service (Kafka messages start a new trace in the consumer). Backend for development: `grafana/otel-lgtm` (Collector, Tempo,
   Prometheus, Loki, Grafana with linked data sources and the project's dashboard). OTLP export is on in every
   environment (`prod` samples 10 % of the traces) and off in the tests and the images' AOT training run.
+* Kubernetes itself (chart only): two OpenTelemetry Collectors, `otel-agent` on every node (kubelet metrics, logs of the other
+  containers) and `otel-cluster` (state of the workloads, events), send to the same backend; own dashboard.
 * Actuator health for Docker health checks (not traced); Traefik dashboard; DLTs as the signal for broken events.
 
 == Threads and shutdown

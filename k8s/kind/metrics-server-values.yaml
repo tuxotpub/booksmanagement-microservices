@@ -1,0 +1,5 @@
+# metrics-server (chart metrics-server/metrics-server): the pods' CPU and memory for the services' HorizontalPodAutoscalers
+# (services.autoscaling) and kubectl top. Installed by up.py.
+args:
+  # kind's kubelets have self-signed certificates
+  - --kubelet-insecure-tls

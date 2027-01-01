@@ -120,8 +120,9 @@ sent and deleted in a transaction that locks it, so the instances take turns and
 ### Replicas
 
 Both services run with three instances: `deploy.replicas` in compose (`x-service-deploy`), `services.replicas` in the Helm
-chart (at least 3, with a PodDisruptionBudget per service). The gateway balances over the healthy ones. The topics have
-6 partitions, two per instance, so a service can scale to six; a seventh instance would serve requests but consume no
+chart (at least 3, with a PodDisruptionBudget per service). On Kubernetes each service scales out to 6 instances under CPU load
+([autoscaling](../k8s/README.md#autoscaling)); compose can't, there only by hand (`--scale author-service=6`). The gateway balances over the healthy ones. The topics have
+6 partitions, two per instance with three of them, so a service can scale to six; a seventh instance would serve requests but consume no
 messages. Don't change the number on a cluster in use: keys would move to other partitions, which breaks the per-key
 order the saga relies on. Flyway serializes
 the migrations of instances that start together, and `data.sql` tolerates it (`on conflict do nothing`).
@@ -148,7 +149,7 @@ first; records not yet consumed are not carried over. In compose start once with
 | `DB_POOL_SIZE` (`services.dbPool.size`) | 10 | connections, i.e. concurrent transactions |
 | `DB_POOL_TIMEOUT_MS` (`services.dbPool.timeoutMs`) | 3000 | how long a transaction waits for a connection before it fails, in milliseconds (a plain number) |
 
-All instances together (6 × 10) share PostgreSQL's `max_connections` (300) with Keycloak, Debezium and, while the
+All instances together (6 × 10, scaled out on Kubernetes 12 × 10) share PostgreSQL's `max_connections` (300, in the chart 450) with Keycloak, Debezium and, while the
 [read replica](#read-replica) is down, its readers. Raise the pool only if
 `hikaricp_connections_pending` (Grafana) stays above 0 while PostgreSQL has CPU to spare. A Kafka record whose transaction
 gets no connection counts as failed: with the defaults it goes to the dead-letter topic after about 11 s
@@ -384,6 +385,7 @@ Tempo/Mimir/Loki (or a vendor); the services don't change.
 | on / off | `booksmanager.otlp.enabled`: on in every environment (`dev`, `stage`, `prod`), off in the tests and the image's AOT training run. Override with `BOOKSMANAGER_OTLP_ENABLED`; endpoint `OTLP_ENDPOINT` (default `http://localhost:4318`) |
 | left out | the actuator's requests (health checks, probes: `ActuatorObservationPredicate`), Spring Security's filter-chain spans, the outbox relays' scheduled runs (each reply sent is a trace of its own) |
 | gateway | Traefik exports its spans and metrics (`traefik/traefik.yml`, kind: `k8s/kind/traefik-values.yaml`): a trace starts at the gateway and continues in the service (W3C `traceparent`) |
+| Kubernetes itself | only in the chart: metrics of nodes, pods and workloads, events and the other containers' logs, see [k8s/README.md](../k8s/README.md#monitoring-kubernetes-itself) |
 | dashboards | `observability/grafana/dashboards/*.json` (provisioned into the folder "Books management"), plus the image's "JVM Overview (OpenTelemetry)" and "RED Metrics" |
 
 What is traced: incoming HTTP requests, outgoing HTTP calls, both Kafka listeners, the relays' sends (the reply's

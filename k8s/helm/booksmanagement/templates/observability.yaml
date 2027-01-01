@@ -5,10 +5,12 @@ files/fluent-bit (a symlink to observability/fluent-bit/) as a ConfigMap.
 lgtm (grafana/otel-lgtm): OTLP receiver (Collector, 4318) -> Tempo (traces), Prometheus (metrics); Loki (logs, 3100);
 Grafana on http://grafana.localhost:14200 (admin/admin). The gateway exports its spans and metrics to it
 (k8s/kind/traefik-values.yaml). The project's dashboards come from files/grafana (a symlink to observability/grafana/)
-as a ConfigMap. Development/demo backend: in production Fluent Bit's outputs point at Tempo/Mimir/Loki or a vendor. */}}
+as a ConfigMap, the Kubernetes one from files/kubernetes-monitoring. Development/demo backend: in production Fluent Bit's outputs point at Tempo/Mimir/Loki or a vendor. */}}
 {{- if .Values.observability.enabled }}
 {{- $o := .Values.observability }}
 {{- $dashboards := .Files.Glob "files/grafana/dashboards/*.json" }}
+{{- /* the Kubernetes dashboard: only here, compose has no data for it */}}
+{{- $kubernetesDashboards := .Files.Glob (.Values.observability.kubernetes.enabled | ternary "files/kubernetes-monitoring/*.json" "none") }}
 {{- $provider := .Files.Get "files/grafana/dashboards.yaml" }}
 {{- $fluentBit := .Files.Glob "files/fluent-bit/*" }}
 {{- /* only the services' containers: /var/log/containers/<pod>_<namespace>_<container>-<id>.log */}}
@@ -108,6 +110,10 @@ data:
   {{ base $path }}: |
     {{- $.Files.Get $path | nindent 4 }}
   {{- end }}
+  {{- range $path, $_ := $kubernetesDashboards }}
+  {{ base $path }}: |
+    {{- $.Files.Get $path | nindent 4 }}
+  {{- end }}
 ---
 apiVersion: v1
 kind: Service
@@ -139,7 +145,7 @@ spec:
       {{- include "bm.selector" "lgtm" | nindent 6 }}
   template:
     metadata:
-      {{- include "bm.podMetadata" (dict "ctx" $ "name" "lgtm" "image" $o.image "checksum" (cat $provider ($dashboards.AsConfig) | sha256sum)) | nindent 6 }}
+      {{- include "bm.podMetadata" (dict "ctx" $ "name" "lgtm" "image" $o.image "checksum" (cat $provider $dashboards.AsConfig $kubernetesDashboards.AsConfig | sha256sum)) | nindent 6 }}
     spec:
       {{- include "bm.podDefaults" $ | nindent 6 }}
       containers:

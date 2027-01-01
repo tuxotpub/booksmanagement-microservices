@@ -14,10 +14,11 @@ k8s/
   kind/tls-values.yaml, kind/traefik-tls-values.yaml   on top of the two charts' values for TLS=1 (HTTPS)
   kind/istio/, kind/check-mesh.py   Istio's values for MESH=1 (mutual TLS between the pods), and its check
   kind/headlamp-values.yaml  Headlamp = Kubernetes dashboard
+  kind/metrics-server-values.yaml   metrics-server = CPU usage for the services' autoscaling
   kind/up.py, kind/down.py   create/update and delete everything
   helm/booksmanagement/      the application chart
   helm/booksmanagement.yaml  what Helm renders from it (generated)
-  kubectl/up.py, kubectl/down.py   the same without Helm, with the rendered Traefik and Headlamp (kubectl/*.yaml)
+  kubectl/up.py, kubectl/down.py   the same without Helm, with the rendered Traefik, metrics-server and Headlamp (kubectl/*.yaml)
   argocd/                    GitOps: Argo CD values, the app of apps (bootstrap/), one values file per pipeline (envs/)
 ```
 
@@ -27,7 +28,7 @@ Needs Docker, [kind](https://kind.sigs.k8s.io/docs/user/quick-start/#installatio
 [kubectl](https://kubernetes.io/docs/tasks/tools/) [Helm](https://helm.sh/docs/intro/install/) (3 or 4) and Python 3 (the scripts).
 
 ```bash
-k8s/kind/up.py          # cluster + Gateway API CRDs + Traefik + Headlamp + build/load images + chart; re-run after a code change
+k8s/kind/up.py          # cluster + Gateway API CRDs + Traefik + metrics-server + Headlamp + build/load images + chart; re-run after a code change
 k8s/kind/down.py        # delete the cluster (all data)
 ```
 
@@ -192,6 +193,35 @@ http://argocd.localhost:14200 (through Traefik), user `admin`, password
   `docker restart portainer`). It mounts the Docker socket, which means root on the host, so it only listens on
   127.0.0.1.
 
+## Monitoring Kubernetes itself
+
+Next to the telemetry of the services, the chart collects that of the cluster (`templates/kubernetes-monitoring.yaml`,
+configuration and dashboard in `files/kubernetes-monitoring/`). Grafana: **Dashboards → Books management → Kubernetes**.
+
+| Pod (OpenTelemetry Collector) | Collects | Rights |
+|---|---|---|
+| `otel-agent` (DaemonSet, also on the control plane) | from the kubelet: CPU, memory, network and file systems of the node, its pods and containers; the logs of all containers except the two services' (`fluent-bit` tails those) | ClusterRole: `nodes/stats`; reads the node's `/var/log` as root without capabilities |
+| `otel-cluster` (Deployment, one pod) | from the Kubernetes API: node conditions, pod phases, restarts, requests and limits, replicas wanted and available; the events | ClusterRole: read-only, no Secrets or ConfigMaps |
+
+- Both send to `lgtm` over OTLP. Loki: `{service_name="kubernetes-events"}`, `{k8s_namespace_name="kube-system"}`,
+  `{service_name="kafka"}` (the container's name). Prometheus: `k8s_*` and `container_*`.
+- It covers the whole cluster, not only the application's namespace. Off: `HELM_ARGS="--set observability.kubernetes.enabled=false" k8s/kind/up.py`.
+- No traces of the control plane: the API server and the kubelet would need their own tracing configuration in `kind/cluster.yaml`.
+
+## Autoscaling
+
+Each service runs with 3 pods and grows up to 6 under load (`HorizontalPodAutoscaler`, values `services.autoscaling.*`;
+no compose counterpart): when its pods use more than 300m CPU on average for a minute, pods are added; after five quiet minutes
+they go again, one a minute. 6 is the limit because the Kafka topics have 6 partitions. The CPU usage comes from metrics-server
+(namespace `kube-system`), which both `up.py` install; without it the services stay at 3 pods.
+
+```bash
+kubectl -n booksmanagement get hpa -w       # usage / target, current number of pods
+kubectl -n booksmanagement top pods
+```
+
+Six more pods can take up to 4 GB of memory. Fixed number of pods: `HELM_ARGS="--set services.autoscaling.enabled=false" k8s/kind/up.py`.
+
 ## How the chart maps compose
 
 | compose | chart |
@@ -204,13 +234,14 @@ http://argocd.localhost:14200 (through Traefik), user `admin`, password
 | `kafka-ui` (profile `kafka-ui`) | Deployment + HTTPRoute `kafka-ui.localhost`, off by default: `HELM_ARGS="--set kafkaUi.enabled=true" k8s/kind/up.py` (Argo CD: `kafkaUi.enabled` in `argocd/envs/<env>.yaml`). No login, so only for a private gateway |
 | `redis` | Deployment without a volume. `HELM_ARGS="--set redis.enabled=false" k8s/kind/up.py` leaves it out and switches the services' cache off (compose: `CACHE_TYPE=none`) |
 | `keycloak`, `mailpit` | Deployments, NodePort Services (own origins, not behind the gateway, as in compose) |
-| `author-service`, `publication-service` (3 replicas each) | Deployments (`services.replicas: 3`, the minimum), a PodDisruptionBudget each (one pod at a time); probes on `/actuator/health/liveness` and `/readiness`. Graceful shutdown: a 5s `preStop` sleep, then SIGTERM, `terminationGracePeriodSeconds: 45` (values `services.preStopSleepSeconds`/`terminationGracePeriodSeconds`). Both get `KAFKA_BOOTSTRAP_SERVERS` and the size of their database pool (`services.dbPool`) |
+| `author-service`, `publication-service` (3 replicas each) | Deployments with 3 to 6 pods each (`services.replicas`, `services.autoscaling`, [below](#autoscaling)), a PodDisruptionBudget each (one pod at a time); probes on `/actuator/health/liveness` and `/readiness`. Graceful shutdown: a 5s `preStop` sleep, then SIGTERM, `terminationGracePeriodSeconds: 45` (values `services.preStopSleepSeconds`/`terminationGracePeriodSeconds`). Both get `KAFKA_BOOTSTRAP_SERVERS` and the size of their database pool (`services.dbPool`) |
 | `frontend-spa`, `frontend-spa-react`, `shell` | Deployments, NodePort Services (own origins, not behind the gateway, as in compose) |
 | `authors-mfe`, `publications-mfe` | Deployments, ClusterIP Services: the shell's nginx proxies `/mfe/authors/`, `/mfe/publications/` to them |
 | `traefik` + labels | Traefik from its own chart; its `Gateway` `traefik-gateway` (namespace `traefik`) + the chart's `HTTPRoute`s with Traefik `Middleware`s (`api-cors`, `security-headers`, `compress`) as `ExtensionRef` filters |
 | `socket-proxy` | not needed (Traefik reads the Kubernetes API) |
 | `fluent-bit` | DaemonSet `fluent-bit` (`observability.fluentBit.*`) with the same configuration (symlink `files/fluent-bit` → `observability/fluent-bit/`) as ConfigMap; tails the services' files in the node's `/var/log/containers`, keeps its read positions in the node's `/var/lib/fluent-bit-<namespace>`. The services get `OTLP_ENDPOINT=http://fluent-bit:4318` and JSON logs. `observability.enabled=false` turns all of it off |
 | `lgtm` (grafana/otel-lgtm) | StatefulSet `lgtm` with a volume (`observability.*`), HTTPRoute `grafana.localhost`, dashboards from `observability/grafana/` (symlink `files/grafana`) as ConfigMap `lgtm-dashboards`; the gateway Traefik exports to it (`kind/traefik-values.yaml`; `up.py` and the Argo CD bootstrap point it at `lgtm.<namespace>.svc`) |
+| – (Kubernetes only) | DaemonSet `otel-agent` and Deployment `otel-cluster` (`observability.kubernetes.*`): metrics, logs and events of Kubernetes itself ([below](#monitoring-kubernetes-itself)) |
 | tier networks | `NetworkPolicy`s (`networkPolicies.enabled`): default deny ingress plus one allow rule per component. kind's CNI enforces them |
 
 Notes:

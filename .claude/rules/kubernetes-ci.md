@@ -28,6 +28,9 @@ CORS headers, the realm's origins). Agent `deployment-parity-checker`.
   chart passes `publicUrls.spa`/`.mfe`/`.react` to Keycloak as `BM_SPA_ORIGIN`/`BM_MFE_ORIGIN`/`BM_REACT_ORIGIN` (the realm's `bm-ui` origin placeholders, as in compose).
 - `services.replicas` (3, at least 3, else the chart fails): pods of each service, with a PodDisruptionBudget each (one
   pod at a time). Compose: `x-service-deploy`.
+- `services.autoscaling` (on, no compose counterpart, on purpose): a HorizontalPodAutoscaler per service, `services.replicas` to
+  `maxReplicas` (6 = the topics' partitions). **The Deployment then has no `replicas`** (an upgrade or Argo CD would reset the number).
+  `postgres.maxConnections` must cover the scaled-out pods. Needs metrics-server (`kind/metrics-server-values.yaml`, both `up.py`).
 - Per-service values in `services.instances.<name>`: `kafka: true` (both: gets `KAFKA_BOOTSTRAP_SERVERS`, may reach
   Kafka), `env` (extra variables). `database` = its key in `postgres.databases`.
 - PostgreSQL: one StatefulSet `postgres` with a volume, one database per service (`postgres.databases`, created by the
@@ -59,16 +62,21 @@ CORS headers, the realm's origins). Agent `deployment-parity-checker`.
   `files/grafana` → `observability/grafana/`. NetworkPolicies: services → `fluent-bit` → `lgtm` ← gateway. Traefik
   exports to `lgtm.<namespace>.svc` (`kind/traefik-values.yaml` default; `up.py` and the bootstrap's
   `traefik` Application set it per namespace).
+- Kubernetes itself: `templates/kubernetes-monitoring.yaml` (`observability.kubernetes.*`, no compose counterpart, on purpose):
+  OpenTelemetry Collectors `otel-agent` (DaemonSet: kubelet metrics, logs of all containers but the services') and `otel-cluster` (one pod:
+  object state, events) → `lgtm`. Configuration and dashboard: `files/kubernetes-monitoring/` (real files, not links; a dashboard in
+  `observability/grafana/` would be empty in compose). The only pods with an API token: **keep their ClusterRoles read-only,
+  without Secrets/ConfigMaps**.
 - Dashboards: Headlamp for Kubernetes (the Kubernetes Dashboard project is archived), Portainer CE for Docker
   (compose profile `tools`).
 
 ## Without Helm (`k8s/kubectl/up.py`, `down.py`)
 
 Same cluster and resources with kubectl only, default values only (no TLS, mesh, GitOps). It applies **generated** files:
-`k8s/helm/booksmanagement.yaml`, `k8s/kubectl/traefik.yaml`, `k8s/kubectl/headlamp.yaml` (regenerate with the command in the header).
+`k8s/helm/booksmanagement.yaml`, `k8s/kubectl/traefik.yaml`, `metrics-server.yaml`, `headlamp.yaml` (regenerate with the command in the header).
 - **A change to the chart or to a file it links to (`files/`: realm, connectors, Fluent Bit, Grafana) needs
   `k8s/helm/booksmanagement.yaml` regenerated**, else `ci/check-charts.py` fails.
-- Traefik/Headlamp: a change to `kind/traefik-values.yaml`, `kind/headlamp-values.yaml` or a chart version in `kind/up.py` needs
+- Traefik/metrics-server/Headlamp: a change to `kind/traefik-values.yaml`, `kind/metrics-server-values.yaml`, `kind/headlamp-values.yaml` or a chart version in `kind/up.py` needs
   their file regenerated too (nothing checks it); Traefik's version also in `TRAEFIK_VERSION` (CRDs) of `kubectl/up.py`.
 - The `bm/*` images come from the manifest, no list to maintain. A cluster runs either script's stack.
 

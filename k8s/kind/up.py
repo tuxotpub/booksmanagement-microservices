@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Runs the books management stack on a local kind cluster (idempotent: re-run it after a code change).
   1. creates the kind cluster (k8s/kind/cluster.yaml) unless it exists
-  2. installs the Gateway API's CRDs, Traefik (the application's gateway) and Headlamp (Kubernetes dashboard) with Helm
+  2. installs the Gateway API's CRDs, Traefik (the application's gateway), metrics-server (for the autoscaling) and
+     Headlamp (Kubernetes dashboard) with Helm
   3. builds the images with docker compose (docker-compose.yaml, same images as the compose stack) and loads them into
      kind
   4. installs/upgrades the Helm chart k8s/helm/booksmanagement
@@ -60,6 +61,7 @@ TRAEFIK_CHART_VERSION = "43.1.0"  # also in k8s/argocd/bootstrap/values.yaml
 GATEWAY_API_VERSION = "v1.7.0"  # the one Traefik's version supports; also in k8s/kubectl/up.py
 ARGOCD_CHART_VERSION = "10.20.12"
 HEADLAMP_CHART_VERSION = "0.46.0"
+METRICS_SERVER_CHART_VERSION = "3.14.0"
 
 # compose service -> image (docker-compose.yaml builds them)
 IMAGES = [
@@ -157,8 +159,14 @@ def install_headlamp() -> None:
       "-n", "headlamp", "--create-namespace", "-f", KIND_DIR / "headlamp-values.yaml")
 
 
+def install_metrics_server() -> None:
+    step("metrics-server (CPU usage for the services' autoscaling)")
+    h("upgrade", "--install", "metrics-server", "metrics-server/metrics-server", "--version", METRICS_SERVER_CHART_VERSION,
+      "-n", "kube-system", "-f", KIND_DIR / "metrics-server-values.yaml")
+
+
 def gitops(env_name: str, tls_checksum: str) -> None:
-    """GitOps mode: Headlamp, Argo CD, credentials, then the root Application (k8s/argocd/bootstrap); Argo CD deploys
+    """GitOps mode: metrics-server, Headlamp, Argo CD, credentials, then the root Application (k8s/argocd/bootstrap); Argo CD deploys
     the rest from Git."""
     repo = env("GITOPS_REPO") or run("git", "-C", ROOT, "remote", "get-url", "origin", capture=True).stdout.strip()
     # an ssh remote -> https (Argo CD has no ssh key)
@@ -166,6 +174,7 @@ def gitops(env_name: str, tls_checksum: str) -> None:
         repo = f"https://{m.group(1)}/{m.group(2)}"
     branch = env("GITOPS_BRANCH", "main")
 
+    install_metrics_server()
     install_headlamp()
 
     step("Argo CD")
@@ -254,7 +263,9 @@ def main() -> None:
     run("helm", "repo", "add", "headlamp", "https://kubernetes-sigs.github.io/headlamp/", "--force-update",
         capture=True)
     run("helm", "repo", "add", "argo", "https://argoproj.github.io/argo-helm", "--force-update", capture=True)
-    run("helm", "repo", "update", "traefik", "headlamp", "argo", capture=True)
+    run("helm", "repo", "add", "metrics-server", "https://kubernetes-sigs.github.io/metrics-server/", "--force-update",
+        capture=True)
+    run("helm", "repo", "update", "traefik", "headlamp", "argo", "metrics-server", capture=True)
 
     # A cluster runs one mode: the Helm releases below or Argo CD (GitOps); both would fight over the same resources.
     if gitops_env := env("GITOPS"):
@@ -281,6 +292,7 @@ def main() -> None:
       *(["-f", KIND_DIR / "traefik-tls-values.yaml"] if TLS else []), *traefik_otlp_endpoints(),
       "--wait", "--timeout", "5m")
 
+    install_metrics_server()
     install_headlamp()
 
     if env("SKIP_BUILD") != "1":

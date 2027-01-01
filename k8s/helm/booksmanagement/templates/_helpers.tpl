@@ -43,7 +43,7 @@ annotations:
 {{/*
 Pod spec defaults: no Service environment variables (images like apache/kafka and debezium/connect turn every
 KAFKA_* or CONNECT_* variable into a property, and Kubernetes would add KAFKA_PORT, CONNECT_SERVICE_HOST, ...) and no
-API token (no pod talks to the Kubernetes API).
+API token (no pod talks to the Kubernetes API, except those of kubernetes-monitoring.yaml, which switch it on).
 */}}
 {{- define "bm.podDefaults" -}}
 enableServiceLinks: false

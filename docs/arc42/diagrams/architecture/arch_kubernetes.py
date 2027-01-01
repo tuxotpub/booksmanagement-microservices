@@ -38,9 +38,10 @@ with picture("arch_kubernetes", "Deployment: kind cluster (Helm)", direction="LR
                 keycloak = Deploy("keycloak\n:18180")
                 mailpit = Deploy("mailpit\n:18025")
             with Cluster(APIS):
-                services = Deploy("author-service\npublication-service\n3 replicas each")
+                services = Deploy("author-service\npublication-service\n3-6 replicas each")
             with Cluster(OBSERVABILITY):
                 fluent_bit = DS("fluent-bit")
+                otel = DS("otel-agent (per node)\notel-cluster (1 pod)")
                 lgtm = STS("lgtm (Grafana)\ngrafana.localhost")
             with Cluster(MESSAGING):
                 kafka = STS("kafka-broker\n3 replicas")
@@ -60,6 +61,7 @@ with picture("arch_kubernetes", "Deployment: kind cluster (Helm)", direction="LR
     traefik >> flow("HTTPRoutes +\nMiddlewares", HTTP) >> services
     services >> flow("OTLP, logs", TELEMETRY, style="dashed") >> fluent_bit
     fluent_bit >> flow(color=TELEMETRY, style="dashed") >> lgtm
+    otel >> flow("cluster telemetry", TELEMETRY, style="dashed") >> lgtm
     services - flow("consume, replies", EVENTS, both=True) - kafka
     services >> flow("JDBC") >> postgres
     services >> flow("anonymous lists") >> replica

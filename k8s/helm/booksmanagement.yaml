@@ -359,6 +359,14 @@ spec:
             matchLabels:
               app.kubernetes.io/name: fluent-bit
               app.kubernetes.io/part-of: booksmanagement
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: otel-agent
+              app.kubernetes.io/part-of: booksmanagement
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: otel-cluster
+              app.kubernetes.io/part-of: booksmanagement
       ports:
         - port: 3000
         - port: 3100
@@ -594,6 +602,32 @@ spec:
     matchLabels:
       app.kubernetes.io/name: publication-service
       app.kubernetes.io/part-of: booksmanagement
+
+---
+# Source: booksmanagement/templates/kubernetes-monitoring.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: otel-agent
+  labels:
+    app.kubernetes.io/name: otel-agent
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+
+---
+# Source: booksmanagement/templates/kubernetes-monitoring.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: otel-cluster
+  labels:
+    app.kubernetes.io/name: otel-cluster
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
 
 ---
 # Source: booksmanagement/templates/keycloak.yaml
@@ -920,6 +954,151 @@ data:
         }
       ]
     }
+    
+
+---
+# Source: booksmanagement/templates/kubernetes-monitoring.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: otel-agent
+  labels:
+    app.kubernetes.io/name: otel-agent
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+data:
+  config.yaml: |
+    # OpenTelemetry Collector on every node (DaemonSet otel-agent, templates/kubernetes-monitoring.yaml):
+    #   metrics: CPU, memory, network and file systems of the node, its pods and containers, from the kubelet
+    #   logs:    all containers of the node except those the chart leaves out (LOG_EXCLUDE: the services, which Fluent Bit tails)
+    # Environment: NODE_NAME, NODE_IP, LOG_EXCLUDE (a YAML list of globs)
+    extensions:
+      health_check:
+        endpoint: 0.0.0.0:13133
+      # read positions of the log files: a restart continues where it stopped
+      file_storage:
+        directory: /state
+    
+    receivers:
+      kubelet_stats:
+        collection_interval: 30s
+        auth_type: serviceAccount
+        endpoint: https://${env:NODE_IP}:10250
+        # the kubelet's certificate is self-signed (kind, kubeadm)
+        insecure_skip_verify: true
+        metric_groups: [node, pod, container]
+      file_log:
+        include: [/var/log/pods/*/*/*.log]
+        exclude: ${env:LOG_EXCLUDE}
+        # the pods may have started before this one
+        start_at: beginning
+        include_file_path: true
+        storage: file_storage
+        # while lgtm is unreachable reading pauses; the log files are the buffer
+        retry_on_failure:
+          enabled: true
+          max_elapsed_time: 0
+        operators:
+          # unwraps the CRI format; namespace, pod and container from the file's path
+          - type: container
+    
+    processors:
+      memory_limiter:
+        check_interval: 1s
+        limit_percentage: 80
+        spike_limit_percentage: 20
+      resource/node:
+        attributes:
+          - {key: k8s.node.name, value: "${env:NODE_NAME}", action: upsert}
+      # Loki's label service_name
+      resource/logs:
+        attributes:
+          - {key: service.name, from_attribute: k8s.container.name, action: upsert}
+    
+    exporters:
+      otlp_http:
+        endpoint: http://lgtm:4318
+        sending_queue:
+          batch: {flush_timeout: 5s, min_size: 1000, max_size: 5000}
+    
+    service:
+      extensions: [health_check, file_storage]
+      telemetry:
+        logs: {level: warn}
+        metrics: {level: none}
+      pipelines:
+        metrics:
+          receivers: [kubelet_stats]
+          processors: [memory_limiter, resource/node]
+          exporters: [otlp_http]
+        logs:
+          receivers: [file_log]
+          processors: [memory_limiter, resource/node, resource/logs]
+          exporters: [otlp_http]
+    
+
+---
+# Source: booksmanagement/templates/kubernetes-monitoring.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: otel-cluster
+  labels:
+    app.kubernetes.io/name: otel-cluster
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+data:
+  config.yaml: |
+    # OpenTelemetry Collector for the cluster as a whole (Deployment otel-cluster, templates/kubernetes-monitoring.yaml), from the
+    # Kubernetes API. One pod only: a second one would report everything twice.
+    #   metrics: node conditions, pod phases, container restarts, requests and limits, replicas wanted and available
+    #   logs:    the Kubernetes events (service_name kubernetes-events)
+    extensions:
+      health_check:
+        endpoint: 0.0.0.0:13133
+    
+    receivers:
+      k8s_cluster:
+        auth_type: serviceAccount
+        collection_interval: 30s
+        node_conditions_to_report: [Ready, MemoryPressure, DiskPressure, PIDPressure]
+      k8s_events:
+        auth_type: serviceAccount
+    
+    processors:
+      memory_limiter:
+        check_interval: 1s
+        limit_percentage: 80
+        spike_limit_percentage: 20
+      # Loki's label service_name
+      resource/events:
+        attributes:
+          - {key: service.name, value: kubernetes-events, action: upsert}
+    
+    exporters:
+      otlp_http:
+        endpoint: http://lgtm:4318
+        sending_queue:
+          batch: {flush_timeout: 5s, min_size: 1000, max_size: 5000}
+    
+    service:
+      extensions: [health_check]
+      telemetry:
+        logs: {level: warn}
+        metrics: {level: none}
+      pipelines:
+        metrics:
+          receivers: [k8s_cluster]
+          processors: [memory_limiter]
+          exporters: [otlp_http]
+        logs:
+          receivers: [k8s_events]
+          processors: [memory_limiter, resource/events]
+          exporters: [otlp_http]
     
 
 ---
@@ -2108,6 +2287,922 @@ data:
         }
       ]
     }
+  kubernetes-overview.json: |
+    {
+      "uid": "booksmanagement-kubernetes",
+      "title": "Books management: Kubernetes",
+      "description": "Nodes, workloads, pods, events and container logs of the cluster (OpenTelemetry Collectors otel-agent and otel-cluster -> grafana/otel-lgtm).",
+      "tags": [
+        "booksmanagement",
+        "kubernetes",
+        "opentelemetry"
+      ],
+      "editable": true,
+      "schemaVersion": 39,
+      "version": 1,
+      "time": {
+        "from": "now-30m",
+        "to": "now"
+      },
+      "refresh": "30s",
+      "timezone": "browser",
+      "links": [
+        {
+          "title": "Services overview",
+          "type": "link",
+          "url": "/d/booksmanagement-overview"
+        }
+      ],
+      "templating": {
+        "list": [
+          {
+            "name": "namespace",
+            "label": "Namespace",
+            "type": "query",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "prometheus"
+            },
+            "multi": true,
+            "includeAll": true,
+            "allValue": ".+",
+            "current": {
+              "text": "All",
+              "value": "$__all"
+            },
+            "refresh": 2,
+            "sort": 1,
+            "query": {
+              "query": "label_values(k8s_pod_phase, k8s_namespace_name)",
+              "refId": "namespace"
+            },
+            "definition": "label_values(k8s_pod_phase, k8s_namespace_name)"
+          },
+          {
+            "name": "event",
+            "label": "Event type",
+            "type": "custom",
+            "multi": true,
+            "includeAll": true,
+            "allValue": ".+",
+            "query": "Warning,Normal",
+            "current": {
+              "text": "All",
+              "value": "$__all"
+            }
+          },
+          {
+            "name": "search",
+            "label": "Log text (regex)",
+            "type": "textbox",
+            "query": "",
+            "current": {
+              "text": "",
+              "value": ""
+            }
+          }
+        ]
+      },
+      "panels": [
+        {
+          "type": "row",
+          "id": 1,
+          "title": "Overview",
+          "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 0
+          },
+          "collapsed": false,
+          "panels": []
+        },
+        {
+          "type": "stat",
+          "id": 2,
+          "title": "Nodes not ready",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 4,
+            "w": 6,
+            "x": 0,
+            "y": 1
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "red",
+                    "value": 1
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            },
+            "colorMode": "background",
+            "graphMode": "area"
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "refId": "A",
+              "expr": "count(k8s_node_condition_ready != 1) or vector(0)"
+            }
+          ]
+        },
+        {
+          "type": "stat",
+          "id": 3,
+          "title": "Pods not ready",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "description": "Pending or running pods with a container that isn't ready; finished jobs don't count",
+          "gridPos": {
+            "h": 4,
+            "w": 6,
+            "x": 6,
+            "y": 1
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "red",
+                    "value": 1
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            },
+            "colorMode": "background",
+            "graphMode": "area"
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "refId": "A",
+              "expr": "count((min by (k8s_namespace_name, k8s_pod_name) (k8s_container_ready{k8s_namespace_name=~\"$namespace\"}) == 0) and on (k8s_namespace_name, k8s_pod_name) (k8s_pod_phase < 3)) or vector(0)"
+            }
+          ]
+        },
+        {
+          "type": "stat",
+          "id": 4,
+          "title": "Missing replicas",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "description": "Pods that Deployments, StatefulSets and DaemonSets want but that aren't ready",
+          "gridPos": {
+            "h": 4,
+            "w": 6,
+            "x": 12,
+            "y": 1
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "orange",
+                    "value": 1
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            },
+            "colorMode": "background",
+            "graphMode": "area"
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "refId": "A",
+              "expr": "sum(label_replace(sum((k8s_deployment_desired{k8s_namespace_name=~\"$namespace\"} - on (k8s_namespace_name, k8s_deployment_name) k8s_deployment_available) > 0), \"kind\", \"k8s_deployment_name\", \"\", \"\") or label_replace(sum((k8s_statefulset_desired_pods{k8s_namespace_name=~\"$namespace\"} - on (k8s_namespace_name, k8s_statefulset_name) k8s_statefulset_ready_pods) > 0), \"kind\", \"k8s_statefulset_name\", \"\", \"\") or label_replace(sum((k8s_daemonset_desired_scheduled_nodes{k8s_namespace_name=~\"$namespace\"} - on (k8s_namespace_name, k8s_daemonset_name) k8s_daemonset_ready_nodes) > 0), \"kind\", \"k8s_daemonset_name\", \"\", \"\")) or vector(0)"
+            }
+          ]
+        },
+        {
+          "type": "stat",
+          "id": 5,
+          "title": "Container restarts",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "description": "In the selected time range",
+          "gridPos": {
+            "h": 4,
+            "w": 6,
+            "x": 18,
+            "y": 1
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "orange",
+                    "value": 1
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            },
+            "colorMode": "background",
+            "graphMode": "area"
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "refId": "A",
+              "expr": "round(sum(clamp_min(delta(k8s_container_restarts{k8s_namespace_name=~\"$namespace\"}[$__range]), 0))) or vector(0)"
+            }
+          ]
+        },
+        {
+          "type": "row",
+          "id": 6,
+          "title": "Nodes",
+          "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 5
+          },
+          "collapsed": false,
+          "panels": []
+        },
+        {
+          "type": "timeseries",
+          "id": 7,
+          "title": "CPU by node (cores)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "description": "kind: all nodes share the cores of the host",
+          "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 0,
+            "y": 6
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "custom": {
+                "fillOpacity": 10,
+                "showPoints": "never"
+              },
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "refId": "A",
+              "expr": "max by (k8s_node_name) (k8s_node_cpu_usage)",
+              "legendFormat": "{{k8s_node_name}}"
+            }
+          ]
+        },
+        {
+          "type": "timeseries",
+          "id": 8,
+          "title": "Memory by node",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "description": "Working set",
+          "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 8,
+            "y": 6
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "custom": {
+                "fillOpacity": 10,
+                "showPoints": "never"
+              },
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "refId": "A",
+              "expr": "max by (k8s_node_name) (k8s_node_memory_working_set_bytes)",
+              "legendFormat": "{{k8s_node_name}}"
+            }
+          ]
+        },
+        {
+          "type": "timeseries",
+          "id": 9,
+          "title": "Disk used by node",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "description": "kind: the disk of the host",
+          "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 16,
+            "y": 6
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "custom": {
+                "fillOpacity": 10,
+                "showPoints": "never"
+              },
+              "min": 0,
+              "max": 1
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "refId": "A",
+              "expr": "max by (k8s_node_name) (k8s_node_filesystem_usage_bytes / k8s_node_filesystem_capacity_bytes)",
+              "legendFormat": "{{k8s_node_name}}"
+            }
+          ]
+        },
+        {
+          "type": "row",
+          "id": 10,
+          "title": "Workloads",
+          "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 14
+          },
+          "collapsed": false,
+          "panels": []
+        },
+        {
+          "type": "timeseries",
+          "id": 11,
+          "title": "Missing replicas by workload",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "description": "Empty: every workload has all its pods",
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 0,
+            "y": 15
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "custom": {
+                "fillOpacity": 10,
+                "showPoints": "never"
+              },
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "refId": "A",
+              "expr": "(k8s_deployment_desired{k8s_namespace_name=~\"$namespace\"} - on (k8s_namespace_name, k8s_deployment_name) k8s_deployment_available) > 0",
+              "legendFormat": "{{k8s_namespace_name}}/{{k8s_deployment_name}}"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "refId": "B",
+              "expr": "(k8s_statefulset_desired_pods{k8s_namespace_name=~\"$namespace\"} - on (k8s_namespace_name, k8s_statefulset_name) k8s_statefulset_ready_pods) > 0",
+              "legendFormat": "{{k8s_namespace_name}}/{{k8s_statefulset_name}}"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "refId": "C",
+              "expr": "(k8s_daemonset_desired_scheduled_nodes{k8s_namespace_name=~\"$namespace\"} - on (k8s_namespace_name, k8s_daemonset_name) k8s_daemonset_ready_nodes) > 0",
+              "legendFormat": "{{k8s_namespace_name}}/{{k8s_daemonset_name}}"
+            }
+          ]
+        },
+        {
+          "type": "timeseries",
+          "id": 12,
+          "title": "Container restarts (total)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "description": "The 10 containers with the most restarts",
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 15
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "custom": {
+                "fillOpacity": 10,
+                "showPoints": "never"
+              },
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "refId": "A",
+              "expr": "topk(10, max by (k8s_namespace_name, k8s_pod_name, k8s_container_name) (k8s_container_restarts{k8s_namespace_name=~\"$namespace\"}) > 0)",
+              "legendFormat": "{{k8s_namespace_name}}/{{k8s_pod_name}} {{k8s_container_name}}"
+            }
+          ]
+        },
+        {
+          "type": "row",
+          "id": 13,
+          "title": "Pods",
+          "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 23
+          },
+          "collapsed": false,
+          "panels": []
+        },
+        {
+          "type": "timeseries",
+          "id": 14,
+          "title": "CPU by pod (cores)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "description": "Top 10",
+          "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 0,
+            "y": 24
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "custom": {
+                "fillOpacity": 10,
+                "showPoints": "never"
+              },
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "refId": "A",
+              "expr": "topk(10, max by (k8s_namespace_name, k8s_pod_name) (k8s_pod_cpu_usage{k8s_namespace_name=~\"$namespace\"}))",
+              "legendFormat": "{{k8s_namespace_name}}/{{k8s_pod_name}}"
+            }
+          ]
+        },
+        {
+          "type": "timeseries",
+          "id": 15,
+          "title": "Memory by pod",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "description": "Working set, top 10",
+          "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 8,
+            "y": 24
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "custom": {
+                "fillOpacity": 10,
+                "showPoints": "never"
+              },
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "refId": "A",
+              "expr": "topk(10, max by (k8s_namespace_name, k8s_pod_name) (k8s_pod_memory_working_set_bytes{k8s_namespace_name=~\"$namespace\"}))",
+              "legendFormat": "{{k8s_namespace_name}}/{{k8s_pod_name}}"
+            }
+          ]
+        },
+        {
+          "type": "timeseries",
+          "id": 16,
+          "title": "Memory of the limit",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "description": "Top 10; at 100 % the container is killed (OOMKilled)",
+          "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 16,
+            "y": 24
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "custom": {
+                "fillOpacity": 10,
+                "showPoints": "never"
+              },
+              "min": 0,
+              "max": 1
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "refId": "A",
+              "expr": "topk(10, max by (k8s_namespace_name, k8s_pod_name, k8s_container_name) (container_memory_working_set_bytes{k8s_namespace_name=~\"$namespace\"}) / max by (k8s_namespace_name, k8s_pod_name, k8s_container_name) (k8s_container_memory_limit_bytes))",
+              "legendFormat": "{{k8s_pod_name}} {{k8s_container_name}}"
+            }
+          ]
+        },
+        {
+          "type": "timeseries",
+          "id": 17,
+          "title": "Network by pod",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "description": "Top 10",
+          "gridPos": {
+            "h": 8,
+            "w": 24,
+            "x": 0,
+            "y": 32
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "Bps",
+              "custom": {
+                "fillOpacity": 10,
+                "showPoints": "never"
+              },
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "refId": "A",
+              "expr": "topk(10, sum by (k8s_namespace_name, k8s_pod_name, direction) (rate(k8s_pod_network_io_bytes_total{k8s_namespace_name=~\"$namespace\"}[5m])))",
+              "legendFormat": "{{k8s_namespace_name}}/{{k8s_pod_name}} {{direction}}"
+            }
+          ]
+        },
+        {
+          "type": "row",
+          "id": 18,
+          "title": "Events and logs",
+          "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 40
+          },
+          "collapsed": false,
+          "panels": []
+        },
+        {
+          "type": "logs",
+          "id": 19,
+          "title": "Kubernetes events",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "gridPos": {
+            "h": 10,
+            "w": 24,
+            "x": 0,
+            "y": 41
+          },
+          "options": {
+            "showTime": true,
+            "wrapLogMessage": true,
+            "sortOrder": "Descending",
+            "enableLogDetails": true,
+            "prettifyLogMessage": false
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "loki",
+                "uid": "loki"
+              },
+              "refId": "A",
+              "expr": "{service_name=\"kubernetes-events\"} | k8s_namespace_name=~\"$namespace\" | detected_level=~\"$event\" |~ \"$search\" | line_format \"{{.detected_level}} {{.k8s_event_reason}} {{.k8s_object_kind}}/{{.k8s_object_name}}: {{__line__}}\""
+            }
+          ]
+        },
+        {
+          "type": "logs",
+          "id": 20,
+          "title": "Container logs (without author-service and publication-service: see the services overview)",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "gridPos": {
+            "h": 12,
+            "w": 24,
+            "x": 0,
+            "y": 51
+          },
+          "options": {
+            "showTime": true,
+            "wrapLogMessage": true,
+            "sortOrder": "Descending",
+            "enableLogDetails": true,
+            "prettifyLogMessage": false
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "loki",
+                "uid": "loki"
+              },
+              "refId": "A",
+              "expr": "{k8s_namespace_name=~\"$namespace\", k8s_container_name=~\".+\"} |~ \"$search\""
+            }
+          ]
+        }
+      ]
+    }
+    
 
 ---
 # Source: booksmanagement/templates/postgres.yaml
@@ -2141,6 +3236,124 @@ data:
     create role "replicator" replication login password :'password';
     SQL
     echo 'host replication "replicator" all scram-sha-256' >> "$PGDATA/pg_hba.conf"
+
+---
+# Source: booksmanagement/templates/kubernetes-monitoring.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: booksmanagement-otel-agent
+  labels:
+    app.kubernetes.io/name: booksmanagement-otel-agent
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+rules:
+  - apiGroups:
+    - ""
+    resources:
+    - nodes/stats
+    verbs:
+    - get
+
+---
+# Source: booksmanagement/templates/kubernetes-monitoring.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: booksmanagement-otel-cluster
+  labels:
+    app.kubernetes.io/name: booksmanagement-otel-cluster
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+rules:
+  - apiGroups:
+    - ""
+    resources:
+    - events
+    - namespaces
+    - nodes
+    - pods
+    - replicationcontrollers
+    - resourcequotas
+    - services
+    verbs:
+    - get
+    - list
+    - watch
+  - apiGroups:
+    - apps
+    resources:
+    - daemonsets
+    - deployments
+    - replicasets
+    - statefulsets
+    verbs:
+    - get
+    - list
+    - watch
+  - apiGroups:
+    - batch
+    resources:
+    - cronjobs
+    - jobs
+    verbs:
+    - get
+    - list
+    - watch
+  - apiGroups:
+    - autoscaling
+    resources:
+    - horizontalpodautoscalers
+    verbs:
+    - get
+    - list
+    - watch
+
+---
+# Source: booksmanagement/templates/kubernetes-monitoring.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: booksmanagement-otel-agent
+  labels:
+    app.kubernetes.io/name: booksmanagement-otel-agent
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: booksmanagement-otel-agent
+subjects:
+  - kind: ServiceAccount
+    name: otel-agent
+    namespace: booksmanagement
+
+---
+# Source: booksmanagement/templates/kubernetes-monitoring.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: booksmanagement-otel-cluster
+  labels:
+    app.kubernetes.io/name: booksmanagement-otel-cluster
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: booksmanagement-otel-cluster
+subjects:
+  - kind: ServiceAccount
+    name: otel-cluster
+    namespace: booksmanagement
 
 ---
 # Source: booksmanagement/templates/frontends.yaml
@@ -2508,6 +3721,90 @@ spec:
     - name: http
       port: 8082
       targetPort: http
+
+---
+# Source: booksmanagement/templates/kubernetes-monitoring.yaml
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: otel-agent
+  labels:
+    app.kubernetes.io/name: otel-agent
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: otel-agent
+      app.kubernetes.io/part-of: booksmanagement
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: otel-agent
+        app.kubernetes.io/part-of: booksmanagement
+      annotations:
+        checksum/config: "ee0d50321cb9568568055e9ce3dc97cad7dc9e9c9dcd148c9356106e9419f3a2"
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: true
+      serviceAccountName: otel-agent
+      # the control plane too: its own metrics, the logs of the API server, etcd, ...
+      tolerations:
+        - {key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule}
+      containers:
+        - name: otel-agent
+          image: otel/opentelemetry-collector-k8s:0.167.0
+          imagePullPolicy: IfNotPresent
+          args: ["--config=/etc/otel/config.yaml"]
+          env:
+            - name: NODE_NAME
+              valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
+            - name: NODE_IP
+              valueFrom: {fieldRef: {fieldPath: status.hostIP}}
+            - name: LOG_EXCLUDE
+              value: "[\"/var/log/pods/booksmanagement_*/otel-agent/*.log\",\"/var/log/pods/booksmanagement_*/author-service/*.log\",\"/var/log/pods/booksmanagement_*/publication-service/*.log\"]"
+          ports:
+            - name: health
+              containerPort: 13133
+          readinessProbe:
+            httpGet: {path: /, port: health}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /, port: health}
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          # root without capabilities, like fluent-bit: the log files on the node are readable by root only
+          securityContext:
+            runAsUser: 0
+            runAsGroup: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            limits:
+              memory: 256Mi
+            requests:
+              cpu: 20m
+              memory: 64Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/otel
+            - name: varlog
+              mountPath: /var/log
+              readOnly: true
+            - name: state
+              mountPath: /state
+      volumes:
+        - name: config
+          configMap:
+            name: otel-agent
+        - name: varlog
+          hostPath: {path: /var/log, type: Directory}
+        # read positions in the log files: on the node, like the files
+        - name: state
+          hostPath: {path: /var/lib/otel-agent-booksmanagement, type: DirectoryOrCreate}
 
 ---
 # Source: booksmanagement/templates/observability.yaml
@@ -3075,6 +4372,71 @@ spec:
               memory: 32Mi
 
 ---
+# Source: booksmanagement/templates/kubernetes-monitoring.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: otel-cluster
+  labels:
+    app.kubernetes.io/name: otel-cluster
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  replicas: 1
+  # never two at once: duplicate events
+  strategy: {type: Recreate}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: otel-cluster
+      app.kubernetes.io/part-of: booksmanagement
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: otel-cluster
+        app.kubernetes.io/part-of: booksmanagement
+      annotations:
+        checksum/config: "c01b410609a0eab314076f608501284f6a005a690714c6943f02ed4fdd412ffb"
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: true
+      serviceAccountName: otel-cluster
+      containers:
+        - name: otel-cluster
+          image: otel/opentelemetry-collector-k8s:0.167.0
+          imagePullPolicy: IfNotPresent
+          args: ["--config=/etc/otel/config.yaml"]
+          ports:
+            - name: health
+              containerPort: 13133
+          readinessProbe:
+            httpGet: {path: /, port: health}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /, port: health}
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities: {drop: [ALL]}
+          resources:
+            limits:
+              memory: 256Mi
+            requests:
+              cpu: 10m
+              memory: 64Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/otel
+      volumes:
+        - name: config
+          configMap:
+            name: otel-cluster
+
+---
 # Source: booksmanagement/templates/messaging.yaml
 apiVersion: apps/v1
 kind: Deployment
@@ -3214,7 +4576,6 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     helm.sh/chart: booksmanagement-0.1.0
 spec:
-  replicas: 3
   selector:
     matchLabels:
       app.kubernetes.io/name: author-service
@@ -3343,7 +4704,6 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     helm.sh/chart: booksmanagement-0.1.0
 spec:
-  replicas: 3
   selector:
     matchLabels:
       app.kubernetes.io/name: publication-service
@@ -3460,6 +4820,80 @@ spec:
           emptyDir: {}
 
 ---
+# Source: booksmanagement/templates/services.yaml
+# More pods under load: between services.replicas and services.autoscaling.maxReplicas
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: author-service
+  labels:
+    app.kubernetes.io/name: author-service
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: author-service
+  minReplicas: 3
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: AverageValue
+          averageValue: 300m
+  behavior:
+    # only load that lasts: a JVM's start-up also takes CPU
+    scaleUp:
+      stabilizationWindowSeconds: 60
+    # one pod a minute after five quiet minutes: every change rebalances the Kafka consumers
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - {type: Pods, value: 1, periodSeconds: 60}
+
+---
+# Source: booksmanagement/templates/services.yaml
+# More pods under load: between services.replicas and services.autoscaling.maxReplicas
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: publication-service
+  labels:
+    app.kubernetes.io/name: publication-service
+    app.kubernetes.io/part-of: booksmanagement
+    app.kubernetes.io/instance: booksmanagement
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: booksmanagement-0.1.0
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: publication-service
+  minReplicas: 3
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: AverageValue
+          averageValue: 300m
+  behavior:
+    # only load that lasts: a JVM's start-up also takes CPU
+    scaleUp:
+      stabilizationWindowSeconds: 60
+    # one pod a minute after five quiet minutes: every change rebalances the Kafka consumers
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - {type: Pods, value: 1, periodSeconds: 60}
+
+---
 # Source: booksmanagement/templates/messaging.yaml
 apiVersion: apps/v1
 kind: StatefulSet
@@ -3548,7 +4982,7 @@ spec:
               value: "2"
             - name: KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS
               value: "0"
-            # more than the services' replicas, so they can scale to 6 without repartitioning (which would break the
+            # more than the services' minimum of 3 replicas, so they can scale to 6 without repartitioning (which would break the
             # per-key order)
             - name: KAFKA_NUM_PARTITIONS
               value: "6"
@@ -3615,7 +5049,7 @@ spec:
         app.kubernetes.io/name: lgtm
         app.kubernetes.io/part-of: booksmanagement
       annotations:
-        checksum/config: "b21dbba08ac9c0339c3b8b3b5c927bf423bd6d6211f9b59f10231799e9f18f2c"
+        checksum/config: "57ad1155153589bfc5275d337e3d5a792c4a724319a0341c294e50eb1f1760dd"
     spec:
       enableServiceLinks: false
       automountServiceAccountToken: false
@@ -3703,7 +5137,7 @@ spec:
           image: postgres:17-alpine
           imagePullPolicy: IfNotPresent
           # wal_level: logical decoding for Debezium; wal_keep_size: for the read replica
-          args: ["postgres", "-c", "wal_level=logical", "-c", "max_connections=300", "-c", "wal_keep_size=512MB"]
+          args: ["postgres", "-c", "wal_level=logical", "-c", "max_connections=450", "-c", "wal_keep_size=512MB"]
           env:
             - name: POSTGRES_USER
               valueFrom:

@@ -1,0 +1,181 @@
+{{- /* Metrics, logs and events of Kubernetes itself (observability.kubernetes), next to the services' telemetry of
+observability.yaml. No counterpart in compose. Two OpenTelemetry Collectors, both send to lgtm:
+  otel-agent   (DaemonSet)  the kubelet's metrics of the node, pods and containers; the logs of all other containers
+  otel-cluster (Deployment) the state of the cluster's objects and the events, from the Kubernetes API
+Configuration: files/kubernetes-monitoring. They are the only pods here with an API token; their ClusterRoles are read-only
+and don't include Secrets or ConfigMaps. */}}
+{{- if and .Values.observability.enabled .Values.observability.kubernetes.enabled }}
+{{- $m := .Values.observability.kubernetes }}
+{{- /* not read: the services' logs (Fluent Bit has them) and the agent's own (each failed delivery would log another line) */}}
+{{- $logExclude := list (printf "/var/log/pods/%s_*/otel-agent/*.log" .Release.Namespace) }}
+{{- range $name := keys .Values.services.instances | sortAlpha }}
+{{- $logExclude = append $logExclude (printf "/var/log/pods/%s_*/%s/*.log" $.Release.Namespace $name) }}
+{{- end }}
+{{- $rules := dict
+      "otel-agent" (list
+        (dict "apiGroups" (list "") "resources" (list "nodes/stats") "verbs" (list "get")))
+      "otel-cluster" (list
+        (dict "apiGroups" (list "") "resources" (list "events" "namespaces" "nodes" "pods" "replicationcontrollers" "resourcequotas" "services") "verbs" (list "get" "list" "watch"))
+        (dict "apiGroups" (list "apps") "resources" (list "daemonsets" "deployments" "replicasets" "statefulsets") "verbs" (list "get" "list" "watch"))
+        (dict "apiGroups" (list "batch") "resources" (list "cronjobs" "jobs") "verbs" (list "get" "list" "watch"))
+        (dict "apiGroups" (list "autoscaling") "resources" (list "horizontalpodautoscalers") "verbs" (list "get" "list" "watch"))) }}
+{{- range $name := keys $rules | sortAlpha }}
+{{- /* cluster-wide names: with the namespace, for a release in another one */}}
+{{- $role := printf "%s-%s" $.Release.Namespace $name }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" $name) | nindent 2 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" $role) | nindent 2 }}
+rules:
+  {{- toYaml (index $rules $name) | nindent 2 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" $role) | nindent 2 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $role }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ $.Release.Namespace }}
+---
+{{- end }}
+{{- $agentConfig := .Files.Get "files/kubernetes-monitoring/agent.yaml" }}
+{{- $clusterConfig := .Files.Get "files/kubernetes-monitoring/cluster.yaml" }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "otel-agent") | nindent 2 }}
+data:
+  config.yaml: |
+    {{- $agentConfig | nindent 4 }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "otel-cluster") | nindent 2 }}
+data:
+  config.yaml: |
+    {{- $clusterConfig | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "otel-agent") | nindent 2 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "bm.selector" "otel-agent" | nindent 6 }}
+  template:
+    metadata:
+      {{- include "bm.podMetadata" (dict "ctx" $ "name" "otel-agent" "image" $m.image "checksum" ($agentConfig | sha256sum)) | nindent 6 }}
+    spec:
+      {{- include "bm.podDefaults" $ | replace "automountServiceAccountToken: false" "automountServiceAccountToken: true" | nindent 6 }}
+      serviceAccountName: otel-agent
+      # the control plane too: its own metrics, the logs of the API server, etcd, ...
+      tolerations:
+        - {key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule}
+      containers:
+        - name: otel-agent
+          image: {{ $m.image }}
+          imagePullPolicy: {{ $.Values.imagePullPolicy }}
+          args: ["--config=/etc/otel/config.yaml"]
+          env:
+            - name: NODE_NAME
+              valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
+            - name: NODE_IP
+              valueFrom: {fieldRef: {fieldPath: status.hostIP}}
+            - name: LOG_EXCLUDE
+              value: {{ $logExclude | toJson | quote }}
+          ports:
+            - name: health
+              containerPort: 13133
+          readinessProbe:
+            httpGet: {path: /, port: health}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /, port: health}
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          # root without capabilities, like fluent-bit: the log files on the node are readable by root only
+          securityContext:
+            runAsUser: 0
+            runAsGroup: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            {{- toYaml $m.agent.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/otel
+            - name: varlog
+              mountPath: /var/log
+              readOnly: true
+            - name: state
+              mountPath: /state
+      volumes:
+        - name: config
+          configMap:
+            name: otel-agent
+        - name: varlog
+          hostPath: {path: /var/log, type: Directory}
+        # read positions in the log files: on the node, like the files
+        - name: state
+          hostPath: {path: /var/lib/otel-agent-{{ .Release.Namespace }}, type: DirectoryOrCreate}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" "otel-cluster") | nindent 2 }}
+spec:
+  replicas: 1
+  # never two at once: duplicate events
+  strategy: {type: Recreate}
+  selector:
+    matchLabels:
+      {{- include "bm.selector" "otel-cluster" | nindent 6 }}
+  template:
+    metadata:
+      {{- include "bm.podMetadata" (dict "ctx" $ "name" "otel-cluster" "image" $m.image "checksum" ($clusterConfig | sha256sum)) | nindent 6 }}
+    spec:
+      {{- include "bm.podDefaults" $ | replace "automountServiceAccountToken: false" "automountServiceAccountToken: true" | nindent 6 }}
+      serviceAccountName: otel-cluster
+      containers:
+        - name: otel-cluster
+          image: {{ $m.image }}
+          imagePullPolicy: {{ $.Values.imagePullPolicy }}
+          args: ["--config=/etc/otel/config.yaml"]
+          ports:
+            - name: health
+              containerPort: 13133
+          readinessProbe:
+            httpGet: {path: /, port: health}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /, port: health}
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities: {drop: [ALL]}
+          resources:
+            {{- toYaml $m.cluster.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/otel
+      volumes:
+        - name: config
+          configMap:
+            name: otel-cluster
+{{- end }}

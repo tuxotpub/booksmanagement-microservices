@@ -2,6 +2,8 @@
 (see networkpolicies.yaml). */}}
 {{- $replicas := int .Values.services.replicas }}
 {{- if lt $replicas 3 }}{{ fail "services.replicas must be at least 3" }}{{ end }}
+{{- $autoscaling := .Values.services.autoscaling }}
+{{- if and $autoscaling.enabled (lt (int $autoscaling.maxReplicas) $replicas) }}{{ fail "services.autoscaling.maxReplicas must be at least services.replicas" }}{{ end }}
 {{- range $name, $svc := .Values.services.instances }}
 {{- $dbSecret := include "bm.dbSecret" (dict "ctx" $ "database" $svc.database) }}
 apiVersion: v1
@@ -27,12 +29,46 @@ spec:
     matchLabels:
       {{- include "bm.selector" $name | nindent 6 }}
 ---
+{{- if $autoscaling.enabled }}
+# More pods under load: between services.replicas and services.autoscaling.maxReplicas
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  {{- include "bm.metadata" (dict "ctx" $ "name" $name) | nindent 2 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $name }}
+  minReplicas: {{ $replicas }}
+  maxReplicas: {{ int $autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: AverageValue
+          averageValue: {{ $autoscaling.targetCpu }}
+  behavior:
+    # only load that lasts: a JVM's start-up also takes CPU
+    scaleUp:
+      stabilizationWindowSeconds: 60
+    # one pod a minute after five quiet minutes: every change rebalances the Kafka consumers
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - {type: Pods, value: 1, periodSeconds: 60}
+---
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   {{- include "bm.metadata" (dict "ctx" $ "name" $name) | nindent 2 }}
 spec:
+  {{- /* the autoscaler owns the number: a fixed one would reset it on every upgrade (Argo CD: on every sync) */}}
+  {{- if not $autoscaling.enabled }}
   replicas: {{ $replicas }}
+  {{- end }}
   selector:
     matchLabels:
       {{- include "bm.selector" $name | nindent 6 }}

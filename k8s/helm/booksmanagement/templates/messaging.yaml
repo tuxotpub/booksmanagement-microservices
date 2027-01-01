@@ -113,7 +113,7 @@ spec:
               value: "2"
             - name: KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS
               value: "0"
-            # more than the services' replicas, so they can scale to 6 without repartitioning (which would break the
+            # more than the services' minimum of 3 replicas, so they can scale to 6 without repartitioning (which would break the
             # per-key order)
             - name: KAFKA_NUM_PARTITIONS
               value: "6"

@@ -91,9 +91,9 @@ postgres:
   # superuser; the services and Debezium use it
   username: postgres
   password: postgres
-  # 6 service pods with 10 connections each, the same again if they fall back from the read replica, Keycloak's pool (up to
-  # 100) and Debezium
-  maxConnections: 300
+  # 12 service pods (both services scaled out, services.autoscaling) with 10 connections each, 4 more during a rolling
+  # update, the same again if they fall back from the read replica, Keycloak's pool (up to 100) and Debezium
+  maxConnections: 450
   # login of the read replica; created on the first start only, like the databases below
   replication:
     username: replicator
@@ -188,9 +188,17 @@ services:
   # environment = Spring profile of both services: dev (demo data, every request traced), stage (no demo data) or
   # prod (no demo data, 10 % of the requests traced); all three on PostgreSQL (application-<profile>.properties)
   environment: dev
-  # pods per service, at least 3 (else the chart fails). The topics have 6 partitions: pods beyond 6 serve requests
-  # but consume no messages.
+  # pods per service, at least 3 (else the chart fails); with autoscaling the minimum
   replicas: 3
+  # HorizontalPodAutoscaler per service: more pods under load, back to `replicas` afterwards. Needs metrics-server
+  # (k8s/kind/up.py installs it); without it the services stay at `replicas`.
+  autoscaling:
+    enabled: true
+    # The topics have 6 partitions: pods beyond 6 would serve requests but consume no messages. All pods' database
+    # connections must fit into postgres.maxConnections.
+    maxReplicas: 6
+    # average CPU per pod to aim for (idle: about 10m). An absolute value, not a percentage of the small CPU request
+    targetCpu: 300m
   # G1 explicitly: the images' JDK AOT cache (Dockerfile training run) is recorded with G1, which the JVM picks on a
   # big machine. Under a memory limit below ~1.8 GB it would pick SerialGC, can't map the cache's archived heap and
   # exits ("Unable to use AOT cache").
@@ -240,6 +248,20 @@ observability:
     resources:
       requests: {cpu: 20m, memory: 32Mi}
       limits: {memory: 128Mi}
+  # Kubernetes itself (templates/kubernetes-monitoring.yaml, no compose counterpart): metrics of the nodes, pods and
+  # workloads, the events and the logs of all other pods of the cluster, collected by two OpenTelemetry Collectors
+  # (DaemonSet otel-agent, Deployment otel-cluster) with read-only ClusterRoles. Needs observability.enabled.
+  kubernetes:
+    enabled: true
+    image: otel/opentelemetry-collector-k8s:0.167.0
+    agent:
+      resources:
+        requests: {cpu: 20m, memory: 64Mi}
+        limits: {memory: 256Mi}
+    cluster:
+      resources:
+        requests: {cpu: 10m, memory: 64Mi}
+        limits: {memory: 256Mi}
 
 frontends:
   resources:

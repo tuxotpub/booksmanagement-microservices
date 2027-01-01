@@ -64,7 +64,7 @@ config/                          OutboxRelayConfig (relay bean + nested Scheduli
   It **stops at the first row it can't deliver** (keeps the order; the next run starts with that row). It drops (ERROR
   log with payload) only rows that can never succeed: `RecordTooLargeException`, `InvalidTopicException`. The producer
   is idempotent with `acks=all`. Delivery is at-least-once (a timed-out send may still arrive), so reply handling must
-  stay idempotent. Every instance runs a relay (both services have 3 replicas): each row is sent and deleted in one
+  stay idempotent. Every instance runs a relay (both services have 3 replicas, on Kubernetes up to 6): each row is sent and deleted in one
   transaction that locks it (`OutboxRowSender`, a separate `@Transactional` bean because self-invocation bypasses the
   proxy; `findFirstByOrderBySeqAsc`, `PESSIMISTIC_WRITE`), so the instances take turns. **Never use
   `SKIP LOCKED` there** (rows would overtake each other), and keep the producer's `delivery.timeout.ms` below `send-timeout`

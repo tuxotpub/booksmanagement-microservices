@@ -41,6 +41,8 @@ def main() -> None:
     run("helm", "template", "t", CHART, "-n", "booksmanagement", "--set", "redis.enabled=false", quiet=True)
     print("render with the read replica", flush=True)
     run("helm", "template", "t", CHART, "-n", "booksmanagement", "--set", "postgres.replica.enabled=true", quiet=True)
+    print("render without autoscaling", flush=True)
+    run("helm", "template", "t", CHART, "-n", "booksmanagement", "--set", "services.autoscaling.enabled=false", quiet=True)
     for env in sorted((ROOT / "k8s/argocd/envs").glob("*.yaml")):
         rel = env.relative_to(ROOT).as_posix()
         print(f"render with {rel}", flush=True)

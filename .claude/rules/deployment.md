@@ -34,7 +34,7 @@ No local `./mvnw package` is needed before `docker compose build`. Tests are ski
 The root `.dockerignore` keeps `frontend-spa/`, `frontend-spa-react/`, `frontend-mfe/`, the compose file, `debezium/`, `target/`, `.git`, IDE
 files etc. out of the context. **If you add a module, add its pom/src `COPY` lines to both Dockerfiles.**
 
-Both services run with 3 replicas (`x-service-deploy`; chart: `services.replicas`), so they have **no `container_name`**:
+Both services run with 3 replicas (`x-service-deploy`; chart: `services.replicas`, autoscaled up to 6), so they have **no `container_name`**:
 address them by service name (`docker compose logs author-service`), containers are
 `booksmanagement-microservices-author-service-<n>`. Traefik balances over the healthy ones. Anything scheduled or run at
 start-up must tolerate several instances.
