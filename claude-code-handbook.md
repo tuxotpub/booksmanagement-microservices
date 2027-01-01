@@ -48,7 +48,7 @@ Most mistakes here are not wrong code but **forgotten counterparts**. The Claude
 | compose ⇄ Helm chart | `deployment.md`, `kubernetes-ci.md` | skill `add-container`, reminder hook | agent `deployment-parity-checker` |
 | GitHub ⇄ GitLab pipeline | `kubernetes-ci.md` | reminder hook | agent `deployment-parity-checker` |
 | table ⇄ its `bm_aud` audit table | `persistence.md` | skill `flyway-migration`, reminder hook | agent `conventions-reviewer` |
-| code ⇄ documentation and its diagrams | – | skill `sync-docs` | `docs/arc42/render.py check` (pictures only, also run by CI) |
+| code ⇄ documentation and its diagrams | – | skill `sync-docs` | `arc42/render.py check` (pictures only, also run by CI) |
 | Claude files ⇄ this handbook | end of `CLAUDE.md` | skill `sync-docs` | – |
 
 ### One topic, several layers: "no new migration files"
@@ -67,10 +67,10 @@ Most rules need only the first one or two layers. The hook exists because a mist
 
 ### CLAUDE.md files
 
-The [root file](../CLAUDE.md) holds the build commands, the architecture and the project-wide rules. Module files:
-[author-service](../author-service/CLAUDE.md), [publication-service](../publication-service/CLAUDE.md),
-[booksmanagement-common](../booksmanagement-common/CLAUDE.md), [frontend-spa](../frontend-spa/CLAUDE.md),
-[frontend-spa-react](../frontend-spa-react/CLAUDE.md), [frontend-mfe](../frontend-mfe/CLAUDE.md).
+The [root file](CLAUDE.md) holds the build commands, the architecture and the project-wide rules. Module files:
+[author-service](author-service/CLAUDE.md), [publication-service](publication-service/CLAUDE.md),
+[booksmanagement-common](booksmanagement-common/CLAUDE.md), [frontend-spa](frontend-spa/CLAUDE.md),
+[frontend-spa-react](frontend-spa-react/CLAUDE.md), [frontend-mfe](frontend-mfe/CLAUDE.md).
 
 **Applied here:** the module files hold what is true for one language or framework only. The two services do the same things, so
 their shared rules are in the root file and in `.claude/rules/`, and their own files list just the idioms: records, Lombok and
@@ -82,15 +82,15 @@ All of them have a `paths:` header, so none loads at session start. A rule witho
 
 | Rule | Loaded for (short) |
 |---|---|
-| [annotations](../.claude/rules/annotations.md) | all Java and Kotlin files |
-| [code-style](../.claude/rules/code-style.md) | all Java and Kotlin files, frontend sources |
-| [configuration](../.claude/rules/configuration.md) | `application*.properties`, `config` packages |
-| [web-api](../.claude/rules/web-api.md) | web adapters, common, security and OpenAPI config, Keycloak |
-| [persistence](../.claude/rules/persistence.md) | persistence adapters, migrations, `data.sql`, application properties |
-| [messaging](../.claude/rules/messaging.md) | domain, application, messaging adapters, Kafka and relay config, Debezium |
-| [testing](../.claude/rules/testing.md) | `src/test`, `e2e-tests`, `load-tests` |
-| [deployment](../.claude/rules/deployment.md) | Dockerfiles, compose, Traefik, Keycloak, Debezium, observability, Jenkinsfile |
-| [kubernetes-ci](../.claude/rules/kubernetes-ci.md) | `k8s/`, `ci/`, the pipelines, `docker-compose.ci.yaml`, `certs/` |
+| [annotations](.claude/rules/annotations.md) | all Java and Kotlin files |
+| [code-style](.claude/rules/code-style.md) | all Java and Kotlin files, frontend sources |
+| [configuration](.claude/rules/configuration.md) | `application*.properties`, `config` packages |
+| [web-api](.claude/rules/web-api.md) | web adapters, common, security and OpenAPI config, Keycloak |
+| [persistence](.claude/rules/persistence.md) | persistence adapters, migrations, `data.sql`, application properties |
+| [messaging](.claude/rules/messaging.md) | domain, application, messaging adapters, Kafka and relay config, Debezium |
+| [testing](.claude/rules/testing.md) | `src/test`, `e2e-tests`, `load-tests` |
+| [deployment](.claude/rules/deployment.md) | Dockerfiles, compose, Traefik, Keycloak, Debezium, observability, Jenkinsfile |
+| [kubernetes-ci](.claude/rules/kubernetes-ci.md) | `k8s/`, `ci/`, the pipelines, `docker-compose.ci.yaml`, `certs/` |
 
 **Applied here:** the rules follow the layers of the hexagonal architecture and the deployment, and `annotations` and
 `code-style` apply to all Java and Kotlin code. So a file usually loads two to four of them:
@@ -120,13 +120,13 @@ paths:
 
 | Skill | Use it to |
 |---|---|
-| [`/add-field`](../.claude/skills/add-field/SKILL.md) | add a field to an author or publication, from the database to the three UIs |
-| [`/add-list-endpoint`](../.claude/skills/add-list-endpoint/SKILL.md) | add a paged list endpoint |
-| [`/flyway-migration`](../.claude/skills/flyway-migration/SKILL.md) | change the database schema |
-| [`/mirror-change`](../.claude/skills/mirror-change/SKILL.md) | carry a change over to the other service |
-| [`/add-setting`](../.claude/skills/add-setting/SKILL.md) | add a configuration property |
-| [`/add-container`](../.claude/skills/add-container/SKILL.md) | add a container to compose and the Helm chart |
-| [`/sync-docs`](../.claude/skills/sync-docs/SKILL.md) | bring the documentation in line with a change |
+| [`/add-field`](.claude/skills/add-field/SKILL.md) | add a field to an author or publication, from the database to the three UIs |
+| [`/add-list-endpoint`](.claude/skills/add-list-endpoint/SKILL.md) | add a paged list endpoint |
+| [`/flyway-migration`](.claude/skills/flyway-migration/SKILL.md) | change the database schema |
+| [`/mirror-change`](.claude/skills/mirror-change/SKILL.md) | carry a change over to the other service |
+| [`/add-setting`](.claude/skills/add-setting/SKILL.md) | add a configuration property |
+| [`/add-container`](.claude/skills/add-container/SKILL.md) | add a container to compose and the Helm chart |
+| [`/sync-docs`](.claude/skills/sync-docs/SKILL.md) | bring the documentation in line with a change |
 
 **Applied here:** the skills are checklists for changes that touch many places. They point to each other instead of repeating
 steps: `add-field` uses `flyway-migration` for the schema, `add-container` and `add-setting` end with `sync-docs`. They point to
@@ -136,10 +136,10 @@ the rules for the "how". `mirror-change` also holds the translation table betwee
 
 | Command | Does |
 |---|---|
-| [`/test [module] [Class[#method]]`](../.claude/commands/test.md) | runs the matching tests |
-| [`/verify-changed`](../.claude/commands/verify-changed.md) | builds, tests and lints what you changed |
-| [`/check-parity [git range]`](../.claude/commands/check-parity.md) | reviews symmetry and conventions with the agents below; fixes nothing |
-| [`/e2e [spa\|mfe] [kind\|staging] [test]`](../.claude/commands/e2e.md) | starts the compose stack and runs the Playwright tests against it, or against the running kind cluster or staging server |
+| [`/test [module] [Class[#method]]`](.claude/commands/test.md) | runs the matching tests |
+| [`/verify-changed`](.claude/commands/verify-changed.md) | builds, tests and lints what you changed |
+| [`/check-parity [git range]`](.claude/commands/check-parity.md) | reviews symmetry and conventions with the agents below; fixes nothing |
+| [`/e2e [spa\|mfe] [kind\|staging] [test]`](.claude/commands/e2e.md) | starts the compose stack and runs the Playwright tests against it, or against the running kind cluster or staging server |
 
 Commands and skills are nearly the same: the text after the name replaces `$ARGUMENTS`. A skill has its own folder and can
 bring scripts or templates. Prefer a skill for new ones.
@@ -151,9 +151,9 @@ bring scripts or templates. Prefer a skill for new ones.
 
 | Agent | Question it answers |
 |---|---|
-| [`service-parity-checker`](../.claude/agents/service-parity-checker.md) | Did the change reach the other service too? |
-| [`deployment-parity-checker`](../.claude/agents/deployment-parity-checker.md) | Do compose and the chart match, and the two pipelines? |
-| [`conventions-reviewer`](../.claude/agents/conventions-reviewer.md) | Does the backend code follow the project's rules? |
+| [`service-parity-checker`](.claude/agents/service-parity-checker.md) | Did the change reach the other service too? |
+| [`deployment-parity-checker`](.claude/agents/deployment-parity-checker.md) | Do compose and the chart match, and the two pipelines? |
+| [`conventions-reviewer`](.claude/agents/conventions-reviewer.md) | Does the backend code follow the project's rules? |
 
 An agent starts with an empty conversation: it knows its own file and the task it is given, not the chat. It reads many files
 without filling your conversation, but it starts from zero, which costs time and tokens. Ours have no edit tools and only
@@ -168,9 +168,9 @@ They don't look for bugs or security problems: Claude Code's built-in `/code-rev
 
 | Hook | Event | Does |
 |---|---|---|
-| [`session-jdk.sh`](../.claude/hooks/session-jdk.sh) | session start | points Maven to a JDK 25 if the default Java is older |
-| [`protect-migrations.py`](../.claude/hooks/protect-migrations.py) | before a file edit | **blocks** new migration files (only `V1` until the product is productive) |
-| [`symmetry-reminders.py`](../.claude/hooks/symmetry-reminders.py) | after a file edit | reminds Claude of the counterpart, once per topic and session |
+| [`session-jdk.sh`](.claude/hooks/session-jdk.sh) | session start | points Maven to a JDK 25 if the default Java is older |
+| [`protect-migrations.py`](.claude/hooks/protect-migrations.py) | before a file edit | **blocks** new migration files (only `V1` until the product is productive) |
+| [`symmetry-reminders.py`](.claude/hooks/symmetry-reminders.py) | after a file edit | reminds Claude of the counterpart, once per topic and session |
 
 **Applied here:** one hook prepares, one blocks, one reminds. The reminders cover the pairs in
 [Why this repository needs it](#why-this-repository-needs-it), plus the Kafka message format, which both services must be able to
@@ -179,7 +179,7 @@ allows new ones.
 
 The two edit hooks react to Claude's edit tools only, not to files changed by a shell command.
 
-[`settings.json`](../.claude/settings.json) registers the hooks and lists the commands Claude may run without asking.
+[`settings.json`](.claude/settings.json) registers the hooks and lists the commands Claude may run without asking.
 
 ## Worked examples
 

@@ -57,13 +57,13 @@ CORS headers, the realm's origins). Agent `deployment-parity-checker`.
 - `NetworkPolicy`s replace the tier networks: **a new component needs its allow rule in `templates/networkpolicies.yaml`.**
 - Pods set `enableServiceLinks: false` (the Kafka/Debezium images turn `KAFKA_*`/`CONNECT_*` env vars into config).
   `connect-init` is a Job per release revision.
-- Observability: `templates/observability.yaml` (`observability.*`): DaemonSet + Service `fluent-bit` (ConfigMap from
+- Observability of the services: `templates/observability.yaml` (`observability.*`): DaemonSet + Service `fluent-bit` (ConfigMap from
   `files/fluent-bit` → `observability/fluent-bit/`, the same files as compose; tails `/var/log/containers` of the services,
   no API access), StatefulSet + Service `lgtm`, HTTPRoute `grafana.localhost`, ConfigMap `lgtm-dashboards` from
   `files/grafana` → `observability/grafana/`. NetworkPolicies: services → `fluent-bit` → `lgtm` ← gateway. Traefik
   exports to `lgtm.<namespace>.svc` (`kind/traefik-values.yaml` default; `up.py` and the bootstrap's
   `traefik` Application set it per namespace).
-- Kubernetes itself: `templates/kubernetes-monitoring.yaml` (`observability.kubernetes.*`, no compose counterpart, on purpose):
+- Observability of Kubernetes: `templates/kubernetes-monitoring.yaml` (`observability.kubernetes.*`, no compose counterpart, on purpose):
   OpenTelemetry Collectors `otel-agent` (DaemonSet: kubelet metrics, logs of all containers but the services') and `otel-cluster` (one pod:
   object state, events) → `lgtm`. Configuration and dashboard: `files/kubernetes-monitoring/` (real files, not links; a dashboard in
   `observability/grafana/` would be empty in compose). The only pods with an API token: **keep their ClusterRoles read-only,
@@ -111,7 +111,7 @@ and `ci.yml` only tests: its jobs `images` and `deploy` are disabled (`if: false
 
 - test: `./mvnw verify`, the frontends' (`frontend-spa`, `frontend-spa-react`, `frontend-mfe`) lint + `npm test` + build, `ci/check-charts.py` (lints the charts, renders them with
   every `k8s/argocd/envs/*.yaml` and checks that `k8s/helm/booksmanagement.yaml` is up to date).
-- docs, only when documentation changes: `docs/arc42/render.py check` (the document renders, `docs/images/` is up to date): the
+- docs, only when documentation changes: `arc42/render.py check` (the document renders, `docs-images/` is up to date): the
   GitLab job `docs`; on GitHub a workflow of its own, `docs.yml`, because `ci.yml` ignores documentation changes.
 - On main (GitLab: the default branch), `ci/publish-images.py` builds the compose images and pushes the `bm/*` ones as
   `<registry>/<name>:<12-char commit>` (GHCR `ghcr.io/<owner>/<repo>`, `$CI_REGISTRY_IMAGE`). Then `ci/gitops-deploy.py`

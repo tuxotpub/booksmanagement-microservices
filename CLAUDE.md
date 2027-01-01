@@ -58,7 +58,7 @@ indentation stays on one line, unless Checkstyle or ktlint requires the break. D
 | `frontend-spa/` | Angular 22 single-page app (not in the Maven build) | `frontend-spa/CLAUDE.md` |
 | `frontend-spa-react/` | the same UI as a React 19 + MUI 9 single-page app (Vite), compose: http://localhost:4500 | `frontend-spa-react/CLAUDE.md` |
 | `frontend-mfe/` | the same UI as Angular 22 micro-frontends (Native Federation) | `frontend-mfe/CLAUDE.md` |
-| `docs/arc42/`, `docs/images/` | arc42 with its diagrams: Structurizr (C4), Diagrams (architecture), PlantUML (UML); `docs/arc42/render.py` draws them and refreshes the generated `docs/images/` | skill `sync-docs` |
+| `arc42/`, `docs-images/` | arc42 with its diagrams: Structurizr (C4), Diagrams (architecture), PlantUML (UML); `arc42/render.py` draws them and refreshes the generated `docs-images/` | skill `sync-docs` |
 | `docker-compose.yaml`, `docker-compose.tls.yaml` (HTTPS), `traefik/`, `keycloak/`, `debezium/`, `observability/`, Dockerfiles, `Jenkinsfile` | Docker stack | `.claude/rules/deployment.md` |
 | `k8s/`, `ci/`, CI pipelines, `docker-compose.ci.yaml`, `certs/` | kind + Helm, Argo CD, GitHub/GitLab CI, local GitLab + Nexus, local TLS certificates | `.claude/rules/kubernetes-ci.md` |
 
@@ -169,12 +169,13 @@ contracts (topic names, headers, column lengths) stay constants. Details: `.clau
   Shown by `logging.pattern.correlation`. JSON logs: `LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs`.
 - Logback setup of both services: common's `logback-spring.xml` (console only: readable pattern or JSON). Levels stay in
   `application.properties`. A `logback-spring.xml` in a service would replace the shared one: don't add one.
-- **Observability** (common: `spring-boot-starter-opentelemetry`): traces and metrics over OTLP, logs as ECS JSON on stdout
+- **Observability of the services** (common: `spring-boot-starter-opentelemetry`): traces and metrics over OTLP, logs as ECS JSON on stdout
   (`LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs` in compose/Helm); Fluent Bit (`observability/fluent-bit/`) receives/tails all
   three and forwards them to `lgtm` (grafana/otel-lgtm, Grafana :3000). No Logback OTLP appender. OTLP is on in
   every environment, off in tests and the AOT training run (`booksmanager.otlp.enabled`). Never register a Micrometer `FunctionTimer`: Fluent Bit rejects
   bucketless histograms and with them the whole metrics push (`HistogramBucketsMeterFilter` covers all other timers).
-  Console pattern of local runs: `[correlationId] [traceId-spanId]`. Details: `docs/technical-reference.md#observability-opentelemetry`.
+  Console pattern of local runs: `[correlationId] [traceId-spanId]`. Details: `technical-reference.md#observability-of-the-services-opentelemetry`.
+- **Observability of Kubernetes** (chart only) is separate, in the docs too: `otel-agent`/`otel-cluster`. Details: `k8s/README.md#observability-of-kubernetes`.
 - No `spring.jpa.show-sql`: use `logging.level.org.hibernate.SQL=DEBUG` (+ `org.hibernate.orm.jdbc.bind=TRACE`).
   Don't log whole aggregates or DTOs at INFO (they contain emails etc.): log ids only.
 
@@ -213,8 +214,8 @@ Automation in `.claude/`:
 - **Subagents** (read-only reviewers): `service-parity-checker`, `conventions-reviewer`, `deployment-parity-checker`.
 - **Hooks** (`settings.json`): JDK 25 at session start, block new migration files (pre-production: only V1), symmetry reminders after edits.
 
-**Rule: keep `docs/claude-code-handbook.md` up to date in the same change** when you add, rename, remove or repurpose a
+**Rule: keep `claude-code-handbook.md` up to date in the same change** when you add, rename, remove or repurpose a
 `CLAUDE.md`, rule, skill, command, agent, hook or `.claude/settings.json` entry, or when a change makes one of its examples
 wrong (it names real classes, properties and paths). Update the lists above too. No effect on the handbook → leave it alone.
 
-Human-facing docs: `readme.md`, `docs/technical-reference.md`, `docs/arc42/`, `docs/claude-code-handbook.md` (these Claude files explained).
+Human-facing docs: `readme.md`, `technical-reference.md`, `arc42/`, `claude-code-handbook.md` (these Claude files explained).

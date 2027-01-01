@@ -6,7 +6,7 @@ changes. Needs openssl (1.1.1 or newer) and Python 3.
   certs/create.py
 
 Everything goes to certs/generated/ (not in git):
-  ca.crt               trust this one, in the browser and for git/curl (docs/technical-reference.md, "TLS")
+  ca.crt               trust this one, in the browser and for git/curl (technical-reference.md, "TLS")
   ca.key               never share it. The CA is limited to the names above, so even a stolen key can't sign others.
   tls.crt, tls.key     the servers' certificate and key. The key is readable for all, because containers read it as other users
                        (Keycloak); the directory itself is closed to everyone but you.

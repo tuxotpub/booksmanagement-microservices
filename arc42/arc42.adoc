@@ -25,7 +25,7 @@ All sources are in `{diagramsdir}/` and are rendered when the document is built 
 ====
 This document explains _why_ and _how the parts fit together_. The per-module details (build commands, coding
 conventions, test layout) live next to the code: `CLAUDE.md`, `frontend-spa/CLAUDE.md`, `frontend-mfe/CLAUDE.md`,
-`readme.md` and `docs/technical-reference.md`. Keep this document at the level of decisions and structure so it
+`readme.md` and `technical-reference.md`. Keep this document at the level of decisions and structure so it
 does not go stale with every code change.
 ====
 

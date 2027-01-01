@@ -112,12 +112,12 @@ docs:
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule"
       when: never
-    - changes: [docs/**/*, readme.md, k8s/README.md, .gitlab-ci.yml]
+    - changes: [arc42/**/*, docs-images/**/*, readme.md, technical-reference.md, k8s/README.md, .gitlab-ci.yml]
   script:
     - apk add --no-cache -q python3
-    - docs/arc42/render.py check
+    - arc42/render.py check
   artifacts:
-    paths: [docs/arc42/build/arc42.html, docs/arc42/build/images/]
+    paths: [arc42/build/arc42.html, arc42/build/images/]
     expire_in: 1 week
 
 images:

@@ -143,7 +143,7 @@ Flyway migration), `keycloak` (own login, no access to the other two). Never let
 `redis` (loopback 6379, no login, nothing on disk) is on by default; `CACHE_TYPE=none` switches the services' cache off. Chart:
 `redis.enabled=false` leaves it out and sets `CACHE_TYPE=none`. The tests run with `none`. Never make a service depend on it (`depends_on`, health): without it the database answers.
 
-## Observability (fluent-bit, lgtm)
+## Observability of the services (fluent-bit, lgtm)
 
 `fluent-bit` (`fluent/fluent-bit`, pinned, config `observability/fluent-bit/`, shared with the chart) is the services' only
 telemetry endpoint, network `bm-observability`:

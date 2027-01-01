@@ -1,7 +1,7 @@
 """The local kind cluster: the workloads of the Helm chart (k8s/helm/booksmanagement), grouped by role.
 
 Left out on purpose, to keep the picture readable: Traefik's routes to Grafana and kafka-ui (their labels
-show the host names), its telemetry (arch_observability) kafka-ui -> connect
+show the host names), its telemetry (arch_observability_services, arch_observability_kubernetes) kafka-ui -> connect
 and postgres-replica -> postgres.
 """
 from diagrams import Cluster

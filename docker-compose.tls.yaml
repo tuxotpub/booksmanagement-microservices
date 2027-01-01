@@ -1,6 +1,6 @@
 # HTTPS for what the browser reaches, on top of docker-compose.yaml: the APIs (Traefik), the three UIs (their nginx) and
 # Keycloak, on the same host ports. Optional; the counterpart of TLS=1 k8s/kind/up.py.
-#   certs/create.py      once, and again after a year (the certificate expires); trust its CA: docs/technical-reference.md, "TLS"
+#   certs/create.py      once, and again after a year (the certificate expires); trust its CA: technical-reference.md, "TLS"
 #   docker compose -f docker-compose.yaml -f docker-compose.tls.yaml up -d --build
 # Pass both files to every command: a plain `docker compose up -d` goes back to HTTP.
 # An existing Keycloak realm keeps its http:// origins, so signing in fails: delete the realm booksmanagement in the admin

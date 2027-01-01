@@ -236,9 +236,9 @@ errors are domain exceptions mapped by the service's `*WebExceptionHandler`:
 | Duplicate ISNI/ISBN (`*AlreadyExistsException`), unique email, optimistic lock | 409
 |===
 
-== Logging and observability
+== Logging and observability of the services
 
-image::arch_observability.png[Telemetry from the services and Traefik to Grafana]
+image::arch_observability_services.png[Telemetry from the services and Traefik to Grafana]
 
 * SLF4J, parameterized messages; INFO for state changes, DEBUG for flow, 4xx WARN, unexpected ERROR with stack trace.
   Ids only at INFO, never whole aggregates (personal data).
@@ -251,9 +251,17 @@ image::arch_observability.png[Telemetry from the services and Traefik to Grafana
   the service (Kafka messages start a new trace in the consumer). Backend for development: `grafana/otel-lgtm` (Collector, Tempo,
   Prometheus, Loki, Grafana with linked data sources and the project's dashboard). OTLP export is on in every
   environment (`prod` samples 10 % of the traces) and off in the tests and the images' AOT training run.
-* Kubernetes itself (chart only): two OpenTelemetry Collectors, `otel-agent` on every node (kubelet metrics, logs of the other
-  containers) and `otel-cluster` (state of the workloads, events), send to the same backend; own dashboard.
 * Actuator health for Docker health checks (not traced); Traefik dashboard; DLTs as the signal for broken events.
+
+== Observability of Kubernetes
+
+image::arch_observability_kubernetes.png[Telemetry of Kubernetes over two OpenTelemetry Collectors to Grafana]
+
+* Only in the Helm chart, separate from the services' telemetry: own collectors, own dashboard, the same backend (`lgtm`).
+* `otel-agent`, an OpenTelemetry Collector on every node: the kubelet's metrics of the node, its pods and containers, and the logs of all
+  containers except the two services' (Fluent Bit tails those).
+* `otel-cluster`, one pod: the state of the workloads and the events, from the Kubernetes API. A second pod would report everything twice.
+* Both have read-only access to the Kubernetes API, without Secrets and ConfigMaps.
 
 == Threads and shutdown
 

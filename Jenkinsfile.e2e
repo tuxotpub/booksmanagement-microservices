@@ -5,7 +5,7 @@
 // the schedule below only after the first build.
 //
 // The agent needs Docker with the compose plugin, a JDK 25, Python 3, about 4 CPUs and 16 GB, and Chromium's system
-// libraries (once, as root: see "End-to-end tests" in docs/technical-reference.md). No other copy of the stack may run on
+// libraries (once, as root: see "End-to-end tests" in technical-reference.md). No other copy of the stack may run on
 // it: container names and ports are fixed, so the build would fail (and leave that copy alone).
 pipeline {
     agent any

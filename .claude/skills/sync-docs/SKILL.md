@@ -10,8 +10,8 @@ Scope: `$ARGUMENTS` (default: `git diff HEAD` + untracked files).
 
 1. List the changed paths and find the matching rows. A change can match several.
 
-   Short names: *tech* = `docs/technical-reference.md`, *05* … *12* = `docs/arc42/chapters/<nn>_*.adoc`, *puml* = `docs/arc42/diagrams/*.puml` (UML, PlantUML),
-   *c4* = `docs/arc42/diagrams/c4/workspace.dsl` (C4 model, Structurizr), *arch* = `docs/arc42/diagrams/architecture/arch_*.py` (Diagrams).
+   Short names: *tech* = `technical-reference.md`, *05* … *12* = `arc42/chapters/<nn>_*.adoc`, *puml* = `arc42/diagrams/*.puml` (UML, PlantUML),
+   *c4* = `arc42/diagrams/c4/workspace.dsl` (C4 model, Structurizr), *arch* = `arc42/diagrams/architecture/arch_*.py` (Diagrams).
 
    | Change | Check |
    |---|---|
@@ -23,26 +23,27 @@ Scope: `$ARGUMENTS` (default: `git diff HEAD` + untracked files).
    | container | readme (start options, URLs), *tech* "Run", `k8s/README.md` "How the chart maps compose", *05* Level 1, *07*, *c4* (containers), *arch* `arch_compose`, `arch_kubernetes` (`arch_overview` if a newcomer must know it) |
    | Kubernetes, CI, Argo CD | `k8s/README.md`, *07*, *arch* `arch_kubernetes`, `arch_delivery` |
    | security, sign-in | *tech* "Sign-in", *08* "Security", *puml* `seq-sign-in` |
-   | logging, metrics, traces | *tech* "Observability", *08* "Logging and observability", readme "See what the services do", *arch* `arch_observability` |
+   | logs, metrics, traces of the services | *tech* "Observability of the services" (pattern and details), *08* "Logging and observability of the services", readme "See what the services do", `k8s/README.md` "Observability of the services", *arch* `arch_observability_services` |
+   | metrics, logs, events of Kubernetes | *tech* "Observability of Kubernetes", *08* "Observability of Kubernetes", readme "See how the Kubernetes cluster is doing", `k8s/README.md` "Observability of Kubernetes", *arch* `arch_observability_kubernetes` |
    | UI | readme "Option C", *08* "UI architecture" |
    | tests, tools, versions | readme "Tools you need", "Run the tests", *08* "Testing" |
    | design decision with a real alternative | *09*: a new ADR |
-   | `CLAUDE.md` files, anything in `.claude/` | `docs/claude-code-handbook.md` (lists, "Applied here", worked examples), the lists at the end of the root `CLAUDE.md` |
+   | `CLAUDE.md` files, anything in `.claude/` | `claude-code-handbook.md` (lists, "Applied here", worked examples), the lists at the end of the root `CLAUDE.md` |
    | convention, command, pitfall for Claude | root `CLAUDE.md` if it applies everywhere, else the matching `.claude/rules/*.md` or nested `CLAUDE.md` |
 
 2. **Search for what the table can't know:** `git grep` the old and new names (class, property, container, port, topic, version)
-   in `*.md`, `*.adoc`, `*.puml`, `*.dsl`, `docs/arc42/**/*.py`. Fix every statement the change made wrong.
+   in `*.md`, `*.adoc`, `*.puml`, `*.dsl`, `arc42/**/*.py`. Fix every statement the change made wrong.
 3. **Check against the code, not against another document.** Copy names, ports and defaults from the source.
 4. **Edit sparingly:**
    - Change only what the change affects. No rewording of correct text, no change log in the text ("now", "new").
    - Match the document: readme = beginner-friendly, *tech* = precise reference, arc42 = AsciiDoc, short.
    - State a fact in one place and link to it from the others.
    - Never rewrite an accepted ADR: add a new one and put a `NOTE: Superseded by ADR-<n>` into the old one.
-   - `docs/arc42/build/` is generated and not in git: never edit it. `docs/images/` is generated too, but committed (Markdown shows it).
+   - `arc42/build/` is generated and not in git: never edit it. `docs-images/` is generated too, but committed (Markdown shows it).
    - A new diagram: UML → PlantUML, C4 → the Structurizr model, architecture or deployment → Diagrams (ADR-14). In Markdown no
-     drawings made of text: embed the picture from `docs/images/` (`render.py` copies it there; the diagram must also be in arc42).
+     drawings made of text: embed the picture from `docs-images/` (`render.py` copies it there; the diagram must also be in arc42).
    - A repeated Claude rule stays out of the root `CLAUDE.md` if it only concerns one area.
 5. **Check the result:** links and named files exist. If an `.adoc` or anything in
-   `docs/arc42/diagrams/` changed, run `python3 docs/arc42/render.py` (needs Docker), look at the changed pictures and
-   keep the updated `docs/images/` in the change; the pipelines check it (`render.py check`). Without Docker: skip it with a note.
+   `arc42/diagrams/` changed, run `python3 arc42/render.py` (needs Docker), look at the changed pictures and
+   keep the updated `docs-images/` in the change; the pipelines check it (`render.py check`). Without Docker: skip it with a note.
 6. Report: changed documents with one line each, and rows that matched but needed no change.

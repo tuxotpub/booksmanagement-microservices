@@ -2,7 +2,7 @@
 """Starts the local GitLab, runner and Nexus (docker-compose.ci.yaml) and configures them for .gitlab-ci.yml. Idempotent:
 re-run it after a change (not while a pipeline runs: the runner is registered anew).
   - Nexus: admin password, Docker repository bm-docker (port 5000), user "ci" who may push to it
-  - certificates: certs/create.py (a local CA; trust it as docs/technical-reference.md, "TLS", says)
+  - certificates: certs/create.py (a local CA; trust it as technical-reference.md, "TLS", says)
   - GitLab: private project root/booksmanagement, its default branch (deploy job and force pushes allowed), the CI/CD
     variables CI_REGISTRY* (Nexus instead of GitLab's registry), GITOPS_TOKEN and GIT_SSL_CAINFO, an instance runner
 Then push a branch as the last lines of the output say: that starts the pipeline.
@@ -238,7 +238,7 @@ def main() -> None:
         api.call("DELETE", "/personal_access_tokens/self")
 
     print(f"""
-Done. The browser warns until it trusts {CERTS / 'ca.crt'} (docs/technical-reference.md, "TLS").
+Done. The browser warns until it trusts {CERTS / 'ca.crt'} (technical-reference.md, "TLS").
   GitLab  {gitlab_url}  root / bm-Local-4711 (or your GITLAB_ROOT_PASSWORD of the first start)
   Nexus   {nexus_url}  admin / {NEXUS_PASSWORD}
 Start the pipeline (it runs what is committed; sign in as root):

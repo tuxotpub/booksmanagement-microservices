@@ -37,7 +37,7 @@ Authors are only data in the app: they don't log in.
 
 The app is split into a few small programs that talk to each other. Here is the path a click takes:
 
-![From your browser to the web page, Traefik, the two services, their databases and Kafka](docs/images/arch_overview.png)
+![From your browser to the web page, Traefik, the two services, their databases and Kafka](docs-images/arch_overview.png)
 
 The services use Kafka to tell each other about changes, and to answer them.
 
@@ -80,7 +80,7 @@ Install these before you start:
 | **Java (JDK)** | **25** | Build and run the backend |
 | **Docker** + Docker Compose | recent | Run the whole app with one command |
 | **Node.js** + npm | recent LTS | Only if you work on the website |
-| **Python** | 3.10+ | Only for the Kubernetes and pipeline scripts (`k8s/kind/*.py`, `ci/*.py`) and `docs/arc42/render.py` (draws the diagrams; needs Docker too) |
+| **Python** | 3.10+ | Only for the Kubernetes and pipeline scripts (`k8s/kind/*.py`, `ci/*.py`) and `arc42/render.py` (draws the diagrams; needs Docker too) |
 | An IDE | – | IntelliJ IDEA is recommended (good Java and Kotlin support) |
 
 You do **not** need to install Maven: the project brings its own (`./mvnw`).
@@ -118,8 +118,8 @@ The first time takes several minutes (it downloads and builds a lot). When it's 
 | Traefik dashboard | http://localhost:8080/dashboard/ |
 | Grafana: logs, metrics and traces of both services (user `admin`, password `admin`) | http://localhost:3000 |
 | Kafka UI: topics, messages, consumer groups, connectors (optional: `docker compose --profile kafka-ui up -d kafka-ui`) | http://localhost:8090 |
-| Redis cache (being evaluated; start with `CACHE_TYPE=none docker compose up -d` to do without it; [details](docs/technical-reference.md#redis-cache)) | no web page |
-| Read replica: a second database server for reading (optional: `DB_REPLICA_ENABLED=true docker compose --profile replica up -d`; [details](docs/technical-reference.md#read-replica)) | no web page |
+| Redis cache (being evaluated; start with `CACHE_TYPE=none docker compose up -d` to do without it; [details](technical-reference.md#redis-cache)) | no web page |
+| Read replica: a second database server for reading (optional: `DB_REPLICA_ENABLED=true docker compose --profile replica up -d`; [details](technical-reference.md#read-replica)) | no web page |
 
 The API documentation shows the reading part ("Catalog", open to everyone). The description of the changing part is
 for librarians only, so the API documentation page cannot load it ("Administration" in the list at the top right
@@ -143,7 +143,7 @@ docker compose down            # stop everything (your data is kept)
 docker compose down -v         # stop everything AND delete all data (fresh start)
 ```
 
-**With HTTPS** instead of HTTP: see [TLS](docs/technical-reference.md#tls).
+**With HTTPS** instead of HTTP: see [TLS](technical-reference.md#tls).
 
 ### Option B: run one service alone (fast, for backend work)
 
@@ -216,12 +216,21 @@ place. With Docker, open Grafana at http://localhost:3000 (`admin`/`admin`; on K
   From a trace you can jump to its log lines, and from a log line (its `trace_id`) to its trace.
 - **Explore → Loki**: search all logs, for example `{service_name="author-service"} |= "NotFound"` or by the
   `correlationId` the API returned in `X-Request-Id`.
-- **Dashboards → Books management → Kubernetes** (only on Kubernetes): the state of the cluster, i.e. its nodes, pods, restarts,
-  events and the logs of all other containers.
 
 A small agent, `fluent-bit`, collects everything from the services and passes it to one container, `lgtm`
 (grafana/otel-lgtm), which stores and shows it.
-Details: [docs/technical-reference.md](docs/technical-reference.md#observability-opentelemetry).
+Details: [technical-reference.md](technical-reference.md#observability-of-the-services-opentelemetry).
+
+### See how the Kubernetes cluster is doing (Grafana)
+
+Only if you run the app on Kubernetes (option D). Open Grafana at http://grafana.localhost:14200 (`admin`/`admin`):
+
+- **Dashboards → Books management → Kubernetes**: the nodes and pods, their CPU and memory, restarts, missing copies, events
+  and the logs of all containers except the two services'.
+- **Explore → Loki**: `{service_name="kubernetes-events"}` shows what Kubernetes did, for example why a pod didn't start.
+
+Two other small programs, `otel-agent` and `otel-cluster`, collect this. They pass it to the same `lgtm` container.
+Details: [k8s/README.md](k8s/README.md#observability-of-kubernetes).
 
 ### A dashboard for your Docker containers
 
@@ -244,7 +253,7 @@ ci/local/setup.py      # starts and configures everything; the first time takes 
 The first run stops and asks you to accept the licence of Nexus; do that, then run it again. At the end it prints the
 addresses, the logins and the `git push` command that starts the pipeline. GitLab is on https://localhost:8929, Nexus on
 https://localhost:8481. Your browser warns about the certificate until you trust the local certificate authority: see
-[TLS](docs/technical-reference.md#tls).
+[TLS](technical-reference.md#tls).
 
 - The pipeline tests, builds and pushes the images, then commits their tag to the project in your local GitLab. Don't
   push that `deploy: …` commit to GitHub or gitlab.com: it points to your local Nexus.
@@ -314,7 +323,10 @@ booksmanagement/
 ├── Jenkinsfile              Jenkins pipeline (deploys with Docker Compose to a staging server)
 ├── Jenkinsfile.e2e          Jenkins pipeline of the nightly E2E tests
 ├── docker-compose.yaml      Starts all programs together (optional ones with --profile)
-└── docs/                    More detailed documentation
+├── technical-reference.md   How it works in detail, and the microservices patterns
+├── claude-code-handbook.md  How the Claude Code files work
+├── arc42/                   Architecture documentation and the sources of all diagrams
+└── docs-images/             Pictures shown in the documentation (generated, don't edit)
 ```
 
 ### Inside a service
@@ -335,7 +347,7 @@ config/          Settings and setup
 (web, database, Kafka). The outside parts (`adapter`) plug into the inside. This is called *hexagonal
 architecture* (or "ports and adapters"). It makes the core easy to test and easy to change.
 Where the SOLID principles show up in this layout: arc42 chapter 8, section "SOLID principles"
-(`docs/arc42/chapters/08_crosscutting_concepts.adoc`).
+(`arc42/chapters/08_crosscutting_concepts.adoc`).
 
 The heart (`domain`) is modelled with *domain-driven design* (DDD): `Author` is an *aggregate*, the books it refers to are
 *entities* inside it, and `Isni` / `Isbn` are *value objects*. What that means, with the rules behind it: same chapter,
@@ -384,7 +396,7 @@ You need to touch several places. Use an existing field (for example `surname`) 
 
 The two services mirror each other on purpose: they solve the same problem once in **Java** (`author-service`) and once
 in **Kotlin** (`publication-service`), so you can compare the two languages. A change in one usually needs the same
-change in the other. How the languages differ: [arc42, chapter 8](docs/arc42/chapters/08_crosscutting_concepts.adoc),
+change in the other. How the languages differ: [arc42, chapter 8](arc42/chapters/08_crosscutting_concepts.adoc),
 "Java and Kotlin compared".
 
 ### Something changed in the website?
@@ -421,12 +433,12 @@ There are three versions of the website. A change usually goes into **all of the
 
 When you're ready for the details:
 
-- [docs/technical-reference.md](docs/technical-reference.md): how the services sync (Kafka, Debezium, outboxes), login and roles in
+- [technical-reference.md](technical-reference.md): how the services sync (Kafka, Debezium, outboxes), login and roles in
   detail, error handling, database migrations.
-- `docs/arc42/`: the architecture documentation. Run `docs/arc42/render.py`, then open `docs/arc42/build/arc42.html`. The sources
-  of all diagrams are in `docs/arc42/diagrams/`; the pictures in `docs/images/` are made from them, so don't edit those.
+- `arc42/`: the architecture documentation. Run `arc42/render.py`, then open `arc42/build/arc42.html`. The sources
+  of all diagrams are in `arc42/diagrams/`; the pictures in `docs-images/` are made from them, so don't edit those.
 - [CLAUDE.md](CLAUDE.md): the full list of rules and conventions of the project.
-- [docs/claude-code-handbook.md](docs/claude-code-handbook.md): how the Claude Code files (rules, skills, commands, agents, hooks) work.
+- [claude-code-handbook.md](claude-code-handbook.md): how the Claude Code files (rules, skills, commands, agents, hooks) work.
 - [frontend-spa/README.md](frontend-spa/README.md), [frontend-spa-react/README.md](frontend-spa-react/README.md) and [frontend-mfe/README.md](frontend-mfe/README.md): the website.
 
 ### Words you'll hear

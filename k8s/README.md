@@ -5,7 +5,7 @@ Docker compose stays the default way to run it; both can run **at the same time*
 ports + 10000) and use the **same images** (`docker compose build` builds them, `kind load` copies them into the
 cluster).
 
-![Workloads in the kind cluster](../docs/images/arch_kubernetes.png)
+![Workloads in the kind cluster](../docs-images/arch_kubernetes.png)
 
 ```
 k8s/
@@ -94,7 +94,7 @@ TLS=1 k8s/kind/up.py    # also with GITOPS=...; set it on every run, without it 
 ```
 
 Same host ports, `https://` instead of `http://` for the APIs, the three UIs, Keycloak and the `*.localhost` hosts (Swagger UI,
-Grafana, Kafka UI, Argo CD). First trust the local CA: [TLS](../docs/technical-reference.md#tls).
+Grafana, Kafka UI, Argo CD). First trust the local CA: [TLS](../technical-reference.md#tls).
 
 - `up.py` creates the certificate and puts it into the Secret `bm-tls` in the namespaces `traefik` and `booksmanagement`.
   The Gateway's listener `web` switches to HTTPS; the UIs' nginx (443) and Keycloak (8443) speak TLS themselves behind the same node
@@ -149,7 +149,7 @@ file and rolls out the change (polls every minute). The GitHub workflows are man
 workflow), and their image publishing and deploy jobs are disabled: `GITOPS=github` gets no new images until they are
 enabled again in `ci.yml`.
 
-![From a commit to a running stack](../docs/images/arch_delivery.png)
+![From a commit to a running stack](../docs-images/arch_delivery.png)
 
 ```bash
 k8s/kind/down.py                       # a cluster runs either the Helm releases or Argo CD
@@ -193,9 +193,19 @@ http://argocd.localhost:14200 (through Traefik), user `admin`, password
   `docker restart portainer`). It mounts the Docker socket, which means root on the host, so it only listens on
   127.0.0.1.
 
-## Monitoring Kubernetes itself
+## Observability of the services
 
-Next to the telemetry of the services, the chart collects that of the cluster (`templates/kubernetes-monitoring.yaml`,
+The same as in compose: the services send traces and metrics to `fluent-bit`, which also tails their logs and passes everything
+on to `lgtm`. Grafana: **Dashboards → Books management → services overview**.
+
+- Chart: `templates/observability.yaml`, configuration shared with compose (`observability/`).
+- `fluent-bit` is a DaemonSet: one pod per node, because it reads the services' log files there.
+- Traefik sends its traces and metrics to `lgtm` directly (`kind/traefik-values.yaml`).
+- Everything else (signals, settings, queries): [technical reference](../technical-reference.md#observability-of-the-services-opentelemetry).
+
+## Observability of Kubernetes
+
+Separate from the services' telemetry, the chart collects that of the cluster (`templates/kubernetes-monitoring.yaml`,
 configuration and dashboard in `files/kubernetes-monitoring/`). Grafana: **Dashboards → Books management → Kubernetes**.
 
 | Pod (OpenTelemetry Collector) | Collects | Rights |
@@ -231,7 +241,7 @@ Six more pods can take up to 4 GB of memory. Fixed number of pods: `HELM_ARGS="-
 | compose | chart |
 |---|---|
 | `postgres` | StatefulSet `postgres` with a volume; one database per service (`postgres.databases`: `author_db`, `publication_db`, `keycloak`), created by the ConfigMap `postgres-init` on the first start |
-| `postgres-replica` (profile `replica`) | StatefulSet `postgres-replica` with its own volume, off by default: `HELM_ARGS="--set postgres.replica.enabled=true" k8s/kind/up.py`, which also sets the services' `DB_REPLICA_ENABLED`. An existing `postgres` volume lacks its login ([read replica](../docs/technical-reference.md#read-replica)) |
+| `postgres-replica` (profile `replica`) | StatefulSet `postgres-replica` with its own volume, off by default: `HELM_ARGS="--set postgres.replica.enabled=true" k8s/kind/up.py`, which also sets the services' `DB_REPLICA_ENABLED`. An existing `postgres` volume lacks its login ([read replica](../technical-reference.md#read-replica)) |
 | `kafka-1`, `kafka-2`, `kafka-3` | StatefulSet `kafka-broker` (KRaft, `kafka.replicas: 3`, the minimum; each pod broker and controller with its own volume, fixed `CLUSTER_ID`), headless Service `kafka-headless`, PodDisruptionBudget (one node at a time) |
 | `connect` | Deployment (offsets/configs in Kafka topics) |
 | `connect-init` | Job `connect-init-<revision>`. It waits for Connect and both services' readiness, then `PUT`s both outbox connectors (`author`, `publication`) |
@@ -245,7 +255,7 @@ Six more pods can take up to 4 GB of memory. Fixed number of pods: `HELM_ARGS="-
 | `socket-proxy` | not needed (Traefik reads the Kubernetes API) |
 | `fluent-bit` | DaemonSet `fluent-bit` (`observability.fluentBit.*`) with the same configuration (symlink `files/fluent-bit` → `observability/fluent-bit/`) as ConfigMap; tails the services' files in the node's `/var/log/containers`, keeps its read positions in the node's `/var/lib/fluent-bit-<namespace>`. The services get `OTLP_ENDPOINT=http://fluent-bit:4318` and JSON logs. `observability.enabled=false` turns all of it off |
 | `lgtm` (grafana/otel-lgtm) | StatefulSet `lgtm` with a volume (`observability.*`), HTTPRoute `grafana.localhost`, dashboards from `observability/grafana/` (symlink `files/grafana`) as ConfigMap `lgtm-dashboards`; the gateway Traefik exports to it (`kind/traefik-values.yaml`; `up.py` and the Argo CD bootstrap point it at `lgtm.<namespace>.svc`) |
-| – (Kubernetes only) | DaemonSet `otel-agent` and Deployment `otel-cluster` (`observability.kubernetes.*`): metrics, logs and events of Kubernetes itself ([below](#monitoring-kubernetes-itself)) |
+| – (Kubernetes only) | DaemonSet `otel-agent` and Deployment `otel-cluster` (`observability.kubernetes.*`): metrics, logs and events of Kubernetes itself ([above](#observability-of-kubernetes)) |
 | tier networks | `NetworkPolicy`s (`networkPolicies.enabled`): default deny ingress plus one allow rule per component. kind's CNI enforces them |
 
 Notes:

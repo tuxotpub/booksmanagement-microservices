@@ -31,7 +31,7 @@
 # PostgreSQL read replica (anonymous lists read from it): optional, needs both the profile and the switch:
 #   DB_REPLICA_ENABLED=true docker compose --profile replica up -d
 # While it is down, these reads go to postgres. A postgres-data volume from before the replica existed lacks its login: see
-# docs/technical-reference.md#read-replica.
+# technical-reference.md#read-replica.
 # Portainer (web UI for the local Docker engine): optional, docker compose --profile tools up -d portainer, then
 # https://localhost:9443.
 # Networks are split by tier (see networks: at the end).

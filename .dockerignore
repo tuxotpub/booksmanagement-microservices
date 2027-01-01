@@ -11,6 +11,8 @@ keycloak/
 traefik
 Jenkinsfile*
 readme.md
+technical-reference.md
+claude-code-handbook.md
 CLAUDE.md
 frontend-spa
 frontend-spa-react

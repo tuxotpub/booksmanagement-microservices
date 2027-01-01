@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Renders the arc42 document and every diagram of the documentation. Needs only Docker (tools pinned in containers).
-  ./render.py          -> build/arc42.html + build/images/, and refreshes the pictures of the Markdown files (../images)
+  ./render.py          -> build/arc42.html + build/images/, and refreshes the pictures of the Markdown files (../docs-images)
   ./render.py pdf      -> also build/arc42.pdf
-  ./render.py check    -> like the first, but fails if ../images is not up to date instead of refreshing it (CI)
+  ./render.py check    -> like the first, but fails if ../docs-images is not up to date instead of refreshing it (CI)
 
 Sources in diagrams/: *.puml = UML (PlantUML), c4/workspace.dsl = C4 model (Structurizr), architecture/arch_*.py =
 architecture and deployment (Diagrams). Markdown can't render them, so the pictures it shows are committed.
@@ -16,11 +16,11 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent.parent
+ROOT = HERE.parent
 BUILD = HERE / "build"
 IMAGES = BUILD / "images"
-PUBLISHED = HERE.parent / "images"
-MARKDOWN = ("readme.md", "docs/technical-reference.md", "k8s/README.md")
+PUBLISHED = ROOT / "docs-images"
+MARKDOWN = ("readme.md", "technical-reference.md", "k8s/README.md")
 STRUCTURIZR = "structurizr/structurizr:2026.10.26"
 RENDERER = "bm-docs-renderer:local"
 
@@ -68,14 +68,14 @@ def publish(check: bool) -> None:
     unused = sorted(present - names)
     if check:
         if stale or unused:
-            sys.exit(f"docs/images is not up to date, run docs/arc42/render.py and commit: {', '.join(stale + unused)}")
+            sys.exit(f"docs-images is not up to date, run arc42/render.py and commit: {', '.join(stale + unused)}")
         return
     PUBLISHED.mkdir(exist_ok=True)
     for name in stale:
         shutil.copyfile(IMAGES / name, PUBLISHED / name)
-        print(f"Updated: docs/images/{name}")
+        print(f"Updated: docs-images/{name}")
     for name in unused:
-        print(f"No longer used by a Markdown file, delete it: docs/images/{name}")
+        print(f"No longer used by a Markdown file, delete it: docs-images/{name}")
 
 
 def main() -> None:

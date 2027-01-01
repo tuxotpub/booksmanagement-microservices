@@ -10,7 +10,7 @@ on:
   # push:
   #   branches: [main]
   #   # the deploy commits (they also carry [skip ci]) and docs alone don't need a pipeline
-  #   paths-ignore: ["k8s/argocd/envs/**", "docs/**", "**/*.md"]
+  #   paths-ignore: ["k8s/argocd/envs/**", "arc42/**", "docs-images/**", "**/*.md"]
   # pull_request:
 
 permissions:

@@ -38,6 +38,6 @@ Work through every step and tick it off. Paths are relative to the service (`aut
     `frontend-mfe/projects/<remote>/src/app/features/<feature>/`:
     the model in `data/`, form, detail page, list if shown, validation limits in `shared`, specs. Run `npm test` in each.
 11. **E2E:** `e2e-tests/.../BooksManagementIT` if labels or form fields change.
-12. **Docs:** `docs/technical-reference.md` / readme if they describe the shape.
+12. **Docs:** `technical-reference.md` / readme if they describe the shape.
 13. Verify: `./mvnw -pl <service> -am verify`. Then run the `service-parity-checker` agent if the other service has an
     equivalent field.

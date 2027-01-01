@@ -7,9 +7,9 @@ on:
   # manual only for now (Actions > Docs > Run workflow); uncomment to run automatically again
   # push:
   #   branches: [main]
-  #   paths: ["docs/**", "readme.md", "k8s/README.md", ".github/workflows/docs.yml"]
+  #   paths: ["arc42/**", "docs-images/**", "readme.md", "technical-reference.md", "k8s/README.md", ".github/workflows/docs.yml"]
   # pull_request:
-  #   paths: ["docs/**", "readme.md", "k8s/README.md", ".github/workflows/docs.yml"]
+  #   paths: ["arc42/**", "docs-images/**", "readme.md", "technical-reference.md", "k8s/README.md", ".github/workflows/docs.yml"]
 
 permissions:
   contents: read
@@ -25,10 +25,10 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
-      - run: docs/arc42/render.py check
+      - run: arc42/render.py check
       - uses: actions/upload-artifact@v4
         with:
           name: arc42
           path: |
-            docs/arc42/build/arc42.html
-            docs/arc42/build/images/
+            arc42/build/arc42.html
+            arc42/build/images/
