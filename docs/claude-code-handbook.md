@@ -88,7 +88,7 @@ All of them have a `paths:` header, so none loads at session start. A rule witho
 | [web-api](../.claude/rules/web-api.md) | web adapters, common, security and OpenAPI config, Keycloak |
 | [persistence](../.claude/rules/persistence.md) | persistence adapters, migrations, `data.sql`, application properties |
 | [messaging](../.claude/rules/messaging.md) | domain, application, messaging adapters, Kafka and relay config, Debezium |
-| [testing](../.claude/rules/testing.md) | `src/test`, `e2e-tests` |
+| [testing](../.claude/rules/testing.md) | `src/test`, `e2e-tests`, `load-tests` |
 | [deployment](../.claude/rules/deployment.md) | Dockerfiles, compose, Traefik, Keycloak, Debezium, observability, Jenkinsfile |
 | [kubernetes-ci](../.claude/rules/kubernetes-ci.md) | `k8s/`, `ci/`, the pipelines, `docker-compose.ci.yaml`, `certs/` |
 

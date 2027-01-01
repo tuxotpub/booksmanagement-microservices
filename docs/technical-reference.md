@@ -488,6 +488,32 @@ artifacts. Traces: `e2e-tests/target/playwright-traces/*.zip`
 (`npx playwright show-trace <file>`). On a fresh Linux box the browser may need system libraries:
 `./mvnw -Pe2e -pl e2e-tests exec:java -e -Dexec.mainClass=com.microsoft.playwright.CLI -Dexec.args="install-deps chromium" -Dexec.classpathScope=test`.
 
+### Load tests (Gatling)
+
+`load-tests/` (Java, Gatling) puts load on the APIs of a stack that is already running. `CatalogReadSimulation`: anonymous visitors list the
+authors, open one, list the publications, open one (4 requests, about 3 s). The number of new visitors per second rises level by level.
+
+```bash
+API_RATE_LIMIT=0 docker compose up -d            # all load comes from one IP: switch the gateway's limit per IP off
+./mvnw -Pload -pl load-tests gatling:test        # 10 to 50 new visitors per second (40 to 200 requests), 2.5 minutes
+HELM_ARGS="--set gateway.rateLimit.average=0" k8s/kind/up.py                                    # the same on kind
+./mvnw -Pload -pl load-tests gatling:test -Dload.api-url=http://localhost:14200/api
+```
+
+| Property (`-D…`) | Default | Meaning |
+|---|---|---|
+| `load.api-url` | `http://localhost:4200/api` | the APIs at the gateway |
+| `load.users-per-second` | 10 | new visitors per second on the first level, and how many more on each further one |
+| `load.levels`, `load.level-seconds` | 5, 30 | number and length of the levels |
+| `load.max-p95-ms` | 500 | the run fails if the 95th percentile of the response times is higher |
+| `load.max-failed-percent` | 1 | the run fails if this share of the requests, or more, fails |
+
+Report: `load-tests/target/gatling/<run>/index.html`. During the run Grafana shows the services' side (CPU, `hikaricp_connections_pending`, response
+times). Many `429`s in the report: the limit per IP is still on, or `API_MAX_IN_FLIGHT` is reached.
+
+Read the results with care: the load generator and the whole stack share one machine, so they compare settings but don't tell what
+production can take. The demo data is only a few rows, and single reads come from the Redis cache (`CACHE_TYPE=none` measures the database).
+
 Compose runs one PostgreSQL server, `postgres` (localhost:5432), with one database per service: `author_db` and
 `publication_db` (each with its own schemas `bm` and `bm_aud`) and `keycloak`. The Helm chart does the same (`postgres.databases`).
 PostgreSQL (`postgres-data`, all three databases) and Kafka (`kafka-1-data` to `kafka-3-data`: unconsumed events, Debezium's

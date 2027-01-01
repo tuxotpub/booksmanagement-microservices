@@ -2,6 +2,7 @@
 paths:
   - "**/src/test/**"
   - "e2e-tests/**"
+  - "load-tests/**"
 ---
 
 # Tests
@@ -67,3 +68,11 @@ Per layer, mirroring the main packages:
 - Selectors are roles, labels and texts of the Angular templates (`getByLabel(..., exact)`: "Name" would also match
   "Surname"). **Changing labels, headings or the `ul.references`/`.status` markup of the detail pages means updating the test.**
 - Poll with Awaitility `pollInSameThread()` (Playwright objects are not thread-safe).
+
+## Load tests (`load-tests/`, Java, Gatling)
+
+- Only in the reactor with the `load` profile, run with `gatling:test` (bound to no phase). It starts nothing: the stack must run, with
+  `API_RATE_LIMIT=0`, because all load comes from one IP.
+- One `*Simulation` per scenario, settings in `LoadSettings` (`load.*` system properties), pass/fail as `slos` (`assertions` is deprecated).
+- Gatling's Netty and Jackson versions are pinned in the module's pom (Spring Boot's BOM would replace them): **align them when
+  bumping `gatling.version`**.

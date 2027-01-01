@@ -17,6 +17,7 @@ fails with "release version 25 not supported", set `JAVA_HOME` yourself (e.g. `~
 ./mvnw -pl author-service spring-boot:run              # profile dev: PostgreSQL/Kafka/Keycloak started from docker-compose.yaml (spring-boot-docker-compose; needs common installed: ./mvnw install -pl booksmanagement-common)
 docker compose up -d --build                           # services + one PostgreSQL each + Keycloak + Kafka/Debezium + API gateway (:4200) + UIs: MFE (:4300), SPA (:4400), React SPA (:4500)
 ./mvnw -Pe2e -pl e2e-tests verify                      # Playwright E2E; builds and starts the compose stack first (spring-boot-docker-compose)
+./mvnw -Pload -pl load-tests gatling:test              # Gatling load test of a running stack (started with API_RATE_LIMIT=0)
 k8s/kind/up.py                                         # same stack on a local kind cluster (Helm), see k8s/README.md
 k8s/kubectl/up.py                                      # the same without Helm (kubectl + rendered manifests)
 docker compose --profile tools up -d portainer         # optional: Portainer on https://localhost:9443
@@ -27,7 +28,7 @@ Shortcuts: `/test`, `/verify-changed`, `/e2e`, `/check-parity` (see `.claude/com
 The root pom does **not** inherit from `spring-boot-starter-parent`. It imports `kotlin-bom` and `spring-boot-dependencies`
 as BOMs:
 - Module poms declare BOM-managed dependencies **without versions**. Only libraries outside the BOMs (springdoc,
-  Spring Boot Admin, MapStruct, mockito-kotlin, Playwright, ArchUnit) get a version, in the root `dependencyManagement` via a
+  Spring Boot Admin, MapStruct, mockito-kotlin, Playwright, ArchUnit, Gatling) get a version, in the root `dependencyManagement` via a
   property.
 - Upgrading Spring Boot = bump `spring-boot.version`, then align `kotlin.version` (libraries + compiler plugin) and
   the `maven-*-plugin.version` properties with that release's `spring-boot-dependencies` pom.
@@ -53,6 +54,7 @@ indentation stays on one line, unless Checkstyle or ktlint requires the break. D
 | `author-service/` | **Java**, port 8081, `/api/authors` + `/api/admin/authors`, DB `author_db`, Kafka (`author.events`/`.replies`) | `author-service/CLAUDE.md` |
 | `publication-service/` | **Kotlin**, port 8082, `/api/books` + `/api/admin/books`, DB `publication_db`, Kafka (`publication.events`/`.replies`) | `publication-service/CLAUDE.md` |
 | `e2e-tests/` | Java Playwright E2E, only in the `e2e` profile | `.claude/rules/testing.md` |
+| `load-tests/` | Java Gatling load tests, only in the `load` profile | `.claude/rules/testing.md` |
 | `frontend-spa/` | Angular 22 single-page app (not in the Maven build) | `frontend-spa/CLAUDE.md` |
 | `frontend-spa-react/` | the same UI as a React 19 + MUI 9 single-page app (Vite), compose: http://localhost:4500 | `frontend-spa-react/CLAUDE.md` |
 | `frontend-mfe/` | the same UI as Angular 22 micro-frontends (Native Federation) | `frontend-mfe/CLAUDE.md` |
@@ -200,7 +202,7 @@ matching their `paths:` is read.
 | `.claude/rules/web-api.md` | web adapters, common, security config | controllers, validation, errors, paging, security, OpenAPI |
 | `.claude/rules/persistence.md` | persistence adapters, migrations, `data.sql`, application properties | Flyway, seed data, Envers, projections, merge-on-update |
 | `.claude/rules/messaging.md` | domain, application, messaging, debezium | outboxes, Debezium, relay, Kafka, saga, DLT |
-| `.claude/rules/testing.md` | `src/test`, `e2e-tests` | per-layer tests, ITs, fixtures, E2E |
+| `.claude/rules/testing.md` | `src/test`, `e2e-tests`, `load-tests` | per-layer tests, ITs, fixtures, E2E, load tests |
 | `.claude/rules/deployment.md` | Dockerfiles, compose, traefik, keycloak, Jenkinsfile | images, networks, gateway, Keycloak, Kafka |
 | `.claude/rules/kubernetes-ci.md` | `k8s/`, `ci/`, CI pipelines, `docker-compose.ci.yaml`, `certs/` | kind, Helm, Argo CD, GitOps, local GitLab + Nexus, TLS |
 

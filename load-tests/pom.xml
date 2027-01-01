@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+
+	<parent>
+		<groupId>org.tuxotpub</groupId>
+		<artifactId>booksmanagement</artifactId>
+		<version>0.0.1-SNAPSHOT</version>
+	</parent>
+
+	<artifactId>load-tests</artifactId>
+	<name>load-tests</name>
+	<description>
+		Load tests (Java, Gatling) of the APIs behind the gateway, against a stack that is already running.
+		Only part of the reactor with -Pload.
+	</description>
+	<packaging>jar</packaging>
+
+	<properties>
+		<!-- nothing to deploy or measure here -->
+		<maven.deploy.skip>true</maven.deploy.skip>
+		<jacoco.skip>true</jacoco.skip>
+		<!-- the versions Gatling is released with (gatling.version in the root pom); Spring Boot's BOM would replace them -->
+		<netty.version>4.2.22.Final</netty.version>
+		<jackson.version>2.23.1</jackson.version>
+	</properties>
+
+	<dependencyManagement>
+		<dependencies>
+			<dependency>
+				<groupId>io.netty</groupId>
+				<artifactId>netty-bom</artifactId>
+				<version>${netty.version}</version>
+				<type>pom</type>
+				<scope>import</scope>
+			</dependency>
+			<dependency>
+				<groupId>com.fasterxml.jackson</groupId>
+				<artifactId>jackson-bom</artifactId>
+				<version>${jackson.version}</version>
+				<type>pom</type>
+				<scope>import</scope>
+			</dependency>
+		</dependencies>
+	</dependencyManagement>
+
+	<dependencies>
+		<dependency>
+			<groupId>io.gatling.highcharts</groupId>
+			<artifactId>gatling-charts-highcharts</artifactId>
+			<scope>test</scope>
+		</dependency>
+	</dependencies>
+
+	<build>
+		<plugins>
+			<!-- gatling:test compiles and runs a simulation; not bound to a phase, so no build starts load by accident -->
+			<plugin>
+				<groupId>io.gatling</groupId>
+				<artifactId>gatling-maven-plugin</artifactId>
+			</plugin>
+		</plugins>
+	</build>
+</project>

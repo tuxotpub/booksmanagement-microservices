@@ -48,6 +48,8 @@
 		<lombok-mapstruct-binding.version>0.2.0</lombok-mapstruct-binding.version>
 		<playwright.version>1.65.2</playwright.version>
 		<archunit.version>1.5.1</archunit.version>
+		<gatling.version>3.17.0</gatling.version>
+		<gatling-maven-plugin.version>4.23.0</gatling-maven-plugin.version>
 		<jacoco.version>0.8.16</jacoco.version>
 		<!-- static analysis: Google Java Style (Checkstyle's bundled google_checks.xml), Kotlin via ktlint -->
 		<maven-checkstyle-plugin.version>3.6.0</maven-checkstyle-plugin.version>
@@ -126,6 +128,11 @@
 				<groupId>com.tngtech.archunit</groupId>
 				<artifactId>archunit-junit5</artifactId>
 				<version>${archunit.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>io.gatling.highcharts</groupId>
+				<artifactId>gatling-charts-highcharts</artifactId>
+				<version>${gatling.version}</version>
 			</dependency>
 		</dependencies>
 	</dependencyManagement>
@@ -253,6 +260,11 @@
 							</goals>
 						</execution>
 					</executions>
+				</plugin>
+				<plugin>
+					<groupId>io.gatling</groupId>
+					<artifactId>gatling-maven-plugin</artifactId>
+					<version>${gatling-maven-plugin.version}</version>
 				</plugin>
 				<plugin>
 					<groupId>org.apache.maven.plugins</groupId>
@@ -399,6 +411,15 @@
 			<id>e2e</id>
 			<modules>
 				<module>e2e-tests</module>
+			</modules>
+		</profile>
+		<!--
+			Load tests against a running stack: ./mvnw -Pload -pl load-tests gatling:test. Not in the default reactor either.
+		-->
+		<profile>
+			<id>load</id>
+			<modules>
+				<module>load-tests</module>
 			</modules>
 		</profile>
 	</profiles>

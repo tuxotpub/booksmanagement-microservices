@@ -281,6 +281,13 @@ app in Docker first (the first time takes several minutes) and leaves it running
 ./mvnw -Pe2e -pl e2e-tests verify
 ```
 
+**Load test** (many simulated visitors at once; shows how much the app can take). Start the app without its limit per visitor first:
+
+```bash
+API_RATE_LIMIT=0 docker compose up -d
+./mvnw -Pload -pl load-tests gatling:test
+```
+
 ---
 
 ## 6. Find your way around the code
@@ -294,6 +301,7 @@ booksmanagement/
 ├── frontend-spa-react/      Website, version 1 again (React + Material UI)
 ├── frontend-mfe/            Website, version 2 (Angular, split into pieces)
 ├── e2e-tests/               Browser tests (Java + Playwright)
+├── load-tests/              Load tests (Java + Gatling)
 ├── keycloak/                Login server setup (users, roles)
 ├── debezium/                Setup for sending both databases' changes to Kafka
 ├── traefik/                 Setup of the "front door"

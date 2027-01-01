@@ -24,7 +24,7 @@ The rules themselves are in the root `CLAUDE.md` ("Build & test"). Details:
 Write new code in the module's style from the start, then run the matching check and fix every finding in the files you
 touched. A green Maven build proves nothing, because Checkstyle and ktlint only report:
 
-- **Java:** `./mvnw -pl <module> validate` → no Checkstyle `[WARN]` lines (`e2e-tests` also needs `-Pe2e`).
+- **Java:** `./mvnw -pl <module> validate` → no Checkstyle `[WARN]` lines (`e2e-tests` also needs `-Pe2e`, `load-tests` `-Pload`).
 - **Kotlin:** `./mvnw -pl publication-service ktlint:format`, then
   `./mvnw -pl publication-service ktlint:check@ktlint-check` → no `[ERROR]` lines. `format` can't break long strings and
   comments: do that by hand, and tidy awkward breaks.
